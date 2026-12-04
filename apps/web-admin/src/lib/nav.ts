@@ -1,5 +1,7 @@
+import type { Feature, Permission } from '@abos/contracts';
 import {
   BarChart3,
+  CreditCard,
   Bot,
   Building2,
   Cpu,
@@ -29,6 +31,8 @@ export interface NavItem {
   /** Set while the module is not built yet: the milestone that delivers it (docs/architecture/roadmap.md). */
   milestone?: number;
   summary?: string;
+  /** Hidden when the tenant's plan lacks this feature (ADR-019). */
+  feature?: Feature;
 }
 
 /** The business web app's primary navigation (spec §11). */
@@ -38,21 +42,23 @@ export const NAV: NavItem[] = [
     label: 'POS',
     href: '/m/pos',
     icon: ShoppingCart,
+    feature: 'pos',
     milestone: 4,
     summary:
       'Retail and wholesale sales, payments, refunds, cash sessions, BIR invoices and offline selling.',
   },
   {
     label: 'Products',
-    href: '/m/products',
+    href: '/products',
     icon: Package,
-    milestone: 2,
+    feature: 'inventory',
     summary: 'Product catalog with variants, barcodes, images and prices.',
   },
   {
     label: 'Inventory',
     href: '/m/inventory',
     icon: Warehouse,
+    feature: 'inventory',
     milestone: 3,
     summary: 'Stock ledger, transfers, adjustments, reorder levels and expiry tracking.',
   },
@@ -60,6 +66,7 @@ export const NAV: NavItem[] = [
     label: 'Livestock',
     href: '/m/livestock',
     icon: Fish,
+    feature: 'livestock.basic',
     milestone: 6,
     summary: 'Livestock batches, quarantine, mortality and livestock costing.',
   },
@@ -67,6 +74,7 @@ export const NAV: NavItem[] = [
     label: 'Aquariums',
     href: '/m/aquariums',
     icon: Waves,
+    feature: 'tanks',
     milestone: 7,
     summary: 'Tanks, water readings, species-aware thresholds and maintenance.',
   },
@@ -74,6 +82,7 @@ export const NAV: NavItem[] = [
     label: 'Fish Health',
     href: '/m/fish-health',
     icon: HeartPulse,
+    feature: 'health',
     milestone: 7,
     summary: 'Health records, treatments and quarantine history.',
   },
@@ -81,6 +90,7 @@ export const NAV: NavItem[] = [
     label: 'Breeding',
     href: '/m/breeding',
     icon: Egg,
+    feature: 'breeding',
     milestone: 7,
     summary: 'Breeding pairs, spawns, fry batches and release to stock.',
   },
@@ -88,6 +98,7 @@ export const NAV: NavItem[] = [
     label: 'Customers',
     href: '/m/customers',
     icon: Users,
+    feature: 'crm',
     milestone: 5,
     summary: 'Customer profiles, purchase history and loyalty.',
   },
@@ -95,6 +106,7 @@ export const NAV: NavItem[] = [
     label: 'Suppliers',
     href: '/m/suppliers',
     icon: Truck,
+    feature: 'procurement',
     milestone: 3,
     summary: 'Supplier directory, catalogs and performance.',
   },
@@ -102,6 +114,7 @@ export const NAV: NavItem[] = [
     label: 'Procurement',
     href: '/m/procurement',
     icon: ScrollText,
+    feature: 'procurement',
     milestone: 3,
     summary: 'Purchase orders, shipments and receiving with inspection.',
   },
@@ -109,6 +122,7 @@ export const NAV: NavItem[] = [
     label: 'Orders',
     href: '/m/orders',
     icon: Store,
+    feature: 'ecommerce',
     milestone: 11,
     summary: 'Online and wholesale orders, delivery and pickup.',
   },
@@ -130,6 +144,7 @@ export const NAV: NavItem[] = [
     label: 'Reports',
     href: '/m/reports',
     icon: BarChart3,
+    feature: 'reports.basic',
     milestone: 5,
     summary: 'Sales, profit, stock and mortality reports.',
   },
@@ -150,11 +165,12 @@ export const NAV: NavItem[] = [
   { label: 'Settings', href: '/settings/business', icon: Settings },
 ];
 
-export const SETTINGS_NAV = [
+export const SETTINGS_NAV: { label: string; href: string; icon: LucideIcon; permission?: Permission }[] = [
   { label: 'Business', href: '/settings/business', icon: Building2 },
   { label: 'Branches', href: '/settings/branches', icon: Store },
   { label: 'Warehouses', href: '/settings/warehouses', icon: Warehouse },
   { label: 'Members', href: '/settings/members', icon: Users },
   { label: 'Roles', href: '/settings/roles', icon: ScrollText },
   { label: 'Audit log', href: '/settings/audit', icon: ReceiptText },
+  { label: 'Plan and usage', href: '/settings/plan', icon: CreditCard, permission: 'billing.read' },
 ];

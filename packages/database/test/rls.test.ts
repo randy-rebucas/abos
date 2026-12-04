@@ -32,6 +32,8 @@ const NON_RLS_TABLES = [
   'permissions',
   'system_roles',
   'system_role_permissions',
+  'entitlement_keys',
+  'platform_role_permissions',
 ];
 
 async function makeUser(verified = true): Promise<string> {
@@ -236,6 +238,11 @@ describe('permissions, branch scope and escalation', () => {
   });
 
   it('refuses to grant a role with permissions the granter lacks', async () => {
+    // Custom roles are a plan feature (Enterprise); this tenant gets it as an override.
+    await owner.db.execute(
+      sql`insert into tenant_entitlement_overrides (tenant_id, key, enabled, note)
+          values (${tenant}, 'access.custom_roles', true, 'test') on conflict do nothing`,
+    );
     // A custom role holding only members.manage, given to the cashier.
     const custom = await withTenant(app.db, { userId: ownerId, tenantId: tenant }, async (tx) => {
       const r = await tx

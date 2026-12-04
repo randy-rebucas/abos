@@ -16,7 +16,8 @@
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "generate": "drizzle-kit generate",
     "migrate": "tsc -p tsconfig.build.json && node --env-file-if-exists=../../.env dist/cli/migrate.js",
-    "test": "vitest run"
+    "test": "vitest run",
+    "platform:grant": "tsc -p tsconfig.build.json && node --env-file-if-exists=../../.env dist/cli/platform-grant.js"
   },
   "dependencies": {
     "@abos/contracts": "workspace:*",

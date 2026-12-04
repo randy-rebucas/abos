@@ -2,6 +2,7 @@ import { Inject, Injectable } from '@nestjs/common';
 import type { LoginResponse, MeResponse, SessionItem } from '@abos/contracts';
 import {
   appendAudit,
+  platformStaff,
   type Database,
   emitEvent,
   memberships,
@@ -245,8 +246,8 @@ export class AuthService {
 
   async me(auth: AuthContext): Promise<MeResponse> {
     const user = await this.getUser(this.db, auth.userId);
-    const rows = await withUser(this.db, auth.userId, (tx) =>
-      tx
+    const [rows, staff] = await withUser(this.db, auth.userId, async (tx) => [
+      await tx
         .select({
           tenantId: tenants.id,
           tenantName: tenants.name,
@@ -258,7 +259,11 @@ export class AuthService {
         .innerJoin(tenants, eq(tenants.id, memberships.tenantId))
         .where(and(eq(memberships.userId, auth.userId), eq(memberships.status, 'active')))
         .orderBy(tenants.name),
-    );
+      await tx
+        .select({ role: platformStaff.role })
+        .from(platformStaff)
+        .where(eq(platformStaff.userId, auth.userId)),
+    ]);
     return {
       user: {
         id: user.id,
@@ -269,6 +274,7 @@ export class AuthService {
       },
       session: { id: auth.sessionId, mfaVerified: auth.mfaVerified },
       memberships: rows.map((r) => ({ ...r, tenantStatus: r.tenantStatus as 'active' | 'suspended' })),
+      platformRole: staff[0]?.role ?? null,
     };
   }
 

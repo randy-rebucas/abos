@@ -1,6 +1,6 @@
 'use client';
 
-import type { MeResponse, Permission, TenantContext } from '@abos/contracts';
+import type { Feature, MeResponse, Permission, TenantContext } from '@abos/contracts';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { createContext, type ReactNode, useCallback, useContext, useEffect, useMemo, useState } from 'react';
 import { api, refreshSession, session } from './api';
@@ -19,6 +19,8 @@ interface AuthState {
   selectBranch(id: string | null): void;
   reload(): Promise<void>;
   can(permission: Permission): boolean;
+  /** Whether the tenant's plan includes a feature right now (the API enforces the same). */
+  has(feature: Feature): boolean;
 }
 
 const AuthContext = createContext<AuthState | null>(null);
@@ -68,8 +70,13 @@ function AuthProvider({ children, onReset }: { children: ReactNode; onReset: () 
     const profile = await api<MeResponse>('/auth/me', { tenant: false });
     setMe(profile);
     const stored = session.storedTenant();
-    const pick = profile.memberships.find((m) => m.tenantId === stored) ?? profile.memberships[0];
-    await loadTenant(pick?.tenantId ?? null);
+    const first = profile.memberships[0]?.tenantId ?? null;
+    // A stored tenant outside the memberships is a support-access session (platform staff).
+    try {
+      await loadTenant(stored ?? first);
+    } catch {
+      await loadTenant(stored && stored !== first ? first : null);
+    }
     setStatus('signed_in');
   }, [loadTenant]);
 
@@ -114,6 +121,9 @@ function AuthProvider({ children, onReset }: { children: ReactNode; onReset: () 
       reload: load,
       can(permission) {
         return tenant?.permissions.includes(permission) ?? false;
+      },
+      has(feature) {
+        return tenant?.features.includes(feature) ?? false;
       },
     }),
     [status, me, tenant, branchId, load, loadTenant, reset, onReset],

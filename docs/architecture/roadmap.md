@@ -43,7 +43,7 @@ Order can change: IoT (12) depends only on tanks (7) and could move earlier if a
 - `packages/ui` and `packages/config` were not created: web-admin is the only UI so far, and configuration lives in `tsconfig.base.json`. They are added when a second app needs them. A `packages/security` package (token derivation, secret encryption, recovery codes) was added.
 - Placeholder pages are not yet hidden by entitlements; entitlements arrive in Milestone 2.
 
-## Milestone 2: subscriptions and catalog (next)
+## Milestone 2: subscriptions and catalog (done 2026-12-05)
 
 ### Scope
 
@@ -54,7 +54,12 @@ Order can change: IoT (12) depends only on tanks (7) and could move earlier if a
 5. **Web-admin:** plan and usage page in settings, catalog screens, placeholder modules hidden when the plan lacks them, control plane route group.
 6. **Tests:** entitlement denial, usage limits under concurrency, platform versus tenant permission separation, support access expiry and audit.
 
-### Open decisions before coding
+### What changed from this plan
 
-- **D-3 (billing part):** how ABOS charges its own subscribers. Recommended: build plans and entitlements now with manual invoicing from the control plane, and research PayMongo and Xendit recurring billing before Milestone 4.
-- **D-10:** the launch plans: names, prices in PHP, and which features and limits each includes. Recommended: start from spec §14 and treat the numbers as data the control plane can change.
+- D-3 (billing part) and D-10 were confirmed with the recommended defaults: manual invoicing from the control plane, and the four plans from spec §14 stored as data, with no prices until the owner sets them.
+- Metered limits are branches, warehouses and members (pending invitations count). Products and the periodic meters (AI, devices, storage) are not metered yet (ADR-019).
+- Brand is a text field on the product, not a separate table. Add-ons are per-tenant overrides with an optional end date.
+
+## Milestone 3: inventory and procurement (next)
+
+Scope as in the table above. No open decision blocks it; confirm the scope with the owner before coding.

@@ -28,7 +28,12 @@ pnpm dev:api            # http://127.0.0.1:4200/api/v1  (OpenAPI: /api/v1/openap
 pnpm dev:worker         # outbox relay + email delivery (to Mailpit in development)
 pnpm dev:web            # http://localhost:3210 (proxies /api/v1 to the API)
 pnpm --filter @abos/api openapi   # regenerate docs/api/openapi.json (a test checks it is current)
+pnpm platform:grant <email> <platform_admin|support|billing|revoke>   # control plane staff (web: /platform, needs MFA)
 ```
+
+Product images go to S3 (RustFS in development); the `S3_*` variables are in `.env.example`, and the bucket is created on first use outside production.
+
+Entitlements: a tenant route that belongs to a plan feature passes `{ feature: '…' }` to `TenantScope.run`; limits are checked by database triggers (ADR-019). Platform routes use `PlatformScope.run` (ADR-020).
 
 ## Non-negotiables
 

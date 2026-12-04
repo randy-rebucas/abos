@@ -43,6 +43,18 @@ export interface EventPayloads {
     inviterName: string;
     expiresAt: string;
   };
+  'subscription.trial_started': { tenantId: string; planCode: string; trialEndsAt: string };
+  /** Spec §15 lifecycle: activated, upgraded, downgraded, canceled, past due, changed by the platform. */
+  'subscription.changed': {
+    tenantId: string;
+    change: 'activated' | 'upgraded' | 'downgraded' | 'plan_changed' | 'canceled' | 'past_due' | 'updated';
+    fromPlanCode: string | null;
+    toPlanCode: string;
+    status: string;
+  };
+  'tenant.suspended': { tenantId: string; reason: string };
+  'tenant.reactivated': { tenantId: string };
+  'support_access.granted': { tenantId: string; grantId: string; staffUserId: string; expiresAt: string };
 }
 
 export type EventType = keyof EventPayloads;

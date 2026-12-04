@@ -10,11 +10,28 @@ export interface RouteDoc {
   /** OpenAPI form, under /api/v1: `/tenants/{id}`. */
   path: string;
   summary: string;
-  tag: 'auth' | 'tenants' | 'locations' | 'members' | 'access' | 'audit' | 'system';
-  /** public: no token; user: signed in; tenant: signed in, X-Tenant-Id (or the path id) and membership. */
-  auth: 'public' | 'user' | 'tenant';
-  permission?: c.Permission | readonly c.Permission[];
+  tag:
+    | 'auth'
+    | 'tenants'
+    | 'locations'
+    | 'members'
+    | 'access'
+    | 'audit'
+    | 'billing'
+    | 'catalog'
+    | 'platform'
+    | 'system';
+  /**
+   * public: no token; user: signed in; tenant: signed in, X-Tenant-Id (or the path id) and membership;
+   * platform: platform staff with an MFA-verified session (ADR-006).
+   */
+  auth: 'public' | 'user' | 'tenant' | 'platform';
+  permission?: c.Permission | readonly c.Permission[] | c.PlatformPermission;
+  /** The plan feature the route needs (ADR-019). */
+  feature?: c.Feature;
   body?: z.ZodType;
+  /** The body is a file of one of these types, not JSON. */
+  upload?: readonly string[];
   query?: z.ZodType;
   response?: z.ZodType;
   status: number;
@@ -435,6 +452,342 @@ export const ROUTES: RouteDoc[] = [
     response: c.auditPage,
     status: 200,
   },
+  {
+    method: 'get',
+    path: '/subscription',
+    summary: 'The plan, subscription state, features, limits and usage',
+    tag: 'billing',
+    auth: 'tenant',
+    permission: 'billing.read',
+    response: c.subscriptionView,
+    status: 200,
+  },
+  {
+    method: 'get',
+    path: '/plans',
+    summary: 'Public plans, for comparison',
+    tag: 'billing',
+    auth: 'user',
+    response: c.planList,
+    status: 200,
+  },
+
+  {
+    method: 'get',
+    path: '/product-categories',
+    summary: 'Product categories',
+    tag: 'catalog',
+    auth: 'tenant',
+    feature: 'inventory',
+    response: c.categoryList,
+    status: 200,
+  },
+  {
+    method: 'post',
+    path: '/product-categories',
+    summary: 'Create a category',
+    tag: 'catalog',
+    auth: 'tenant',
+    permission: 'catalog.manage',
+    feature: 'inventory',
+    body: c.createCategoryRequest,
+    response: c.category,
+    status: 201,
+  },
+  {
+    method: 'patch',
+    path: '/product-categories/{id}',
+    summary: 'Rename, move or archive a category',
+    tag: 'catalog',
+    auth: 'tenant',
+    permission: 'catalog.manage',
+    feature: 'inventory',
+    body: c.updateCategoryRequest,
+    response: c.category,
+    status: 200,
+  },
+  {
+    method: 'get',
+    path: '/products',
+    summary: 'Search products by name, brand, SKU, barcode or category',
+    tag: 'catalog',
+    auth: 'tenant',
+    feature: 'inventory',
+    query: c.productQuery,
+    response: c.productPage,
+    status: 200,
+  },
+  {
+    method: 'post',
+    path: '/products',
+    summary: 'Create a product with its variants and barcodes',
+    tag: 'catalog',
+    auth: 'tenant',
+    permission: 'catalog.manage',
+    feature: 'inventory',
+    body: c.createProductRequest,
+    response: c.product,
+    status: 201,
+  },
+  {
+    method: 'get',
+    path: '/products/{id}',
+    summary: 'A product with variants, barcodes, branch prices and image links',
+    tag: 'catalog',
+    auth: 'tenant',
+    feature: 'inventory',
+    response: c.product,
+    status: 200,
+  },
+  {
+    method: 'patch',
+    path: '/products/{id}',
+    summary: 'Edit or archive a product',
+    tag: 'catalog',
+    auth: 'tenant',
+    permission: 'catalog.manage',
+    feature: 'inventory',
+    body: c.updateProductRequest,
+    response: c.product,
+    status: 200,
+  },
+  {
+    method: 'post',
+    path: '/products/{id}/variants',
+    summary: 'Add a variant',
+    tag: 'catalog',
+    auth: 'tenant',
+    permission: 'catalog.manage',
+    feature: 'inventory',
+    body: c.createVariantRequest,
+    response: c.product,
+    status: 201,
+  },
+  {
+    method: 'post',
+    path: '/products/{id}/images',
+    summary: 'Upload an image (the body is the file: JPEG, PNG or WebP, at most 5 MB)',
+    tag: 'catalog',
+    auth: 'tenant',
+    permission: 'catalog.manage',
+    feature: 'inventory',
+    upload: c.PRODUCT_IMAGE_TYPES,
+    response: c.product,
+    status: 201,
+  },
+  {
+    method: 'delete',
+    path: '/product-images/{id}',
+    summary: 'Remove an image',
+    tag: 'catalog',
+    auth: 'tenant',
+    permission: 'catalog.manage',
+    feature: 'inventory',
+    response: c.product,
+    status: 200,
+  },
+  {
+    method: 'patch',
+    path: '/product-variants/{id}',
+    summary: 'Edit, reprice or archive a variant',
+    tag: 'catalog',
+    auth: 'tenant',
+    permission: 'catalog.manage',
+    feature: 'inventory',
+    body: c.updateVariantRequest,
+    response: c.product,
+    status: 200,
+  },
+  {
+    method: 'post',
+    path: '/product-variants/{id}/barcodes',
+    summary: 'Add a barcode, or generate an in-store EAN-13',
+    tag: 'catalog',
+    auth: 'tenant',
+    permission: 'catalog.manage',
+    feature: 'inventory',
+    body: c.addBarcodeRequest,
+    response: c.product,
+    status: 201,
+  },
+  {
+    method: 'post',
+    path: '/product-variants/{id}/branch-prices',
+    summary: "Set or clear a branch's own price for a variant",
+    tag: 'catalog',
+    auth: 'tenant',
+    permission: 'catalog.manage',
+    feature: 'inventory',
+    body: c.setBranchPriceRequest,
+    response: c.product,
+    status: 200,
+  },
+  {
+    method: 'delete',
+    path: '/product-barcodes/{id}',
+    summary: 'Remove a barcode',
+    tag: 'catalog',
+    auth: 'tenant',
+    permission: 'catalog.manage',
+    feature: 'inventory',
+    response: c.product,
+    status: 200,
+  },
+
+  {
+    method: 'get',
+    path: '/platform/me',
+    summary: "The caller's platform role and permissions",
+    tag: 'platform',
+    auth: 'platform',
+    response: c.platformMe,
+    status: 200,
+  },
+  {
+    method: 'get',
+    path: '/platform/tenants',
+    summary: 'Every tenant, with plan and subscription state',
+    tag: 'platform',
+    auth: 'platform',
+    permission: 'platform.tenants.read',
+    query: c.platformTenantQuery,
+    response: c.platformTenantPage,
+    status: 200,
+  },
+  {
+    method: 'get',
+    path: '/platform/tenants/{id}',
+    summary: 'A tenant: subscription, features, usage and overrides',
+    tag: 'platform',
+    auth: 'platform',
+    permission: 'platform.tenants.read',
+    response: c.platformTenantDetail,
+    status: 200,
+  },
+  {
+    method: 'post',
+    path: '/platform/tenants/{id}/suspend',
+    summary: 'Suspend a tenant',
+    tag: 'platform',
+    auth: 'platform',
+    permission: 'platform.tenants.manage',
+    body: c.suspendTenantRequest,
+    response: c.platformTenantDetail,
+    status: 200,
+  },
+  {
+    method: 'post',
+    path: '/platform/tenants/{id}/reactivate',
+    summary: 'Reactivate a suspended tenant',
+    tag: 'platform',
+    auth: 'platform',
+    permission: 'platform.tenants.manage',
+    response: c.platformTenantDetail,
+    status: 200,
+  },
+  {
+    method: 'patch',
+    path: '/platform/tenants/{id}/subscription',
+    summary: "Change a tenant's plan, status, billing cycle, trial end or paid-through date",
+    tag: 'platform',
+    auth: 'platform',
+    permission: 'platform.subscriptions.manage',
+    body: c.updateSubscriptionRequest,
+    response: c.platformTenantDetail,
+    status: 200,
+  },
+  {
+    method: 'post',
+    path: '/platform/tenants/{id}/overrides',
+    summary: 'Set a feature or limit override (add-on or exception) for a tenant',
+    tag: 'platform',
+    auth: 'platform',
+    permission: 'platform.subscriptions.manage',
+    body: c.createOverrideRequest,
+    response: c.platformTenantDetail,
+    status: 200,
+  },
+  {
+    method: 'delete',
+    path: '/platform/overrides/{id}',
+    summary: 'Remove an override',
+    tag: 'platform',
+    auth: 'platform',
+    permission: 'platform.subscriptions.manage',
+    status: 204,
+  },
+  {
+    method: 'post',
+    path: '/platform/tenants/{id}/support-access',
+    summary: 'Open a tenant read-only for support, with a reason, for at most 4 hours',
+    tag: 'platform',
+    auth: 'platform',
+    permission: 'platform.support.access',
+    body: c.createSupportAccessRequest,
+    response: c.supportAccess,
+    status: 201,
+  },
+  {
+    method: 'get',
+    path: '/platform/support-access',
+    summary: "The caller's support access grants from the last day",
+    tag: 'platform',
+    auth: 'platform',
+    permission: 'platform.support.access',
+    response: c.supportAccessList,
+    status: 200,
+  },
+  {
+    method: 'post',
+    path: '/platform/support-access/{id}/revoke',
+    summary: 'End a support access grant early',
+    tag: 'platform',
+    auth: 'platform',
+    status: 204,
+  },
+  {
+    method: 'get',
+    path: '/platform/plans',
+    summary: 'Every plan, with entitlements',
+    tag: 'platform',
+    auth: 'platform',
+    permission: 'platform.tenants.read',
+    response: c.planList,
+    status: 200,
+  },
+  {
+    method: 'post',
+    path: '/platform/plans',
+    summary: 'Create a plan',
+    tag: 'platform',
+    auth: 'platform',
+    permission: 'platform.plans.manage',
+    body: c.createPlanRequest,
+    response: c.plan,
+    status: 201,
+  },
+  {
+    method: 'patch',
+    path: '/platform/plans/{id}',
+    summary: 'Edit a plan, its prices and entitlements, or make it the trial plan',
+    tag: 'platform',
+    auth: 'platform',
+    permission: 'platform.plans.manage',
+    body: c.updatePlanRequest,
+    response: c.plan,
+    status: 200,
+  },
+  {
+    method: 'get',
+    path: '/platform/audit-logs',
+    summary: 'The platform audit log, newest first',
+    tag: 'platform',
+    auth: 'platform',
+    permission: 'platform.audit.read',
+    query: c.auditQuery,
+    response: c.auditPage,
+    status: 200,
+  },
 ];
 
 const errorSchema = {
@@ -495,15 +848,29 @@ export function buildOpenApiDocument() {
         : typeof r.permission === 'string'
           ? [r.permission]
           : r.permission;
+    const notes = [
+      r.auth === 'platform' ? 'Platform staff only, signed in with two-step verification.' : null,
+      permission ? `Requires any of: ${permission.map((p) => `\`${p}\``).join(', ')}.` : null,
+      r.feature ? `Needs the plan feature \`${r.feature}\`.` : null,
+    ].filter(Boolean);
     (paths[r.path] ??= {})[r.method] = {
       tags: [r.tag],
       summary: r.summary,
-      ...(permission && { description: `Requires any of: ${permission.map((p) => `\`${p}\``).join(', ')}.` }),
+      ...(notes.length > 0 && { description: notes.join(' ') }),
       ...(permission && { 'x-permissions': permission }),
+      ...(r.feature && { 'x-feature': r.feature }),
       security: r.auth === 'public' ? [] : [{ bearer: [] }],
       ...(parameters.length > 0 && { parameters }),
       ...(r.body && {
         requestBody: { required: true, content: { 'application/json': { schema: schema(r.body, 'input') } } },
+      }),
+      ...(r.upload && {
+        requestBody: {
+          required: true,
+          content: Object.fromEntries(
+            r.upload.map((t) => [t, { schema: { type: 'string', format: 'binary' } }]),
+          ),
+        },
       }),
       responses: {
         [String(r.status)]:
@@ -524,7 +891,8 @@ export function buildOpenApiDocument() {
     info: {
       title: 'ABOS API',
       version: '1.0.0',
-      description: 'Aquatic Business Operating System. Milestone 1: platform foundation.',
+      description:
+        'Aquatic Business Operating System. Milestone 2: subscriptions, entitlements, control plane and catalog.',
     },
     servers: [{ url: '/api/v1' }],
     components: { securitySchemes: { bearer: { type: 'http', scheme: 'bearer', bearerFormat: 'JWT' } } },

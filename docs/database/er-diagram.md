@@ -481,3 +481,11 @@ These domains are detailed when their phase starts. Their tables follow the spec
 - **IoT:** `devices`, `device_credentials`, `device_assignments`, `device_telemetry` (partitioned by month), `device_telemetry_hourly`, `device_alerts`, `device_commands`, `device_firmware`, `device_calibrations`.
 - **AI:** `ai_conversations`, `ai_messages`, `ai_requests`, `ai_tool_executions`, `ai_proposals`, `ai_feedback`, `ai_knowledge_documents`, `ai_document_chunks` (pgvector), `ai_evaluations`, `ai_model_usage`.
 - **Platform plumbing:** `outbox_events`, `idempotency_keys`, `feature_flags`, `support_access_grants`, `consents`.
+
+## Built so far (as of Milestone 2)
+
+The diagrams above are the logical model. The tables that exist are in `packages/database/src/schema.ts` (35 tables, migrations 0000–0004). Differences from the diagrams so far:
+
+- Subscriptions (Milestone 2): `entitlement_keys` (synced from code), `subscription_plans`, `plan_entitlements`, `tenant_subscriptions` (one per tenant), `tenant_entitlement_overrides` (add-ons and exceptions, with an optional end date). There are no separate `plan_features` or `plan_limits` tables: one `plan_entitlements` row per key holds either a flag or a limit.
+- Platform staff: `platform_staff`, `platform_role_permissions`, `support_access_grants`.
+- Catalog: `product_categories`, `products` (brand is a text column, no `brands` table yet), `product_variants`, `product_barcodes`, `variant_branch_prices`, `product_images`. Units of measure are a fixed list in code (`STOCK_UNITS`).

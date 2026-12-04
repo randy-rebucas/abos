@@ -16,13 +16,15 @@ export class AuditService {
   list(req: AppRequest, query: z.infer<typeof auditQuery>) {
     if (query.cursor !== undefined && !uuid.safeParse(query.cursor).success)
       throw new AppError('validation_failed');
-    return this.scope.run(req, 'audit.read', async (tx) => {
+    return this.scope.run(req, 'audit.read', async (tx, ctx) => {
       const rows = await tx
         .select({ a: auditLogs, actorName: users.name, actorEmail: users.email })
         .from(auditLogs)
         .leftJoin(users, eq(users.id, auditLogs.actorUserId))
         .where(
           and(
+            // Explicit, not only RLS: platform staff also match the platform audit policy (ADR-003).
+            eq(auditLogs.tenantId, ctx.tenantId),
             query.cursor ? lt(auditLogs.id, query.cursor) : undefined,
             query.entityType ? eq(auditLogs.entityType, query.entityType) : undefined,
           ),

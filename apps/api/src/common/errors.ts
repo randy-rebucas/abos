@@ -32,6 +32,15 @@ export const STATUS: Record<ErrorCode, number> = {
   idempotency_key_reused: 422,
   idempotency_in_progress: 409,
   rate_limited: 429,
+  feature_not_in_plan: 403,
+  subscription_inactive: 402,
+  plan_limit_reached: 409,
+  plan_not_configured: 503,
+  support_read_only: 403,
+  sku_taken: 409,
+  barcode_taken: 409,
+  barcode_invalid: 400,
+  image_invalid: 400,
   provider_not_configured: 503,
   internal_error: 500,
 };
@@ -57,6 +66,16 @@ const DEFAULT_MESSAGES: Partial<Record<ErrorCode, string>> = {
   system_role_readonly: 'Built-in roles cannot be changed. Create a custom role instead.',
   role_in_use: 'Remove this role from its members first.',
   rate_limited: 'Too many requests. Try again shortly.',
+  feature_not_in_plan: 'Your plan does not include this. Upgrade to use it.',
+  subscription_inactive: 'Your subscription is not active. Renew it to use this.',
+  plan_limit_reached: "You have reached your plan's limit for this. Upgrade or ask for a higher limit.",
+  plan_not_configured: 'No plan is set up for new businesses yet. Contact support.',
+  support_read_only: 'Support access is read-only.',
+  sku_taken: 'That SKU is already in use.',
+  barcode_taken: 'That barcode is already on another product.',
+  barcode_invalid: 'That barcode is not valid.',
+  image_invalid: 'Upload a JPEG, PNG or WebP image of at most 5 MB.',
+  provider_not_configured: 'This service is not set up on the server yet.',
   not_found: 'Not found.',
   internal_error: 'Something went wrong.',
 };
@@ -84,6 +103,10 @@ const UNIQUE_CODES: Record<string, ErrorCode> = {
   users_email_key: 'email_taken',
   invitations_one_pending: 'invitation_pending',
   memberships_tenant_user_key: 'already_member',
+  product_variants_tenant_sku_key: 'sku_taken',
+  product_barcodes_tenant_code_key: 'barcode_taken',
+  product_categories_tenant_name_key: 'name_taken',
+  subscription_plans_code_key: 'code_taken',
 };
 
 interface PgLike {
@@ -91,6 +114,7 @@ interface PgLike {
   message?: string;
   constraint_name?: string;
   constraint?: string;
+  detail?: string;
 }
 
 function pgError(e: unknown): PgLike | null {
@@ -110,7 +134,11 @@ export function fromDatabaseError(e: unknown): AppError | null {
   const constraint = pg.constraint_name ?? pg.constraint ?? '';
   if (pg.code === 'AB000') {
     const code = (pg.message ?? '') as ErrorCode;
-    return code in STATUS ? new AppError(code) : new AppError('validation_failed', pg.message);
+    // DETAIL carries the subject, e.g. which limit was reached.
+    const details = pg.detail ? { subject: pg.detail } : undefined;
+    return code in STATUS
+      ? new AppError(code, undefined, details)
+      : new AppError('validation_failed', pg.message, details);
   }
   if (pg.code === '23505') return new AppError(UNIQUE_CODES[constraint] ?? 'validation_failed');
   if (pg.code === '23503') {

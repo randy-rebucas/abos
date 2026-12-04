@@ -22,6 +22,14 @@ const schema = z.object({
   MFA_ENCRYPTION_KEY: z.string().min(40),
   /** Multiplies every rate limit; tests raise it so they are not throttled. */
   RATE_LIMIT_MULTIPLIER: z.coerce.number().positive().default(1),
+  /** S3-compatible object storage (product images). Unset: image routes answer provider_not_configured. */
+  S3_ENDPOINT: z.string().url().optional(),
+  /** Endpoint browsers use for signed image links, when it differs from S3_ENDPOINT. */
+  S3_PUBLIC_ENDPOINT: z.string().url().optional(),
+  S3_REGION: z.string().default('us-east-1'),
+  S3_BUCKET: z.string().min(3).default('abos-dev'),
+  S3_ACCESS_KEY_ID: z.string().optional(),
+  S3_SECRET_ACCESS_KEY: z.string().optional(),
   COOKIE_SECURE: z
     .enum(['true', 'false'])
     .optional()

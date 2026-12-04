@@ -21,6 +21,9 @@ import { TenantScope } from '../common/tenant-scope.js';
 import { ZodPipe } from '../common/zod.pipe.js';
 import { assertWithinOwnPermissions, permissionsOfRoles } from './grants.js';
 
+/** Custom roles are a plan feature (spec §14: Enterprise "custom permissions"). Removing one is always allowed. */
+const CUSTOM_ROLES = { feature: 'access.custom_roles' } as const;
+
 @Injectable()
 export class RolesService {
   constructor(@Inject(TenantScope) private readonly scope: TenantScope) {}
@@ -30,54 +33,64 @@ export class RolesService {
   }
 
   create(req: AppRequest, input: z.infer<typeof createRoleRequest>): Promise<Role> {
-    return this.scope.run(req, 'roles.manage', async (tx, ctx) => {
-      await assertWithinOwnPermissions(tx, this.scope, ctx, input.permissions);
-      const rows = await tx
-        .insert(roles)
-        .values({ tenantId: ctx.tenantId, name: input.name, description: input.description ?? null })
-        .returning({ id: roles.id });
-      const id = rows[0]!.id;
-      await this.setPermissions(tx, ctx.tenantId, id, input.permissions);
-      await appendAudit(tx, {
-        tenantId: ctx.tenantId,
-        actorUserId: ctx.userId,
-        action: 'role.created',
-        entityType: 'role',
-        entityId: id,
-        metadata: { permissions: input.permissions },
-        ip: ctx.ip,
-      });
-      return (await this.load(tx, id))[0]!;
-    });
+    return this.scope.run(
+      req,
+      'roles.manage',
+      async (tx, ctx) => {
+        await assertWithinOwnPermissions(tx, this.scope, ctx, input.permissions);
+        const rows = await tx
+          .insert(roles)
+          .values({ tenantId: ctx.tenantId, name: input.name, description: input.description ?? null })
+          .returning({ id: roles.id });
+        const id = rows[0]!.id;
+        await this.setPermissions(tx, ctx.tenantId, id, input.permissions);
+        await appendAudit(tx, {
+          tenantId: ctx.tenantId,
+          actorUserId: ctx.userId,
+          action: 'role.created',
+          entityType: 'role',
+          entityId: id,
+          metadata: { permissions: input.permissions },
+          ip: ctx.ip,
+        });
+        return (await this.load(tx, id))[0]!;
+      },
+      CUSTOM_ROLES,
+    );
   }
 
   update(req: AppRequest, id: string, input: z.infer<typeof updateRoleRequest>): Promise<Role> {
-    return this.scope.run(req, 'roles.manage', async (tx, ctx) => {
-      const role = await this.editable(tx, id);
-      // A role holding permissions the editor lacks cannot be edited by them, nor given new ones they lack.
-      await assertWithinOwnPermissions(tx, this.scope, ctx, await permissionsOfRoles(tx, [role.id]));
-      if (input.permissions) await assertWithinOwnPermissions(tx, this.scope, ctx, input.permissions);
-      if (input.name !== undefined || input.description !== undefined) {
-        await tx
-          .update(roles)
-          .set({
-            ...(input.name !== undefined && { name: input.name }),
-            ...(input.description !== undefined && { description: input.description }),
-          })
-          .where(eq(roles.id, id));
-      }
-      if (input.permissions) await this.setPermissions(tx, ctx.tenantId, id, input.permissions);
-      await appendAudit(tx, {
-        tenantId: ctx.tenantId,
-        actorUserId: ctx.userId,
-        action: 'role.updated',
-        entityType: 'role',
-        entityId: id,
-        metadata: { fields: Object.keys(input), permissions: input.permissions },
-        ip: ctx.ip,
-      });
-      return (await this.load(tx, id))[0]!;
-    });
+    return this.scope.run(
+      req,
+      'roles.manage',
+      async (tx, ctx) => {
+        const role = await this.editable(tx, id);
+        // A role holding permissions the editor lacks cannot be edited by them, nor given new ones they lack.
+        await assertWithinOwnPermissions(tx, this.scope, ctx, await permissionsOfRoles(tx, [role.id]));
+        if (input.permissions) await assertWithinOwnPermissions(tx, this.scope, ctx, input.permissions);
+        if (input.name !== undefined || input.description !== undefined) {
+          await tx
+            .update(roles)
+            .set({
+              ...(input.name !== undefined && { name: input.name }),
+              ...(input.description !== undefined && { description: input.description }),
+            })
+            .where(eq(roles.id, id));
+        }
+        if (input.permissions) await this.setPermissions(tx, ctx.tenantId, id, input.permissions);
+        await appendAudit(tx, {
+          tenantId: ctx.tenantId,
+          actorUserId: ctx.userId,
+          action: 'role.updated',
+          entityType: 'role',
+          entityId: id,
+          metadata: { fields: Object.keys(input), permissions: input.permissions },
+          ip: ctx.ip,
+        });
+        return (await this.load(tx, id))[0]!;
+      },
+      CUSTOM_ROLES,
+    );
   }
 
   remove(req: AppRequest, id: string): Promise<void> {

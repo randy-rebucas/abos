@@ -3,18 +3,23 @@
 import { CheckCircle2, Circle } from 'lucide-react';
 import Link from 'next/link';
 import { useQuery } from '@tanstack/react-query';
-import type { Member } from '@abos/contracts';
+import type { Member, ProductSummary } from '@abos/contracts';
 import { Card, PageHeader } from '@/components/ui';
 import { api } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
 import { NAV } from '@/lib/nav';
 
 export default function DashboardPage() {
-  const { tenant, me, can } = useAuth();
+  const { tenant, me, can, has } = useAuth();
   const members = useQuery({
     queryKey: ['members', tenant?.tenant.id],
     queryFn: () => api<{ items: Member[] }>('/members'),
     enabled: can('members.read') || can('members.manage'),
+  });
+  const products = useQuery({
+    queryKey: ['products', tenant?.tenant.id, 'any'],
+    queryFn: () => api<{ items: ProductSummary[] }>('/products', { query: { limit: 1 } }),
+    enabled: has('inventory'),
   });
   if (!tenant || !me) return null;
 
@@ -23,6 +28,9 @@ export default function DashboardPage() {
     { done: true, label: 'Create your business', href: '/settings/business' },
     { done: me.user.mfaEnabled, label: 'Turn on two-step verification', href: '/account' },
     { done: (members.data?.items.length ?? 0) > 1, label: 'Invite your team', href: '/settings/members' },
+    ...(has('inventory') && can('catalog.manage')
+      ? [{ done: (products.data?.items.length ?? 0) > 0, label: 'Add your products', href: '/products/new' }]
+      : []),
   ];
   const upcoming = NAV.filter((n) => n.milestone).sort((a, b) => a.milestone! - b.milestone!);
 
@@ -30,7 +38,13 @@ export default function DashboardPage() {
     <>
       <PageHeader
         title={`Welcome, ${me.user.name.split(' ')[0]}`}
-        description={`${tenant.tenant.name} · ${tenant.membership.isOwner ? 'Owner' : 'Member'}`}
+        description={`${tenant.tenant.name} · ${
+          tenant.access === 'support'
+            ? 'Support access (read-only)'
+            : tenant.membership?.isOwner
+              ? 'Owner'
+              : 'Member'
+        }`}
       />
       <div className="grid gap-6 lg:grid-cols-2">
         <Card

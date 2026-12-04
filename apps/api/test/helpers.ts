@@ -16,6 +16,7 @@ export function testConfig(overrides: Record<string, string> = {}) {
     DATABASE_URL: process.env.TEST_DATABASE_URL,
     REDIS_URL: process.env.TEST_REDIS_URL,
     RATE_LIMIT_MULTIPLIER: '1000',
+    S3_BUCKET: 'abos-test',
     ...overrides,
   });
 }
@@ -161,4 +162,51 @@ export function totpFor(secret: string, offsetSeconds = 0): string {
     secret: OTPAuth.Secret.fromBase32(secret),
   });
   return totp.generate({ timestamp: Date.now() + offsetSeconds * 1000 });
+}
+
+/** Moves a tenant to a plan, as the control plane would (through the owner role, for setup). */
+export async function setPlan(h: Harness, tenantId: string, code: string, status = 'active'): Promise<void> {
+  await h.owner.db.execute(sql`
+    update tenant_subscriptions
+    set plan_id = (select id from subscription_plans where code = ${code}), status = ${status},
+        current_period_end = case when ${status} = 'active' then now() + interval '30 days' else current_period_end end
+    where tenant_id = ${tenantId}`);
+}
+
+/**
+ * A platform staff member signed in with two-step verification, as the control plane requires.
+ * `mfa: false` returns them signed in with a password only.
+ */
+export async function platformStaff(
+  h: Harness,
+  role: 'platform_admin' | 'support' | 'billing',
+  opts: { mfa?: boolean } = {},
+): Promise<SignedIn> {
+  const user = await signUp(h, role);
+  await h.owner.db.execute(sql`insert into platform_staff (user_id, role) values (${user.userId}, ${role})`);
+  if (opts.mfa === false) return user;
+  const setup = await h.http().post('/api/v1/auth/mfa/setup').set(user.auth).expect(200);
+  const secret: string = setup.body.secret;
+  await h
+    .http()
+    .post('/api/v1/auth/mfa/enable')
+    .set(user.auth)
+    .send({ code: totpFor(secret) })
+    .expect(200);
+  const login = await h
+    .http()
+    .post('/api/v1/auth/login')
+    .send({ email: user.email, password: PASSWORD, tokenDelivery: 'body' })
+    .expect(200);
+  const verified = await h
+    .http()
+    .post('/api/v1/auth/mfa/verify')
+    .send({ mfaToken: login.body.mfaToken, code: totpFor(secret, 30), tokenDelivery: 'body' })
+    .expect(200);
+  return {
+    ...user,
+    token: verified.body.accessToken,
+    refreshToken: verified.body.refreshToken,
+    auth: { Authorization: `Bearer ${verified.body.accessToken}` },
+  };
 }

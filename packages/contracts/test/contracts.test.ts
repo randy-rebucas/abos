@@ -53,3 +53,24 @@ describe('schemas', () => {
     ).toBe(false);
   });
 });
+
+describe('partial update schemas', () => {
+  it('never fill in defaults for fields a PATCH leaves out', async () => {
+    const c = await import('../src/index.js');
+    const cases: [string, import('zod').ZodType, Record<string, unknown>][] = [
+      ['plan', c.updatePlanRequest, { name: 'X' }],
+      ['product', c.updateProductRequest, { name: 'X' }],
+      ['variant', c.updateVariantRequest, { price: 1 }],
+      ['category', c.updateCategoryRequest, { name: 'X' }],
+      ['branch', c.updateBranchRequest, { name: 'X' }],
+      ['warehouse', c.updateWarehouseRequest, { name: 'X' }],
+      ['role', c.updateRoleRequest, { name: 'X' }],
+      ['member', c.updateMemberRequest, { status: 'active' }],
+      ['subscription', c.updateSubscriptionRequest, { note: 'abc', status: 'active' }],
+      ['tenant', c.updateTenantSettingsRequest, { name: 'X' }],
+    ];
+    for (const [name, schema, input] of cases) {
+      expect(schema.parse(input), name).toEqual(input);
+    }
+  });
+});

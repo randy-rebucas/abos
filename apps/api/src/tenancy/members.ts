@@ -83,15 +83,13 @@ export class MembersService {
         await assertBranches(tx, input.branchIds);
         await tx.delete(membershipBranches).where(eq(membershipBranches.membershipId, membershipId));
         if (input.branchIds.length > 0) {
-          await tx
-            .insert(membershipBranches)
-            .values(
-              [...new Set(input.branchIds)].map((branchId) => ({
-                tenantId: ctx.tenantId,
-                membershipId,
-                branchId,
-              })),
-            );
+          await tx.insert(membershipBranches).values(
+            [...new Set(input.branchIds)].map((branchId) => ({
+              tenantId: ctx.tenantId,
+              membershipId,
+              branchId,
+            })),
+          );
         }
       }
       if (input.status !== undefined || input.allBranches !== undefined) {

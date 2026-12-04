@@ -7,6 +7,7 @@ import {
   type Harness,
   lastEvent,
   roleIdByKey,
+  setPlan,
   type SignedIn,
   signUp,
   startHarness,
@@ -21,6 +22,8 @@ beforeAll(async () => {
   h = await startHarness();
   owner = await signUp(h, 'owner');
   tenant = await createTenant(h, owner, 'Coral Bay');
+  // Custom roles are an Enterprise feature (spec §14).
+  await setPlan(h, tenant, 'enterprise');
   const b = await h.http().get('/api/v1/branches').set(asTenant(owner, tenant)).expect(200);
   mainBranch = b.body.items[0].id;
 });

@@ -17,6 +17,11 @@ export const PERMISSIONS = {
   },
   'roles.manage': { module: 'access', description: 'Create and edit custom roles' },
   'audit.read': { module: 'audit', description: 'Read the audit log' },
+  'billing.read': { module: 'billing', description: 'See the plan, trial, limits and usage' },
+  'catalog.manage': {
+    module: 'catalog',
+    description: 'Create and edit products, variants, prices, barcodes, images and categories',
+  },
 } as const satisfies Record<string, { module: string; description: string }>;
 
 export type Permission = keyof typeof PERMISSIONS;
@@ -43,6 +48,8 @@ export const SYSTEM_ROLES = {
       'members.manage',
       'roles.manage',
       'audit.read',
+      'billing.read',
+      'catalog.manage',
     ],
   },
   branch_manager: {
@@ -54,7 +61,7 @@ export const SYSTEM_ROLES = {
   inventory_manager: {
     name: 'Inventory manager',
     description: 'Looks after stock, transfers and receiving',
-    permissions: ['warehouses.manage'],
+    permissions: ['warehouses.manage', 'catalog.manage'],
   },
   livestock_specialist: {
     name: 'Livestock specialist',
@@ -66,7 +73,7 @@ export const SYSTEM_ROLES = {
   accountant: {
     name: 'Accountant',
     description: 'Reads finance and the audit log',
-    permissions: ['audit.read'],
+    permissions: ['audit.read', 'billing.read'],
   },
 } as const satisfies Record<
   string,

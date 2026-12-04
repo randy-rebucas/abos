@@ -6,7 +6,7 @@ A multi-tenant SaaS platform for aquatic businesses: aquarium shops, wholesalers
 - Where the build stands: [docs/STATE.md](docs/STATE.md)
 - Architecture: [docs/architecture/overview.md](docs/architecture/overview.md)
 
-Status: Milestone 1 (platform foundation) done: accounts with MFA, businesses, branches, warehouses, members, roles, audit log, email through an outbox, and the web-admin shell. Next: Milestone 2 (subscriptions and catalog).
+Status: Milestones 1 and 2 done: accounts with MFA, businesses, branches, warehouses, members, roles, audit log, email through an outbox, plans and entitlements with a free trial, the platform control plane with support access, and the product catalog with variants, barcodes, branch prices and images. Next: Milestone 3 (inventory and procurement).
 
 ## Run it locally
 
@@ -18,6 +18,7 @@ pnpm install
 pnpm db:up
 pnpm build:packages
 pnpm db:migrate
+pnpm platform:grant you@example.com platform_admin   # optional: control plane access (needs MFA)
 pnpm dev:api      # API on http://127.0.0.1:4200/api/v1
 pnpm dev:worker   # sends email to Mailpit: http://127.0.0.1:57126
 pnpm dev:web      # web-admin on http://localhost:3210

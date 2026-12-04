@@ -60,7 +60,7 @@ Domain events are inserted into `outbox_events` in the same transaction as the c
 
 ## ADR-006: Control plane as a protected area of web-admin, separate API surface
 
-**Status:** Proposed
+**Status:** Accepted (Milestone 2; details in ADR-020)
 
 Platform administration (spec §15) is a route group in `web-admin` that needs a platform role and MFA, backed by `/api/v1/platform/*` routes. Tenant administrators never get platform permissions, and platform staff reach tenant data only through audited, time-limited support access.
 
@@ -171,3 +171,30 @@ Verification, password-reset and invitation links carry `HMAC-SHA256(TOKEN_SECRE
 A new tenant has no members yet, and an invitee is not a member yet, so RLS (rightly) refuses the inserts these steps need. Two `SECURITY DEFINER` functions own them: `app_create_tenant` (verified email required; creates the tenant, the owner membership, the system roles from their templates, the first branch and its store) and `app_accept_invitation` (pending and unexpired; the signed-in user's verified email must match). The functions check the caller themselves through `app_user_id()`. The outbox relay works the same way (`app_outbox_claim`, `app_outbox_mark_published`), so the app role never reads other tenants' events. Every other write goes through RLS.
 
 The owner is a membership flag (`is_owner`) holding every permission, not a role. A trigger stops the owner membership from being demoted, suspended or removed. A second trigger blocks privilege escalation: through the app role, only the owner can grant a role or permission they do not hold.
+
+---
+
+## ADR-019: Entitlements are data, enforced in the database and the API
+
+**Status:** Accepted (Milestone 2)
+
+The feature and limit keys live in code (`FEATURES` and `LIMITS` in `packages/contracts/src/entitlements.ts`) and `pnpm db:migrate` syncs them into `entitlement_keys`. Plans, their entitlements and per-tenant overrides are rows that the control plane edits, so prices and limits change without a deploy (D-10). Each tenant has one `tenant_subscriptions` row; tenant creation starts a trial on the plan marked `trial_default`.
+
+- **State:** `app_subscription_state()` derives trialing, active, past_due, expired, canceled or none from status and dates. A paid period that ends keeps the tenant live as past_due for 7 days. Only live states turn features on. Settings, people, the audit log and the plan page keep working when a subscription lapses, so the business can always see its data and pay.
+- **Features:** `app_feature_enabled()`: an unexpired override wins, then the plan. Tenant routes declare a feature in `TenantScope.run`; a missing one answers `feature_not_in_plan` (403), or `subscription_inactive` (402) when the subscription is not live. RLS write policies on catalog tables also check `app_has_feature('inventory')`, and custom roles need `access.custom_roles`.
+- **Limits:** `app_tenant_limit()` (override, then plan; a missing key is 0; null is unlimited) and `app_usage()`. A trigger on branches, warehouses and invitations checks the limit inside the same transaction, after an advisory lock per tenant and key, so two concurrent inserts cannot both pass. Every plan lists every limit; the trial plan must allow at least one of each.
+- **Not metered yet:** periodic meters (AI requests, devices, storage) arrive with the modules that use them.
+
+**Why:** checking in SQL means no code path can forget the check, and the database handles concurrency. Keys in code keep the API and the web app type-checked against the same list.
+
+---
+
+## ADR-020: Platform staff and support access
+
+**Status:** Accepted (Milestone 2)
+
+Platform staff are `platform_staff` rows (platform_admin, support, billing) with permissions from `PLATFORM_ROLES`, granted only from the command line (`pnpm platform:grant <email> <role|revoke>`). Every `/api/v1/platform/*` route runs through `PlatformScope`, which needs a staff role, a session signed in with MFA, and the route's platform permission. Platform RLS policies let staff read tenants, memberships and subscriptions, and write only platform tables. Their actions are audited as `platform.*` both in the platform log and in the affected tenant's own audit log.
+
+Staff reach a tenant's business data only through a support access grant: a reason, at most 4 hours (a CHECK constraint), revocable but never editable. While a grant is live, `app_is_member()` is true for that staff member, and `TenantScope` limits them to GET requests, MFA sessions, and permissions ending in `.read`. The tenant sees each grant in its audit log.
+
+**Why:** support is a common need, and a time-limited, audited, read-only window is safer than shared accounts or a general bypass. The app role has no BYPASSRLS anywhere.

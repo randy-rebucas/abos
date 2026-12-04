@@ -40,7 +40,7 @@ export class IdempotencyInterceptor implements NestInterceptor {
     const userId = req.auth.userId;
     const path = req.originalUrl.split('?')[0] ?? req.originalUrl;
     const requestHash = createHash('sha256')
-      .update(JSON.stringify([req.method, path, req.headers[TENANT_HEADER] ?? null, req.body ?? null]))
+      .update(JSON.stringify([req.method, path, req.headers[TENANT_HEADER] ?? null, bodyDigest(req.body)]))
       .digest('hex');
     const status =
       this.reflector.get<number | undefined>(HTTP_CODE_METADATA, context.getHandler()) ??
@@ -97,4 +97,9 @@ export class IdempotencyInterceptor implements NestInterceptor {
     if (row.status !== 'completed') throw new AppError('idempotency_in_progress');
     return { status: row.responseStatus ?? 200, body: row.responseBody };
   }
+}
+
+/** Raw uploads (images) are digested as bytes, not serialized as JSON arrays of numbers. */
+function bodyDigest(body: unknown): unknown {
+  return Buffer.isBuffer(body) ? { sha256: createHash('sha256').update(body).digest('hex') } : (body ?? null);
 }

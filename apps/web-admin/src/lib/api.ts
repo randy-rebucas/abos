@@ -129,3 +129,31 @@ export async function api<T>(path: string, options: Options = {}, retried = fals
 export function errorMessage(e: unknown): string {
   return e instanceof ApiError ? e.message : 'Something went wrong.';
 }
+
+/** Sends a file as the request body (image uploads). Same auth, tenant and error handling as api(). */
+export async function upload<T>(path: string, file: File, retried = false): Promise<T> {
+  const headers: Record<string, string> = { 'Content-Type': file.type };
+  if (accessToken) headers.Authorization = `Bearer ${accessToken}`;
+  if (tenantId) headers['X-Tenant-Id'] = tenantId;
+  let res: Response;
+  try {
+    res = await fetch(`/api/v1${path}`, { method: 'POST', headers, credentials: 'same-origin', body: file });
+  } catch {
+    throw new ApiError(0, 'network_error', 'Cannot reach the server. Check your connection.');
+  }
+  if (res.status === 401 && !retried) {
+    if (await refreshSession()) return upload<T>(path, file, true);
+    onSignedOut?.();
+  }
+  const body = (await res.json().catch(() => null)) as {
+    error?: { code: ErrorCode; message: string };
+  } | null;
+  if (!res.ok) {
+    throw new ApiError(
+      res.status,
+      body?.error?.code ?? 'internal_error',
+      body?.error?.message ?? 'Upload failed.',
+    );
+  }
+  return body as T;
+}

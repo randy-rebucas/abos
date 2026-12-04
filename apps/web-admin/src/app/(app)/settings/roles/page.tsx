@@ -27,6 +27,9 @@ export default function RolesPage() {
   const qc = useQueryClient();
   const tenantId = auth.tenant?.tenant.id;
   const canManage = auth.can('roles.manage');
+  // Custom roles are a plan feature (spec §14); removing one stays possible after a downgrade.
+  const planAllows = auth.has('access.custom_roles');
+  const canEdit = canManage && planAllows;
   const roles = useQuery({ queryKey: ['roles', tenantId], queryFn: () => api<{ items: Role[] }>('/roles') });
   const catalog = useQuery({
     queryKey: ['permissions'],
@@ -63,10 +66,15 @@ export default function RolesPage() {
       <PageHeader
         title="Roles"
         description="A role is a set of permissions. Built-in roles cannot be changed; create a custom role for anything different."
-        actions={canManage && !draft && <Button onClick={() => setDraft(EMPTY)}>New role</Button>}
+        actions={canEdit && !draft && <Button onClick={() => setDraft(EMPTY)}>New role</Button>}
       />
       <div className="space-y-6">
         {error && <Alert>{error}</Alert>}
+        {canManage && !planAllows && (
+          <Alert kind="info">
+            Custom roles come with the Enterprise plan. The built-in roles below are available on every plan.
+          </Alert>
+        )}
         {draft && (
           <Card
             title={draft.id ? `Edit ${draft.name}` : 'New role'}
@@ -145,6 +153,7 @@ export default function RolesPage() {
                     <div className="flex gap-2">
                       <Button
                         variant="secondary"
+                        disabled={!planAllows}
                         onClick={() =>
                           setDraft({
                             id: r.id,

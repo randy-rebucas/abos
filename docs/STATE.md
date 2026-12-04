@@ -4,7 +4,7 @@ Where the build stands, so work can resume in any session. Update this file at t
 
 - **Spec:** [spec/abos-spec.md](spec/abos-spec.md) (verbatim from the owner). Interpretations and gaps: [spec/spec-notes.md](spec/spec-notes.md).
 - **Plan:** [architecture/roadmap.md](architecture/roadmap.md), milestone by milestone.
-- **Last updated:** 2026-12-04, after Milestone 1 (platform foundation).
+- **Last updated:** 2026-12-05, after Milestone 2 (subscriptions and catalog).
 
 ## Milestone status
 
@@ -12,8 +12,9 @@ Where the build stands, so work can resume in any session. Update this file at t
 |---|---|---|
 | 0 | Architecture | Done (2026-12-04) |
 | 1 | Platform foundation | Done (2026-12-04) |
-| 2 | Subscriptions and catalog | **Next**: confirm D-3 (billing part) and D-10 first |
-| 3–13 | See roadmap | Not started |
+| 2 | Subscriptions and catalog | Done (2026-12-05) |
+| 3 | Inventory and procurement | **Next** |
+| 4–13 | See roadmap | Not started |
 
 ## Decisions confirmed
 
@@ -24,6 +25,8 @@ Where the build stands, so work can resume in any session. Update this file at t
 | 2026-12-04 | Stack from the spec: Next.js, Expo, NestJS, PostgreSQL + pgvector, Redis/BullMQ, MQTT, S3-compatible storage (spec §5, final decision). |
 | 2026-12-04 | D-1: authentication is built into the API (Argon2id passwords, short JWT access tokens, rotating refresh tokens, TOTP MFA with recovery codes). OIDC social sign-in comes later. |
 | 2026-12-04 | D-2: Drizzle ORM with SQL migrations (ADR-013 accepted). |
+| 2026-12-05 | D-3 (billing part): ABOS bills its subscribers by manual invoicing; staff record payments in the control plane (status active, paid-through date, note). Online payment stays open for M4. |
+| 2026-12-05 | D-10: the four launch plans from spec §14 (Starter, Professional, Business, Enterprise) are seeded as data with limits below; the 14-day trial uses Business. **Prices are not set**: the owner sets them in the control plane (Plans). |
 
 ## Open decisions
 
@@ -31,14 +34,14 @@ Each lists the recommended default. Confirm or change it before the milestone th
 
 | ID | Question | Recommended | Needed by |
 |---|---|---|---|
-| D-3 | Payment gateway for sales and storefront, and subscription billing for ABOS itself | M2: plans and entitlements with manual invoicing from the control plane. Research PayMongo, Xendit, Maya and GCash (sales and recurring billing) before M4 | M2 / M4 |
+| D-3 | Payment gateway for sales and storefront, and online subscription payments | Research PayMongo, Xendit, Maya and GCash (sales and recurring billing) before M4 | M4 |
 | D-4 | BIR route: ABOS accredited as a POS/CAS, or each tenant registers its own machines; e-invoicing requirements | Ask a Philippine tax adviser before M4 | M4 |
 | D-5 | Livestock mortality accounting: expense as loss (default) or absorb as normal loss, per tenant | Offer both, default expense; confirm with an accountant | M6 |
 | D-6 | MQTT broker (EMQX or Mosquitto) and device credentials (password or client certificate) | EMQX with per-device passwords at first, certificates for commercial gateways | M12 |
 | D-7 | AI providers: LLM, vision and embeddings | Choose in M8, behind the model gateway | M8 |
 | D-8 | Species knowledge: data sources, licences, who reviews, and regulatory data (BFAR, CITES) | Decide before M6 | M6 |
 | D-9 | Hosting and region (for example a Singapore region for Philippine latency) | Decide before the first deployment, by M13 at the latest | M13 |
-| D-10 | Launch plans: names, PHP prices, features and limits per plan (spec §14) | Start from spec §14; plans are data the control plane can change | M2 |
+| D-11 | Launch prices in PHP for each plan, and whether annual billing has a discount | Owner sets them in the control plane before the first paying tenant | Before launch |
 
 ## Milestone 0: architecture (2026-12-04)
 
@@ -85,6 +88,31 @@ Known limits:
 - Tests use Redis database 1 and the `abos_test` database; two test runs at the same time interfere with each other.
 - Placeholder modules are not yet hidden by plan; plans, entitlements and the control plane come in Milestone 2.
 
+## Milestone 2: subscriptions and catalog (2026-12-05)
+
+Built:
+
+- **Plans and entitlements (ADR-019):** 18 features and 3 limits defined in `packages/contracts/src/entitlements.ts` and synced to the database. Default plans: Starter (1 branch, 2 warehouses, 3 members), Professional (2, 5, 10), Business (10, 30, 50; the 14-day trial plan), Enterprise (unlimited, plus custom roles). Per-tenant overrides with an optional end date. Subscription state with a 7-day past-due grace. Feature checks in `TenantScope` and in RLS write policies; limit checks in database triggers with an advisory lock (concurrency-safe). New tenants start a trial; sync backfills existing tenants.
+- **Control plane (ADR-006, ADR-020):** `platform_staff` granted with `pnpm platform:grant`; MFA required. API `/api/v1/platform/*`: tenants list and detail with usage, suspend and reactivate, edit subscription (manual invoicing), overrides, plans (create, edit entitlements and prices, set the trial plan, archive), support access (read-only, at most 4 hours, audited in the tenant's log), platform audit log. Web `/platform`: tenants, tenant detail, plans, support access, audit log.
+- **Catalog:** categories (tree, 11 seeded per tenant from spec §3.2), products with variants (SKU unique per tenant, price in minor units, unit, tax class), barcodes (EAN/UPC validated, in-store EAN-13 generation with prefix 20), branch prices, images in S3 (type checked from the file bytes, 5 MB, 10 per product, signed URLs). Web: products list with search and filters, new product, product detail (variants, barcodes, branch prices, images), categories.
+- **Web-admin:** settings › Plan and usage; navigation hides modules the plan lacks; banners for an inactive subscription and for support access; Enterprise notice on custom roles.
+- **Database:** migrations 0003 (tables) and 0004 (functions, triggers, grants, policies); 35 tables.
+
+Checked:
+
+- `pnpm test`: 121 tests pass (contracts 7, security 4, database 26, API 79, worker 5).
+- `pnpm typecheck` clean; `pnpm depcheck` no violations (135 modules); web build makes 26 routes; Prettier applied.
+- Bugs found and fixed while building: Zod 4 `.partial()` keeps field defaults, so a plan PATCH reset fields it did not send (fixed, plus a contract test over every PATCH schema); a plan without a warehouses limit broke tenant creation (every plan must now list every limit); the platform audit policy could show other tenants' platform rows in a tenant's audit log (the tenant audit query now filters by tenant explicitly).
+
+Known limits:
+
+- No online payment, invoices or receipts for subscriptions; staff record payments by hand. Plan prices are not set (D-11).
+- Only branches, warehouses and members are metered. Products, AI, devices and storage are not.
+- The control plane and catalog pages were checked by typecheck and build only, not in a browser this milestone.
+- An image upload over 5 MB gets a generic "too large" error. If a database write fails after the S3 upload, the file is left orphaned (no clean-up job yet).
+- Branch and warehouse queries from Milestone 1 rely on RLS without an explicit `tenant_id` filter; add it when those services next change.
+- Carried over: no ESLint, no end-to-end suite in the repo, Mermaid diagrams not rendered, no clean-up job for old idempotency keys and outbox rows.
+
 ## Environment facts (checked 2026-12-04)
 
 - To run: see "Commands" in [../CLAUDE.md](../CLAUDE.md). Docker Desktop must be running.
@@ -97,3 +125,4 @@ Known limits:
 |---|---|---|
 | 2026-12-04 | Set up the repo from the owner's prompt file (Desktop "# Aquatic Petshop Operating System (ABOS.md"); Milestone 0 architecture | Docs above; commit "Milestone 0: architecture" |
 | 2026-12-04 | Milestone 1 platform foundation (D-1 and D-2 confirmed with the recommended defaults) | Code above, 78 tests pass; commit "Milestone 1: platform foundation" |
+| 2026-12-05 | Milestone 2 subscriptions and catalog (D-3 billing part and D-10 confirmed with the recommended defaults) | Code above, 121 tests pass; commit "Milestone 2: subscriptions, entitlements, control plane and catalog" |

@@ -8,6 +8,15 @@ import helmet from 'helmet';
 import { Redis } from 'ioredis';
 import { AuditController, AuditService } from './audit/audit.js';
 import { RolesController, RolesService } from './access/roles.js';
+import { BillingController, BillingService } from './billing/entitlements.js';
+import { CategoriesController, CategoriesService } from './catalog/categories.js';
+import { ProductsController, ProductsService } from './catalog/products.js';
+import { StorageService } from './common/storage.js';
+import { PlatformPlansController, PlatformPlansService } from './platform/platform-plans.js';
+import { PlatformScope } from './platform/platform-scope.js';
+import { PlatformTenantsController, PlatformTenantsService } from './platform/platform-tenants.js';
+import { SupportAccessController, SupportAccessService } from './platform/support-access.js';
+import { PRODUCT_IMAGE_MAX_BYTES, PRODUCT_IMAGE_TYPES } from '@abos/contracts';
 import { ErrorFilter } from './common/error.filter.js';
 import { IdempotencyInterceptor } from './common/idempotency.interceptor.js';
 import { RateLimitGuard } from './common/rate-limit.guard.js';
@@ -41,6 +50,12 @@ class AppModule {
         MembersController,
         RolesController,
         AuditController,
+        BillingController,
+        CategoriesController,
+        ProductsController,
+        PlatformTenantsController,
+        PlatformPlansController,
+        SupportAccessController,
       ],
       providers: [
         { provide: CONFIG, useValue: config },
@@ -54,6 +69,14 @@ class AppModule {
         MembersService,
         RolesService,
         AuditService,
+        StorageService,
+        BillingService,
+        CategoriesService,
+        ProductsService,
+        PlatformScope,
+        PlatformTenantsService,
+        PlatformPlansService,
+        SupportAccessService,
         // Order matters: authentication first, then rate limits (which key on the user).
         { provide: APP_GUARD, useClass: AuthGuard },
         { provide: APP_GUARD, useClass: RateLimitGuard },
@@ -80,6 +103,8 @@ export async function createApp(config: AppConfig, options: { logger?: boolean }
     },
   );
   app.useBodyParser('json', { limit: '1mb' });
+  // Image uploads send the file itself as the body (no multipart); the route checks its bytes.
+  app.useBodyParser('raw', { type: [...PRODUCT_IMAGE_TYPES], limit: PRODUCT_IMAGE_MAX_BYTES });
   app.set('trust proxy', 'loopback');
   app.disable('x-powered-by');
   app.use(helmet());

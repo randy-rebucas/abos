@@ -39,8 +39,13 @@ export const updateTenantSettingsRequest = z
 /** The caller's view of one tenant: the tenant, what they may do, and which branches they see. */
 export const tenantContext = z.object({
   tenant,
-  membership: z.object({ id: uuid, isOwner: z.boolean(), allBranches: z.boolean() }),
+  /** member: through a membership. support: platform support staff with a time-limited, read-only grant. */
+  access: z.enum(['member', 'support']),
+  membership: z.object({ id: uuid, isOwner: z.boolean(), allBranches: z.boolean() }).nullable(),
+  supportAccessExpiresAt: isoDateTime.nullable(),
   permissions: z.array(z.string()),
+  /** Features the plan includes right now (none when the subscription is not live). */
+  features: z.array(z.string()),
   branches: z.array(z.object({ id: uuid, code: z.string(), name: z.string() })),
 });
 

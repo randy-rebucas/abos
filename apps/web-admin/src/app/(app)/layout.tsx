@@ -1,11 +1,12 @@
 'use client';
 
-import { ChevronsUpDown, Fish, LogOut, UserRound } from 'lucide-react';
+import { ChevronsUpDown, Fish, LogOut, ShieldCheck, UserRound } from 'lucide-react';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import { type ReactNode, useEffect } from 'react';
 import { Loading } from '@/components/ui';
 import { useAuth } from '@/lib/auth';
+import { formatDateTime } from '@/lib/format';
 import { NAV } from '@/lib/nav';
 
 export default function AppLayout({ children }: { children: ReactNode }) {
@@ -26,6 +27,9 @@ export default function AppLayout({ children }: { children: ReactNode }) {
     );
   }
   const { tenant, me } = auth;
+  // Modules the plan does not include are hidden; the API refuses them either way (ADR-019).
+  const nav = NAV.filter((item) => !item.feature || tenant.features.includes(item.feature));
+  const support = tenant.access === 'support';
 
   return (
     <div className="flex min-h-screen">
@@ -36,9 +40,10 @@ export default function AppLayout({ children }: { children: ReactNode }) {
         </div>
         <nav className="flex-1 overflow-y-auto px-3 pb-4" aria-label="Main">
           <ul className="space-y-0.5">
-            {NAV.map((item) => {
+            {nav.map((item) => {
               const active =
                 pathname === item.href ||
+                pathname.startsWith(`${item.href}/`) ||
                 (item.href.startsWith('/settings') && pathname.startsWith('/settings'));
               return (
                 <li key={item.href}>
@@ -73,6 +78,7 @@ export default function AppLayout({ children }: { children: ReactNode }) {
               onChange={(e) => auth.selectTenant(e.target.value)}
               className="appearance-none rounded-md border border-line bg-surface py-1.5 pl-3 pr-8 text-sm font-medium"
             >
+              {support && <option value={tenant.tenant.id}>{tenant.tenant.name} (support)</option>}
               {me.memberships.map((m) => (
                 <option key={m.tenantId} value={m.tenantId}>
                   {m.tenantName}
@@ -104,9 +110,19 @@ export default function AppLayout({ children }: { children: ReactNode }) {
               />
             </label>
           )}
-          <Link href="/onboarding" className="text-sm text-brand-700 hover:underline">
-            New business
-          </Link>
+          {!support && (
+            <Link href="/onboarding" className="text-sm text-brand-700 hover:underline">
+              New business
+            </Link>
+          )}
+          {me.platformRole && (
+            <Link
+              href="/platform"
+              className="flex items-center gap-1.5 text-sm text-brand-700 hover:underline"
+            >
+              <ShieldCheck className="size-4" aria-hidden /> Control plane
+            </Link>
+          )}
           <div className="ml-auto flex items-center gap-1">
             <Link
               href="/account"
@@ -133,7 +149,7 @@ export default function AppLayout({ children }: { children: ReactNode }) {
           className="flex gap-1 overflow-x-auto border-b border-line bg-surface px-3 py-2 md:hidden"
           aria-label="Main"
         >
-          {NAV.map((item) => (
+          {nav.map((item) => (
             <Link
               key={item.href}
               href={item.href}
@@ -143,6 +159,29 @@ export default function AppLayout({ children }: { children: ReactNode }) {
             </Link>
           ))}
         </nav>
+        {support && (
+          <div
+            role="status"
+            className="border-b border-warn/20 bg-warn-soft px-4 py-2 text-sm text-warn md:px-8"
+          >
+            Support access: read-only, until {formatDateTime(tenant.supportAccessExpiresAt)}. The business can
+            see this visit in its audit log.
+          </div>
+        )}
+        {!support && tenant.features.length === 0 && (
+          <div
+            role="status"
+            className="border-b border-danger/20 bg-danger-soft px-4 py-2 text-sm text-danger md:px-8"
+          >
+            This business&apos;s subscription is not active, so its modules are switched off. Settings and
+            people still work.{' '}
+            {tenant.permissions.includes('billing.read') && (
+              <Link href="/settings/plan" className="font-medium underline">
+                See the plan
+              </Link>
+            )}
+          </div>
+        )}
         <main className="mx-auto w-full max-w-6xl flex-1 px-4 py-8 md:px-8">{children}</main>
       </div>
     </div>

@@ -19,7 +19,8 @@
     "db:migrate": "pnpm --filter @abos/database run migrate",
     "dev:api": "pnpm --filter @abos/api dev",
     "dev:worker": "pnpm --filter @abos/worker dev",
-    "dev:web": "pnpm --filter @abos/web-admin dev"
+    "dev:web": "pnpm --filter @abos/web-admin dev",
+    "platform:grant": "pnpm --filter @abos/database platform:grant"
   },
   "devDependencies": {
     "@types/node": "^24.19.2",

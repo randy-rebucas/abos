@@ -71,6 +71,8 @@ export const meResponse = z.object({
   }),
   session: z.object({ id: uuid, mfaVerified: z.boolean() }),
   memberships: z.array(membershipSummary),
+  /** Set for platform staff (ADR-006); the control plane also needs an MFA-verified session. */
+  platformRole: z.string().nullable(),
 });
 
 export const sessionItem = z.object({
