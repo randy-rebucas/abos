@@ -1,0 +1,146 @@
+# Domain model: stock, livestock, costing and breeding
+
+This page covers the parts of ABOS that differ from ordinary retail software: live animals that die, grow and breed, and the money that follows them. The tables are in [../database/er-diagram.md](../database/er-diagram.md).
+
+## 1. Two stock ledgers
+
+ABOS keeps two kinds of stock, each with its own append-only ledger.
+
+| | Products | Livestock |
+|---|---|---|
+| Examples | Food, filters, heaters, medications | Fish, shrimp, snails, plants, corals |
+| Unit of stock | Product variant at a location | Livestock batch in a tank |
+| Ledger | `inventory_movements` | `livestock_movements` |
+| Balance | `inventory_balances` (variant × location) | `livestock_batch_positions` (batch × tank) |
+| Owning module | `inventory` | `livestock` |
+
+They are separate because a livestock batch has state that a product never has: a species, health and quarantine status, a tank, mortality, growth stages and parentage. Folding both into one polymorphic ledger would put nullable livestock columns on every product movement (ADR-004).
+
+What the two share:
+
+- Movement rows are never updated or deleted. A mistake is corrected by a reversing movement that references the original.
+- Every movement carries `tenant_id`, `branch_id`, a movement type, a signed quantity, a unit cost, the source document (sale, receipt, transfer, mortality, adjustment, breeding transfer), the user, and an idempotency key.
+- Balance rows are a cache of the ledger, maintained in the same transaction. A nightly job and a test both check that balances equal the sum of movements.
+- Available quantity is `on_hand - reserved`. Reservations come from carts, open orders and parked POS sales, and expire.
+
+## 2. A sale line points at exactly one thing
+
+`sale_items` and `order_items` reference either a `product_variant_id` or a `livestock_batch_id`, never both, enforced by a CHECK constraint. A livestock line may also name a specific `livestock_item_id` for a high-value animal (spec §3.3).
+
+The POS lists livestock as a species listing (for example "Neon tetra, 2–3 cm") with a shelf price, and when the line is added it picks a batch: first the one the cashier chose, otherwise the oldest saleable batch at that branch (first in, first out). Only batches with status `saleable` and positive availability qualify. Batches in `quarantine`, `on_hold` or `sick` are never sellable.
+
+## 3. Livestock batch lifecycle
+
+```mermaid
+stateDiagram-v2
+  [*] --> received: goods receipt or breeding release
+  received --> quarantine: assigned to a quarantine tank
+  received --> saleable: quarantine waived (policy allows)
+  quarantine --> saleable: released after inspection
+  quarantine --> on_hold: health concern
+  saleable --> on_hold: health concern
+  on_hold --> quarantine
+  on_hold --> saleable: cleared
+  saleable --> depleted: quantity reaches 0
+  quarantine --> depleted
+  on_hold --> depleted
+  depleted --> [*]
+```
+
+- Status changes are recorded in `livestock_status_events` with the person and the reason, so the release decision is auditable.
+- A batch can be split across tanks; each position has its own quantity. A transfer between tanks is a pair of movements.
+- The quarantine period is configurable per tenant and per species group. Releasing early needs the `livestock.quarantine.release_early` permission and a reason.
+
+## 4. Mortality
+
+Every mortality event records the quantity, date, tank, batch, possible cause, observations, the staff member, and the financial impact (spec §3.3). Recording it:
+
+1. Writes a `livestock_mortality` row.
+2. Writes a `mortality` movement that lowers the batch position, so availability drops at once (spec: "Mortality must automatically reduce available livestock inventory").
+3. Computes the cost of the dead animals at the batch's current unit cost and posts it to finance (section 5).
+4. Emits `livestock.mortality.recorded`, which feeds the mortality-rate analytics and, above a threshold, a health alert on the tank.
+
+Mortality in transit is recorded on the goods receipt and never enters saleable stock; it is a supplier claim or a transit loss, not shop mortality.
+
+## 5. Livestock costing
+
+The spec's example: 100 guppies bought at ₱10 each (₱1,000), 5 die, 20 are sold, 75 remain. It asks that acquisition cost and the treatment of mortality be tracked separately, with the method configurable (spec §3.11).
+
+ABOS keeps a cost pool per batch:
+
+| Field | Meaning |
+|---|---|
+| `acquisition_cost` | What was paid, including freight and other landed costs allocated on receipt. Never changes after receipt except through a cost adjustment |
+| `unit_cost` | Current carrying cost per head |
+| Movements | Each carries `unit_cost` at the time, so cost of goods sold and losses are exact |
+
+Each tenant chooses one of two mortality policies (open decision D-5, to confirm with an accountant):
+
+| Policy | Mortality of 5 | Sale of 20 | Remaining 75 |
+|---|---|---|---|
+| **Expense as loss** (default) | ₱50 posted to *Livestock mortality loss*; unit cost stays ₱10 | Cost of goods sold ₱200 | Carried at ₱750 |
+| **Absorb as normal loss** | No separate expense; the ₱1,000 is spread over the 95 survivors, unit cost ≈ ₱10.53 | Cost of goods sold ≈ ₱210.53 | Carried at ≈ ₱789.47 |
+
+Expensing is the default because it shows the owner what dying stock costs them, which the spec's first problem statement is about. With absorption, mortality is still recorded and reported in head count; only the accounting differs.
+
+Other cost events:
+
+- **Feed and care**: the cost of food and medication consumed by a tank can be allocated to its batches (optional, Business plan). Without it, those costs stay operating expenses.
+- **Breeding**: the cost of a breeding event (parent upkeep, food, utilities if allocated) goes into the pool of the fry batch it produces (section 6).
+- **Write-down**: a batch that is not saleable at cost (stunted, culled) can be written down with a reason and a permission.
+
+Product inventory uses weighted-average cost by default. FIFO is an open option for tenants whose accountant requires it.
+
+## 6. Breeding
+
+Spec lifecycle: breeding pair → breeding event → eggs → fry → juveniles → adult stock → sales (spec §3.6).
+
+```mermaid
+flowchart LR
+  pair[breeding_pair<br/>parents: livestock_items or batches] --> event[breeding_event<br/>spawn date, tank]
+  event --> eggs[egg count recorded]
+  eggs --> fry[fry_batch<br/>hatch count]
+  fry -->|growth_records, losses, transfers| juv[stage: juvenile]
+  juv -->|release| batch[livestock_batch<br/>origin = bred in house]
+  batch --> sale[sales]
+```
+
+- A `fry_batch` lives in the breeding module until release. Its stage (`eggs`, `fry`, `juvenile`, `grow_out`) and count change through `breeding_stage_events`, so hatch and survival rates come from records, not entered numbers.
+- Release to saleable stock creates a `livestock_batch` with `origin = bred`, `source_fry_batch_id`, and the accumulated cost pool. From then on it is ordinary livestock.
+- Parentage is kept: each released batch links back to its breeding event and pair, and an individual offspring (`livestock_items`) can name its parents (spec: "maintain traceability between parent stock and offspring").
+
+## 7. Receiving livestock
+
+Spec workflow A, as ABOS models it:
+
+1. A purchase order lists species listings and quantities (or a supplier's catalog lines).
+2. A **shipment** records the supplier reference, expected arrival, and import documents.
+3. The **goods receipt** records, per line: quantity shipped, arrived alive, dead on arrival, condition, inspection notes, photos, and acclimation start and end.
+4. Posting the receipt creates one `livestock_batch` per line in `received` status, writes `receipt` movements for live animals only, allocates landed cost, and creates the supplier payable.
+5. Dead-on-arrival counts become a supplier claim line (shown on supplier performance), not mortality.
+6. The batch is assigned to a quarantine tank, or released if the tenant's policy waives quarantine for that species group.
+
+## 8. Tanks and water quality
+
+- A **tank** belongs to a branch (shop tanks), a customer aquarium (service clients), or a breeding area. It has volume, dimensions, water type (freshwater, brackish, marine, reef) and a system group (several tanks on one sump share water).
+- Readings come from manual entry, a service visit, or a device. Each records its parameter, value, unit, method (test strip, liquid kit, meter, sensor), and source.
+- Thresholds are not global (spec §3.4). The effective safe range for a tank is the intersection of the ranges of the species stocked in it, from the knowledge base, narrowed by the aquarium-type profile, and overridable per tank. When the intersection is empty, the tank is flagged as an incompatible mix.
+
+## 9. Customer aquariums and data ownership
+
+A customer who uses the customer app owns their aquariums. A shop that serves them (sales, recommendations, maintenance contracts) sees them only through a **share grant** that the customer accepts and can revoke (spec §11, ADR-008).
+
+A maintenance company that registers a client's tank itself (the client has no app) owns that record as tenant data. If the client later joins the app, the tank can be linked to the client's account with their consent.
+
+## 10. Services
+
+Spec workflow (§3.9): request → quotation → approval → assignment → scheduled appointment → work record → readings and photos → service report → invoice. A recurring contract generates appointments from its schedule, and its billing follows the contract terms. A technician's visit can consume products from a van stock location, which writes ordinary inventory movements.
+
+## 11. Invariants the tests must check
+
+- Balances equal the sum of movements, for both ledgers.
+- Saleable availability never counts quarantined, on-hold or sick batches.
+- Mortality, sales and transfers never take a position below zero online. Offline exceptions go to reconciliation.
+- Every sale line references exactly one stock source.
+- Every posted business document balances in the journal (debits equal credits).
+- No row of one tenant is visible to or referenced by another tenant (composite foreign keys on `(tenant_id, id)`).

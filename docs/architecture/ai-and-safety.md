@@ -1,0 +1,69 @@
+# AI architecture and safety
+
+AI is a platform capability used by many modules, not a chatbot bolted on (spec §4). This page sets the rules every AI feature follows. Features are built in Phase 4.
+
+## 1. Components
+
+```mermaid
+flowchart LR
+  feature[Feature module<br/>identification, health, compatibility,<br/>consultant, business assistant] --> orch[ai module<br/>orchestration + prompts]
+  orch --> gw[model gateway<br/>packages/ai-sdk]
+  gw --> llm[LLM providers]
+  gw --> vision[vision models]
+  gw --> embed[embedding models]
+  orch --> rag[retrieval]
+  rag --> pgv[(pgvector:<br/>global knowledge +<br/>tenant documents)]
+  orch --> tools[tool layer<br/>read-only tools + proposals]
+  tools --> analytics[(analytics read models)]
+  orch --> log[(ai_requests, ai_tool_executions,<br/>ai_feedback, ai_model_usage)]
+  ent[entitlements] --> gw
+```
+
+| Spec component (§4.7) | Where it lives |
+|---|---|
+| LLM orchestration service | `ai` module in `api` (synchronous) and `worker` (long or batch jobs) |
+| Model gateway | `packages/ai-sdk`: provider adapters, retries, timeouts, metering |
+| Vision model service | Provider adapters at first; a separate service only if a self-hosted model is adopted |
+| Embedding service, vector database | pgvector in the main PostgreSQL |
+| RAG retrieval, aquatic knowledge engine | `knowledge` module |
+| Tool execution layer | `ai` module tool registry |
+| AI audit logs | `ai_requests`, `ai_tool_executions` |
+| Human approval workflows | `ai_proposals`, confirmed by a person in the owning module |
+| Model evaluation service | `evals/` datasets and a runner in CI |
+
+## 2. Rules for every AI feature
+
+1. **Structured output.** Every call asks for a JSON schema, and the response is parsed and validated with Zod. Invalid output is a failed request, never partly used.
+2. **Model output is untrusted.** Species names are resolved against the species table; product suggestions against the tenant's catalog and current price; numbers are recomputed from data where possible.
+3. **Citations.** Care, compatibility and health answers cite the knowledge documents and versions they used. An answer with no supporting source says so.
+4. **Confidence is labelled honestly.** A confidence number is shown as an estimate until it is calibrated against a labelled evaluation set (spec §4.7, §17).
+5. **Tenant-scoped retrieval.** Every vector query filters on `tenant_id IS NULL` (global) or the caller's tenant, inside RLS.
+6. **No authority.** AI cannot issue refunds, change inventory, start payments, or control hardware (spec §13). It can create a proposal, which a person with the permission must confirm.
+7. **Metered and capped.** Each request checks the tenant's AI allocation before it runs and records tokens, images and cost after.
+8. **Switchable.** Each feature can be turned off per plan, per tenant and platform-wide. With no provider configured, an endpoint answers `provider_not_configured`; it never returns invented output.
+9. **Prompt injection.** Retrieved documents, customer messages and photos' text are passed as data with clear delimiters. Tools are on an allowlist per feature, and the business assistant's tools are read-only.
+
+## 3. Feature notes
+
+### Fish identification (spec §4.1)
+Returns a ranked list of candidates, each with common and scientific names, a confidence estimate, look-alike species and limitations. Visually similar species stay as several candidates (spec). Photos are re-encoded without metadata before a model sees them.
+
+### Compatibility engine (spec §4.3)
+Mostly rules, not a model. Water ranges, temperature, adult size, temperament, predation, territoriality, diet competition and bioload come from structured species data, and a deterministic evaluator returns one of `compatible`, `conditionally_compatible`, `not_recommended`, `insufficient_information`, with each reason. An LLM only words the explanation, and cannot change the verdict. Missing species data gives `insufficient_information`, never a guess.
+
+### Health assistant (spec §3.5, §4.5)
+Follows the spec's seven steps. Outputs are possibilities, the next observations to make and water tests to run, and when to see an aquatic veterinarian. It never states a diagnosis from photos alone and never authorizes medication. Treatment information shown to users comes only from reviewed knowledge and is checked against the tank's other species (invertebrates, biological filtration).
+
+### Aquarium consultant (spec §4.4)
+Builds the plan from the tenant's actual catalog and prices, and runs the compatibility engine on the suggested stocking. Items out of stock are marked, not hidden.
+
+### Business assistant (spec §4.6)
+The model chooses among fixed analytics tools (for example `top_species_by_gross_profit(period, branch)`, `batches_by_mortality_rate(period)`, `restock_candidates()`, `supplier_price_comparison(product)`, `receivables_aging()`, `cash_after_expenses(period)`). Each tool runs a parameterized query on read models under the caller's RLS context and permissions. Answers link to the report or transactions they came from (spec §3.12).
+
+## 4. Knowledge base
+
+Global species knowledge is curated by platform knowledge roles, versioned (`knowledge_versions`), and carries a source on every fact (`knowledge_sources`). Tenants can add their own documents (care sheets, policies) that only their retrieval sees. Building the global knowledge base, licensing data for it, and expert review are open decisions for Phase 3 (D-8).
+
+## 5. Evaluation
+
+Before a feature ships, an evaluation set exists for it (spec §17): identification accuracy and calibration, compatibility verdicts against expert-labelled pairs, citation accuracy, health safety (no diagnosis, no dosing, escalation when it is needed), tenant isolation, and hallucination checks. The CI runner fails on a regression.

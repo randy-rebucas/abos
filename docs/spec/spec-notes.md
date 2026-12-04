@@ -1,0 +1,29 @@
+# Notes on the spec
+
+[abos-spec.md](abos-spec.md) is kept exactly as the owner wrote it. This page records where the architecture interprets it, fills a gap, or needs a decision. Each item names the spec section and where it is handled.
+
+## Interpretations
+
+| Spec | Reading | Handled in |
+|---|---|---|
+| §5 "modular monolith" with §16 `services/` folder | `services/` start as modules inside `api` and `worker`; extracted only on measured need | ADR-002 |
+| §3.1 POS in Phase 2, livestock in Phase 3 (§18) | Phase 2 POS sells products and services; livestock lines arrive in Phase 3 with batches. The sale-line model allows both from the start | domain-model §2 |
+| §3.11 "configurable costing methods" | Weighted average for products (FIFO optional); livestock cost pool per batch with two mortality policies | domain-model §5 |
+| §3.4 species-specific thresholds | Effective tank range = intersection of stocked species' ranges, narrowed by aquarium type, overridable per tank | domain-model §8 |
+| §11 customer data stays private | Customer app data is owned by the customer and shared to shops by grant | ADR-008 |
+| §4.3 compatibility engine | Deterministic rules decide the verdict; the LLM only explains | ai-and-safety §3 |
+| §15 separate control plane | A protected area of web-admin with its own API surface, at first | ADR-006 |
+| §9 `POST /species/identify` and `POST /ai/fish-identification` | Same capability; one route is kept, the other becomes an alias or is dropped when Phase 4 is designed | Phase 4 |
+
+## Gaps the spec does not cover
+
+1. **Philippine tax and receipts.** BIR invoicing (sequential invoices, VAT breakdown, senior citizen and PWD discounts, X/Z readings, accumulated grand total, POS/CAS registration, e-invoicing). Needed before Phase 2 ships. ADR-012, decision D-4.
+2. **Philippine privacy law.** The Data Privacy Act of 2012 (RA 10173) and NPC registration duties for ABOS as processor and tenants as controllers. Spec §13 says "applicable local and international privacy compliance".
+3. **Live animal and wildlife regulation.** BFAR rules on importing and moving live aquatic animals, and CITES for corals and some species (spec §3.3 "where legally permitted", §3.10 shipping restrictions). The knowledge model has `legal_notes` and storefront `shipping_rules`; the data itself needs a source and an owner. Decision D-8.
+4. **Payment gateways and subscription billing.** The spec names neither. Philippine options (PayMongo, Xendit, Maya, GCash) differ on recurring billing; a merchant of record such as Paddle is another route. Decision D-3.
+5. **Offline overselling of livestock.** Not addressed. Handled with a reconciliation queue. Overview §7.
+6. **Units of sale.** Plants and coral frags are often sold by bunch, portion, length or weight, not head count. Stock units are declared per listing. Overview §6.
+7. **Returns of livestock.** Refund rules for live animals (dead on arrival at the customer's home, guarantees) are not in the spec. A return movement exists; policy is per tenant. To design in Phase 3.
+8. **Data migration for new tenants.** Importing existing products, customers and opening stock from spreadsheets. Needed for onboarding; planned with Phase 2.
+9. **Notifications channel costs.** SMS is the expected channel in the Philippines and is metered; it belongs in usage metering with AI and telemetry (spec §14).
+10. **Team size.** The spec's durations (§18) assume "a capable development team". The milestone plan in [../architecture/roadmap.md](../architecture/roadmap.md) is sized for one developer working with Claude, so it splits phases into smaller milestones.

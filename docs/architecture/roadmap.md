@@ -1,0 +1,41 @@
+# Milestone roadmap
+
+The spec's seven phases (spec §18), split into milestones that each end in working, tested software. Each milestone ends with: the milestone report (what was built, files, tests run and results, known limits), an updated [../STATE.md](../STATE.md) and docs, and a commit.
+
+| # | Milestone | Spec phase | Contents | Depends on |
+|---|---|---|---|---|
+| 0 | Architecture | — | Overview, domain model, AI and IoT design, ADRs, ER diagram, this roadmap | — |
+| 1 | Platform foundation | 1 | Monorepo, local Docker stack, database with RLS harness, auth with MFA, tenants, branches, warehouses, memberships, roles and permissions, audit log, outbox, web-admin shell with tenant and branch switching | D-1, D-2 |
+| 2 | Subscriptions and catalog | 1 | Plans, entitlements service, usage metering, control plane basics (tenants, plans, suspension, support access), product catalog with variants, barcodes and images | M1 |
+| 3 | Inventory and procurement | 2 | Product ledger and balances, adjustments, transfers, reorder levels, expiry lots, suppliers, purchase orders, shipments, goods receipts, spreadsheet import | M2 |
+| 4 | POS | 2 | Terminals, cash sessions, sales, payments, refunds, discounts and promotions, BIR invoices and X/Z readings, offline sales, receipt printing and cash drawer, hardware bridge | M3, D-4 |
+| 5 | Customers and finance | 2 | CRM, loyalty, chart of accounts, automatic journal posting, expenses, AR and AP, cash flow, P&L, sales reports | M4 |
+| 6 | Livestock core | 3 | Global species knowledge (structure and curation tools), species listings, tanks, livestock batches and ledger, receiving with inspection, quarantine, mortality with costing, livestock on the POS | M5, D-5, D-8 |
+| 7 | Aquatic care | 3 | Water readings and effective thresholds, maintenance schedules, health records and treatments, breeding pairs, events, fry batches and release | M6 |
+| 8 | AI foundation | 4 | Model gateway, metering, proposals, retrieval, evaluation runner, fish identification, compatibility engine | M7, D-7 |
+| 9 | AI assistants | 4 | Care assistant, health assistant, aquarium consultant, business assistant over analytics read models | M8 |
+| 10 | Customer ecosystem | 5 | Customer mobile app, owned aquariums and share grants, reminders, notifications, loyalty in the app | M9 |
+| 11 | Commerce and services | 5 | Storefront, orders, shipping rules, online payments, service requests, quotations, contracts, technician app flows, service reports | M10, D-3 |
+| 12 | IoT | 6 | Device gateway, MQTT, device identity, telemetry and rollups, confirmed alerts, commands with safety limits | M7, D-6 |
+| 13 | Production hardening | 7 | Load tests, security review, backups and restore drills, disaster recovery, billing validation, monitoring, docs, localization | all |
+
+Order can change: IoT (12) depends only on tanks (7) and could move earlier if a hardware partner is ready.
+
+## Milestone 1: platform foundation (next)
+
+### Scope
+
+1. **Repository:** pnpm + Turborepo monorepo (ADR-014); `apps/api`, `apps/worker`, `apps/web-admin`; `packages/contracts`, `packages/database`, `packages/ui`, `packages/config`; strict TypeScript, ESLint with module-boundary rules, Prettier, Vitest.
+2. **Local stack (Docker Compose):** PostgreSQL 17 with pgvector, Redis, S3-compatible storage, Mailpit. Ports in the 57xxx range (checked free on 2026-12-04): Postgres 57432, Redis 57380, S3 57900, Mailpit SMTP 57125 / UI 57126. API on 4200, web-admin on 3210.
+3. **Database:** owner and application roles (application has no `BYPASSRLS`), migration runner, `withTenant` transaction helper that sets `app.*` settings, a test that fails if any `tenant_id` table lacks RLS, UUID v7 ids.
+4. **Identity:** sign-up, email verification, sign-in, refresh, sign-out, password reset, TOTP MFA, sessions list and revoke (per D-1).
+5. **Tenancy:** create a tenant (becomes owner), branches, warehouses, invitations, memberships with branch scope.
+6. **Access:** permission registry in code, system roles seeded per tenant (owner, admin, branch manager, cashier, inventory manager, livestock specialist, technician, breeder, accountant), custom roles, guards that check permission strings.
+7. **Audit and outbox:** `audit_logs` written in the same transaction as every change; `outbox_events` with a relay into BullMQ; the worker consumes a first event (invitation email).
+8. **API:** `/api/v1`, OpenAPI document generated and checked by a test, error codes, idempotency-key middleware, rate limiting.
+9. **Web-admin shell:** sign-in, MFA, tenant creation, tenant and branch switcher, members and roles screens, the navigation from spec §11 with empty placeholders hidden behind entitlements later.
+10. **Tests:** unit, API integration against a real test database, cross-tenant access tests, permission escalation tests.
+
+### Open decisions before coding
+
+See D-1 and D-2 in [../STATE.md](../STATE.md). Everything else in Milestone 1 uses the defaults above unless the owner changes them.
