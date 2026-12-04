@@ -1,0 +1,105 @@
+import 'reflect-metadata';
+import { type DynamicModule, type INestApplication, Module } from '@nestjs/common';
+import { APP_FILTER, APP_GUARD, APP_INTERCEPTOR, DiscoveryModule, NestFactory } from '@nestjs/core';
+import type { NestExpressApplication } from '@nestjs/platform-express';
+import { createDatabase } from '@abos/database';
+import cookieParser from 'cookie-parser';
+import helmet from 'helmet';
+import { Redis } from 'ioredis';
+import { AuditController, AuditService } from './audit/audit.js';
+import { RolesController, RolesService } from './access/roles.js';
+import { ErrorFilter } from './common/error.filter.js';
+import { IdempotencyInterceptor } from './common/idempotency.interceptor.js';
+import { RateLimitGuard } from './common/rate-limit.guard.js';
+import { TenantScope } from './common/tenant-scope.js';
+import { CONFIG, DB, REDIS } from './common/tokens.js';
+import type { AppConfig } from './config.js';
+import { HealthController } from './health.js';
+import { AuthController } from './identity/auth.controller.js';
+import { AuthGuard } from './identity/auth.guard.js';
+import { AuthService } from './identity/auth.service.js';
+import { JwtService } from './identity/jwt.service.js';
+import { OpenApiController } from './openapi/openapi.controller.js';
+import { LocationsController, LocationsService } from './tenancy/locations.js';
+import { MembersController, MembersService } from './tenancy/members.js';
+import { TenantsController, TenantsService } from './tenancy/tenants.js';
+
+export const API_PREFIX = 'api/v1';
+
+@Module({})
+class AppModule {
+  static register(config: AppConfig, deps: { db: unknown; redis: Redis }): DynamicModule {
+    return {
+      module: AppModule,
+      imports: [DiscoveryModule],
+      controllers: [
+        HealthController,
+        OpenApiController,
+        AuthController,
+        TenantsController,
+        LocationsController,
+        MembersController,
+        RolesController,
+        AuditController,
+      ],
+      providers: [
+        { provide: CONFIG, useValue: config },
+        { provide: DB, useValue: deps.db },
+        { provide: REDIS, useValue: deps.redis },
+        JwtService,
+        AuthService,
+        TenantScope,
+        TenantsService,
+        LocationsService,
+        MembersService,
+        RolesService,
+        AuditService,
+        // Order matters: authentication first, then rate limits (which key on the user).
+        { provide: APP_GUARD, useClass: AuthGuard },
+        { provide: APP_GUARD, useClass: RateLimitGuard },
+        { provide: APP_INTERCEPTOR, useClass: IdempotencyInterceptor },
+        { provide: APP_FILTER, useClass: ErrorFilter },
+      ],
+    };
+  }
+}
+
+export interface RunningApp {
+  app: INestApplication;
+  close(): Promise<void>;
+}
+
+export async function createApp(config: AppConfig, options: { logger?: boolean } = {}): Promise<RunningApp> {
+  const database = createDatabase(config.DATABASE_URL);
+  const redis = new Redis(config.REDIS_URL, { maxRetriesPerRequest: 2, lazyConnect: false });
+  const app = await NestFactory.create<NestExpressApplication>(
+    AppModule.register(config, { db: database.db, redis }),
+    {
+      logger: options.logger === false ? false : ['error', 'warn', 'log'],
+      bodyParser: false,
+    },
+  );
+  app.useBodyParser('json', { limit: '1mb' });
+  app.set('trust proxy', 'loopback');
+  app.disable('x-powered-by');
+  app.use(helmet());
+  app.use(cookieParser());
+  app.enableCors({
+    origin: config.CORS_ORIGINS,
+    credentials: true,
+    allowedHeaders: ['Authorization', 'Content-Type', 'X-Tenant-Id', 'X-Branch-Id', 'Idempotency-Key'],
+    exposedHeaders: ['Retry-After', 'Idempotent-Replayed'],
+    methods: ['GET', 'POST', 'PATCH', 'DELETE'],
+  });
+  app.setGlobalPrefix(API_PREFIX);
+  app.enableShutdownHooks();
+  await app.init();
+  return {
+    app,
+    async close() {
+      await app.close();
+      await database.close();
+      redis.disconnect();
+    },
+  };
+}

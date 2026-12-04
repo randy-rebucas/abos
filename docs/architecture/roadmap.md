@@ -21,7 +21,7 @@ The spec's seven phases (spec §18), split into milestones that each end in work
 
 Order can change: IoT (12) depends only on tanks (7) and could move earlier if a hardware partner is ready.
 
-## Milestone 1: platform foundation (next)
+## Milestone 1: platform foundation (done 2026-12-04)
 
 ### Scope
 
@@ -36,6 +36,25 @@ Order can change: IoT (12) depends only on tanks (7) and could move earlier if a
 9. **Web-admin shell:** sign-in, MFA, tenant creation, tenant and branch switcher, members and roles screens, the navigation from spec §11 with empty placeholders hidden behind entitlements later.
 10. **Tests:** unit, API integration against a real test database, cross-tenant access tests, permission escalation tests.
 
+### What changed from this plan
+
+- No Turborepo: `pnpm -r` is enough for now (ADR-014).
+- Module boundaries are checked by dependency-cruiser (`pnpm depcheck`) instead of ESLint; ESLint itself is not set up yet.
+- `packages/ui` and `packages/config` were not created: web-admin is the only UI so far, and configuration lives in `tsconfig.base.json`. They are added when a second app needs them. A `packages/security` package (token derivation, secret encryption, recovery codes) was added.
+- Placeholder pages are not yet hidden by entitlements; entitlements arrive in Milestone 2.
+
+## Milestone 2: subscriptions and catalog (next)
+
+### Scope
+
+1. **Plans and entitlements:** plans, plan features and limits, add-ons, per-tenant overrides; an entitlements service the API checks on every feature route (alongside permissions); a trial on tenant creation.
+2. **Usage metering:** counters for limited resources (branches, members, products, AI allocation later) checked inside the same transaction as the write.
+3. **Control plane basics (ADR-006):** platform roles separate from tenant roles, MFA required; `/api/v1/platform/*` routes to list tenants, change plans, suspend and reactivate, and grant audited, time-limited support access.
+4. **Catalog:** categories, brands, products with variants, SKUs and barcodes, units of measure, prices per branch, product images in S3 storage, tax class per product.
+5. **Web-admin:** plan and usage page in settings, catalog screens, placeholder modules hidden when the plan lacks them, control plane route group.
+6. **Tests:** entitlement denial, usage limits under concurrency, platform versus tenant permission separation, support access expiry and audit.
+
 ### Open decisions before coding
 
-See D-1 and D-2 in [../STATE.md](../STATE.md). Everything else in Milestone 1 uses the defaults above unless the owner changes them.
+- **D-3 (billing part):** how ABOS charges its own subscribers. Recommended: build plans and entitlements now with manual invoicing from the control plane, and research PayMongo and Xendit recurring billing before Milestone 4.
+- **D-10:** the launch plans: names, prices in PHP, and which features and limits each includes. Recommended: start from spec §14 and treat the numbers as data the control plane can change.

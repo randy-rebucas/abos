@@ -1,0 +1,317 @@
+import { randomUUID } from 'node:crypto';
+import { sql } from 'drizzle-orm';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import {
+  branches,
+  createDatabase,
+  type DatabaseHandle,
+  membershipRoles,
+  memberships,
+  rolePermissions,
+  roles,
+  withTenant,
+  withUser,
+} from '../src/index.js';
+
+/**
+ * Row-level security is the second wall around tenant data (ADR-003). These tests talk to the
+ * database as abos_app, the role the API uses, with no application code in between.
+ */
+let app: DatabaseHandle;
+let owner: DatabaseHandle;
+
+const NON_RLS_TABLES = [
+  // Identity: global, no tenant_id, touched only by the identity module (ADR-015).
+  'users',
+  'sessions',
+  'refresh_tokens',
+  'user_tokens',
+  'mfa_recovery_codes',
+  'idempotency_keys',
+  // Global catalog, read-only for the app role.
+  'permissions',
+  'system_roles',
+  'system_role_permissions',
+];
+
+async function makeUser(verified = true): Promise<string> {
+  const id = randomUUID();
+  await owner.db.execute(sql`
+    insert into users (id, email, name, password_hash, email_verified_at)
+    values (${id}, ${`u-${id}@example.test`}, 'Test user', 'x', ${verified ? sql`now()` : null})`);
+  return id;
+}
+
+async function createTenant(userId: string, slug = `t-${randomUUID().slice(0, 8)}`): Promise<string> {
+  return withUser(app.db, userId, async (tx) => {
+    const rows = await tx.execute<{ id: string }>(
+      sql`select app_create_tenant('Shop', ${slug}, 'PH', 'PHP', 'Asia/Manila', 'MAIN', 'Main branch') as id`,
+    );
+    return rows[0]!.id;
+  });
+}
+
+/** Adds a member directly as the owner role, the way an accepted invitation does. */
+async function addMember(tenantId: string, userId: string, allBranches = false): Promise<string> {
+  const rows = await owner.db
+    .insert(memberships)
+    .values({ tenantId, userId, allBranches })
+    .returning({ id: memberships.id });
+  return rows[0]!.id;
+}
+
+async function roleId(tenantId: string, key: string): Promise<string> {
+  const rows = await owner.db.execute<{ id: string }>(
+    sql`select id from roles where tenant_id = ${tenantId} and key = ${key}`,
+  );
+  return rows[0]!.id;
+}
+
+function errorCode(e: unknown): string {
+  const err = e as { message?: string; cause?: { message?: string; code?: string } };
+  return err.cause?.message ?? err.message ?? '';
+}
+
+beforeAll(() => {
+  app = createDatabase(process.env.TEST_DATABASE_URL!, { max: 4 });
+  owner = createDatabase(process.env.TEST_DATABASE_OWNER_URL!, { max: 2 });
+});
+
+afterAll(async () => {
+  await app.close();
+  await owner.close();
+});
+
+describe('row-level security coverage', () => {
+  it('enables RLS on every table except the listed global ones', async () => {
+    const rows = await owner.db.execute<{ table_name: string; rls: boolean; has_tenant: boolean }>(sql`
+      select c.relname as table_name, c.relrowsecurity as rls,
+        exists (select 1 from information_schema.columns col
+                where col.table_schema = 'public' and col.table_name = c.relname and col.column_name = 'tenant_id') as has_tenant
+      from pg_class c join pg_namespace n on n.oid = c.relnamespace
+      where n.nspname = 'public' and c.relkind in ('r', 'p')`);
+    const withoutRls = rows
+      .filter((r) => !r.rls)
+      .map((r) => r.table_name)
+      .sort();
+    expect(withoutRls).toEqual([...NON_RLS_TABLES].sort());
+    for (const r of rows)
+      if (r.has_tenant) expect(r.rls, `${r.table_name} has tenant_id but no RLS`).toBe(true);
+  });
+
+  it('connects the app as a role that cannot bypass RLS', async () => {
+    const rows = await app.db.execute<{ super: boolean; bypass: boolean }>(
+      sql`select rolsuper as super, rolbypassrls as bypass from pg_roles where rolname = current_user`,
+    );
+    expect(rows[0]).toEqual({ super: false, bypass: false });
+  });
+});
+
+describe('tenant isolation', () => {
+  let alice: string;
+  let bob: string;
+  let tenantA: string;
+  let tenantB: string;
+
+  beforeAll(async () => {
+    alice = await makeUser();
+    bob = await makeUser();
+    tenantA = await createTenant(alice);
+    tenantB = await createTenant(bob);
+  });
+
+  it('creates a tenant with owner, system roles, a branch and a store', async () => {
+    await withTenant(app.db, { userId: alice, tenantId: tenantA }, async (tx) => {
+      const b = await tx.select().from(branches);
+      expect(b).toHaveLength(1);
+      const r = await tx.select().from(roles);
+      expect(r.length).toBeGreaterThanOrEqual(8);
+      const perms = await tx.execute<{ k: string }>(sql`select k from app_my_permissions() k`);
+      expect(perms.map((p) => p.k)).toContain('members.manage');
+    });
+  });
+
+  it('refuses tenant creation for an unverified email', async () => {
+    const carol = await makeUser(false);
+    await expect(createTenant(carol)).rejects.toSatisfy((e) => errorCode(e).includes('email_not_verified'));
+  });
+
+  it("hides another tenant's rows even when its id is set as the context", async () => {
+    await withTenant(app.db, { userId: alice, tenantId: tenantB }, async (tx) => {
+      expect(await tx.select().from(branches)).toHaveLength(0);
+      expect(await tx.select().from(roles)).toHaveLength(0);
+      const t = await tx.execute(sql`select id from tenants where id = ${tenantB}`);
+      expect(t).toHaveLength(0);
+    });
+  });
+
+  it("refuses writes into another tenant's data", async () => {
+    await expect(
+      withTenant(app.db, { userId: alice, tenantId: tenantB }, (tx) =>
+        tx.insert(branches).values({ tenantId: tenantB, code: 'X', name: 'X', timezone: 'Asia/Manila' }),
+      ),
+    ).rejects.toSatisfy((e) => errorCode(e).includes('row-level security'));
+    // The context is tenant A, but the row claims tenant B.
+    await expect(
+      withTenant(app.db, { userId: alice, tenantId: tenantA }, (tx) =>
+        tx.insert(branches).values({ tenantId: tenantB, code: 'Y', name: 'Y', timezone: 'Asia/Manila' }),
+      ),
+    ).rejects.toSatisfy((e) => errorCode(e).includes('row-level security'));
+  });
+
+  it('lists only the tenants a user belongs to', async () => {
+    await withUser(app.db, alice, async (tx) => {
+      const rows = await tx.execute<{ id: string }>(sql`select id from tenants`);
+      expect(rows.map((r) => r.id)).toEqual([tenantA]);
+    });
+  });
+});
+
+describe('permissions, branch scope and escalation', () => {
+  let ownerId: string;
+  let tenant: string;
+  let cashierUser: string;
+  let cashierMembership: string;
+  let mainBranch: string;
+  let secondBranch: string;
+
+  beforeAll(async () => {
+    ownerId = await makeUser();
+    tenant = await createTenant(ownerId);
+    cashierUser = await makeUser();
+    cashierMembership = await addMember(tenant, cashierUser);
+    await owner.db
+      .insert(membershipRoles)
+      .values({ tenantId: tenant, membershipId: cashierMembership, roleId: await roleId(tenant, 'cashier') });
+    await withTenant(app.db, { userId: ownerId, tenantId: tenant }, async (tx) => {
+      const b = await tx.select({ id: branches.id }).from(branches);
+      mainBranch = b[0]!.id;
+      const second = await tx
+        .insert(branches)
+        .values({ tenantId: tenant, code: 'TWO', name: 'Second', timezone: 'Asia/Manila' })
+        .returning({ id: branches.id });
+      secondBranch = second[0]!.id;
+    });
+  });
+
+  it('shows a member only the branches assigned to them', async () => {
+    const asCashier = { userId: cashierUser, tenantId: tenant };
+    expect(await withTenant(app.db, asCashier, (tx) => tx.select().from(branches))).toHaveLength(0);
+    await owner.db.execute(
+      sql`insert into membership_branches (tenant_id, membership_id, branch_id) values (${tenant}, ${cashierMembership}, ${mainBranch})`,
+    );
+    const visible = await withTenant(app.db, asCashier, (tx) =>
+      tx.select({ id: branches.id }).from(branches),
+    );
+    expect(visible.map((b) => b.id)).toEqual([mainBranch]);
+    expect(visible.map((b) => b.id)).not.toContain(secondBranch);
+  });
+
+  it("never reports another tenant's branch as visible, even to an owner", async () => {
+    const otherOwner = await makeUser();
+    const otherTenant = await createTenant(otherOwner);
+    const foreign = await withTenant(app.db, { userId: otherOwner, tenantId: otherTenant }, (tx) =>
+      tx.select({ id: branches.id }).from(branches),
+    );
+    const visible = await withTenant(app.db, { userId: ownerId, tenantId: tenant }, (tx) =>
+      tx.execute<{ v: boolean }>(sql`select app_branch_visible(${foreign[0]!.id}::uuid) as v`),
+    );
+    expect(visible[0]!.v).toBe(false);
+  });
+
+  it('refuses writes without the permission', async () => {
+    await expect(
+      withTenant(app.db, { userId: cashierUser, tenantId: tenant }, (tx) =>
+        tx.insert(branches).values({ tenantId: tenant, code: 'NOPE', name: 'Nope', timezone: 'Asia/Manila' }),
+      ),
+    ).rejects.toSatisfy((e) => errorCode(e).includes('row-level security'));
+  });
+
+  it('hides other members and the audit log from a member without the permission', async () => {
+    await withTenant(app.db, { userId: cashierUser, tenantId: tenant }, async (tx) => {
+      const m = await tx.select().from(memberships);
+      expect(m.map((x) => x.userId)).toEqual([cashierUser]);
+      expect(await tx.execute(sql`select * from audit_logs`)).toHaveLength(0);
+    });
+  });
+
+  it('refuses to grant a role with permissions the granter lacks', async () => {
+    // A custom role holding only members.manage, given to the cashier.
+    const custom = await withTenant(app.db, { userId: ownerId, tenantId: tenant }, async (tx) => {
+      const r = await tx
+        .insert(roles)
+        .values({ tenantId: tenant, name: 'People manager' })
+        .returning({ id: roles.id });
+      await tx
+        .insert(rolePermissions)
+        .values({ tenantId: tenant, roleId: r[0]!.id, permissionKey: 'members.manage' });
+      await tx
+        .insert(membershipRoles)
+        .values({ tenantId: tenant, membershipId: cashierMembership, roleId: r[0]!.id });
+      return r[0]!.id;
+    });
+    expect(custom).toBeTruthy();
+    const admin = await roleId(tenant, 'admin');
+    await expect(
+      withTenant(app.db, { userId: cashierUser, tenantId: tenant }, (tx) =>
+        tx
+          .insert(membershipRoles)
+          .values({ tenantId: tenant, membershipId: cashierMembership, roleId: admin }),
+      ),
+    ).rejects.toSatisfy((e) => errorCode(e).includes('role_escalation'));
+  });
+
+  it('keeps system roles read-only', async () => {
+    const admin = await roleId(tenant, 'admin');
+    await withTenant(app.db, { userId: ownerId, tenantId: tenant }, async (tx) => {
+      const updated = await tx.execute(
+        sql`update roles set name = 'Renamed' where id = ${admin} returning id`,
+      );
+      expect(updated).toHaveLength(0);
+    });
+    await expect(
+      withTenant(app.db, { userId: ownerId, tenantId: tenant }, (tx) =>
+        tx.insert(rolePermissions).values({ tenantId: tenant, roleId: admin, permissionKey: 'audit.read' }),
+      ),
+    ).rejects.toSatisfy((e) => /row-level security|duplicate key/.test(errorCode(e)));
+  });
+
+  it('protects the owner membership', async () => {
+    const ownerMembership = await owner.db.execute<{ id: string }>(
+      sql`select id from memberships where tenant_id = ${tenant} and is_owner`,
+    );
+    await expect(
+      withTenant(app.db, { userId: ownerId, tenantId: tenant }, (tx) =>
+        tx.execute(sql`update memberships set status = 'suspended' where id = ${ownerMembership[0]!.id}`),
+      ),
+    ).rejects.toSatisfy((e) => errorCode(e).includes('cannot_change_owner'));
+  });
+});
+
+describe('append-only records', () => {
+  it('lets the app write outbox events but never read them', async () => {
+    const u = await makeUser();
+    const t = await createTenant(u);
+    await withTenant(app.db, { userId: u, tenantId: t }, async (tx) => {
+      await tx.execute(
+        sql`insert into outbox_events (tenant_id, type, payload) values (${t}, 'test.event', '{}')`,
+      );
+    });
+    await expect(app.db.execute(sql`select * from outbox_events`)).rejects.toSatisfy((e) =>
+      errorCode(e).includes('permission denied'),
+    );
+  });
+
+  it('refuses updates to audit rows, even by the owner role', async () => {
+    const u = await makeUser();
+    const t = await createTenant(u);
+    await withTenant(app.db, { userId: u, tenantId: t }, async (tx) => {
+      await tx.execute(
+        sql`insert into audit_logs (tenant_id, actor_user_id, action, entity_type) values (${t}, ${u}, 'x', 'y')`,
+      );
+    });
+    await expect(
+      owner.db.execute(sql`update audit_logs set action = 'z' where tenant_id = ${t}`),
+    ).rejects.toSatisfy((e) => errorCode(e).includes('append-only'));
+  });
+});

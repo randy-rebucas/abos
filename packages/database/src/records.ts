@@ -1,0 +1,57 @@
+import type { Tx } from './client.js';
+import { auditLogs, outboxEvents } from './schema.js';
+
+export interface AuditInput {
+  tenantId: string | null;
+  actorUserId: string | null;
+  action: string;
+  entityType: string;
+  entityId?: string | null;
+  /** Ids and field names only. Never secrets, tokens, passwords or images. */
+  metadata?: Record<string, unknown>;
+  ip?: string | null;
+}
+
+/** Writes an audit row. Call it in the same transaction as the change it records. */
+export async function appendAudit(tx: Tx, input: AuditInput): Promise<void> {
+  await tx.insert(auditLogs).values({
+    tenantId: input.tenantId,
+    actorUserId: input.actorUserId,
+    action: input.action,
+    entityType: input.entityType,
+    entityId: input.entityId ?? null,
+    metadata: input.metadata ?? {},
+    ip: input.ip ?? null,
+  });
+}
+
+/**
+ * Domain event types and their payloads. The worker's relay publishes them after commit (ADR-005).
+ * Payloads hold what a consumer needs and no secrets: emailed tokens are re-derived from ids.
+ */
+export interface EventPayloads {
+  'user.registered': { userId: string; email: string; name: string; tokenId: string };
+  'user.verification_requested': { userId: string; email: string; name: string; tokenId: string };
+  /** Someone signed up with an address that already has an account; the owner is told by email. */
+  'user.registration_existing': { userId: string; email: string; name: string };
+  'user.password_reset_requested': { userId: string; email: string; name: string; tokenId: string };
+  'user.password_changed': { userId: string; email: string; name: string };
+  'invitation.created': {
+    invitationId: string;
+    email: string;
+    tenantName: string;
+    inviterName: string;
+    expiresAt: string;
+  };
+}
+
+export type EventType = keyof EventPayloads;
+
+export async function emitEvent<K extends EventType>(
+  tx: Tx,
+  tenantId: string | null,
+  type: K,
+  payload: EventPayloads[K],
+): Promise<void> {
+  await tx.insert(outboxEvents).values({ tenantId, type, payload });
+}

@@ -122,14 +122,52 @@ Because ABOS launches in the Philippines, the POS design includes BIR invoice ru
 
 ## ADR-013: Drizzle ORM with SQL migrations
 
-**Status:** Proposed (open decision D-2)
+**Status:** Accepted (owner, 2026-12-04)
 
 Drizzle keeps queries close to SQL, works inside an explicit transaction with `SET LOCAL` for RLS, and lets migrations hold hand-written SQL for policies, triggers, partitions and grants. Prisma is the alternative; its RLS support is a workaround through extensions and its migrations handle custom SQL less naturally.
 
 ---
 
-## ADR-014: Monorepo with pnpm and Turborepo
+## ADR-014: Monorepo with pnpm workspaces
 
-**Status:** Proposed
+**Status:** Accepted (Milestone 1)
 
-Layout follows spec §16, with `apps/`, `packages/` and `infrastructure/`. The spec's `services/` folder is not created until a module is extracted (ADR-002). Turborepo caches builds and tests per package.
+Layout follows spec §16, with `apps/`, `packages/` and `infrastructure/`. The spec's `services/` folder is not created until a module is extracted (ADR-002). `pnpm -r` runs scripts in dependency order; Turborepo was left out until build times justify it. `.npmrc` sets `node-linker=hoisted` now, because Expo (Milestone 10) resolves most reliably from a hoisted tree. Module boundaries are checked by dependency-cruiser (`pnpm depcheck`).
+
+---
+
+## ADR-015: Identity tables sit outside RLS
+
+**Status:** Accepted (Milestone 1)
+
+`users`, `sessions`, `refresh_tokens`, `user_tokens`, `mfa_recovery_codes` and `idempotency_keys` have no `tenant_id`: a person exists once and can belong to many businesses. Sign-in, token checks and session checks run before any tenant is known, so these tables have no RLS. Only the identity module and the idempotency interceptor query them, and the global catalog tables (`permissions`, `system_roles`, `system_role_permissions`) are read-only for the app role. The RLS coverage test lists exactly these nine tables; any other table without RLS fails it.
+
+---
+
+## ADR-016: Emailed tokens are derived, and only their hashes are stored
+
+**Status:** Accepted (Milestone 1)
+
+Verification, password-reset and invitation links carry `HMAC-SHA256(TOKEN_SECRET, purpose:id)`. The database stores only the SHA-256 of that token. The outbox event carries the record id, and the worker re-derives the token when it builds the email. A copy of the database, the outbox or the queue cannot produce a working link. Rotating `TOKEN_SECRET` invalidates outstanding links, which is acceptable for links that live one hour to seven days.
+
+---
+
+## ADR-017: Web sessions: memory access token, httpOnly refresh cookie, same-origin proxy
+
+**Status:** Accepted (Milestone 1)
+
+- Access tokens are 15-minute HS256 JWTs, but the API also checks the session row on every request, so sign-out and revocation take effect at once.
+- Refresh tokens are random, stored hashed, rotated on every use, and grouped by session. A token replayed more than 10 seconds after its rotation revokes the whole session (theft detection). Inside those 10 seconds a second refresh is allowed, because two browser tabs refreshing at once is normal.
+- Web: the refresh token is an `HttpOnly; SameSite=Strict; Path=/api/v1/auth` cookie. The browser calls only the web origin, and Next.js rewrites `/api/v1/*` to the API, so the cookie is first-party and no CORS is needed. Native apps ask for the refresh token in the body (`tokenDelivery: "body"`) and keep it in secure storage.
+- MFA: TOTP (RFC 6238, one step of drift), each time step accepted once, the secret encrypted with AES-256-GCM (`MFA_ENCRYPTION_KEY`), and ten single-use recovery codes stored hashed.
+- Registration and password reset answer the same way whether or not the email exists. Someone who registers with a known address gets an email saying so.
+
+---
+
+## ADR-018: Tenant creation and invitation acceptance are database functions
+
+**Status:** Accepted (Milestone 1)
+
+A new tenant has no members yet, and an invitee is not a member yet, so RLS (rightly) refuses the inserts these steps need. Two `SECURITY DEFINER` functions own them: `app_create_tenant` (verified email required; creates the tenant, the owner membership, the system roles from their templates, the first branch and its store) and `app_accept_invitation` (pending and unexpired; the signed-in user's verified email must match). The functions check the caller themselves through `app_user_id()`. The outbox relay works the same way (`app_outbox_claim`, `app_outbox_mark_published`), so the app role never reads other tenants' events. Every other write goes through RLS.
+
+The owner is a membership flag (`is_owner`) holding every permission, not a role. A trigger stops the owner membership from being demoted, suspended or removed. A second trigger blocks privilege escalation: through the app role, only the owner can grant a role or permission they do not hold.

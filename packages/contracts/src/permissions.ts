@@ -1,0 +1,76 @@
+/**
+ * The permission registry. Code checks these keys, never role names (spec §2).
+ * `pnpm db:migrate` syncs this list, and the system role templates below, into the database.
+ * Later milestones add their own permissions here.
+ */
+export const PERMISSIONS = {
+  'tenant.settings.manage': {
+    module: 'tenancy',
+    description: 'Change the business name, country, currency and time zone',
+  },
+  'branches.manage': { module: 'tenancy', description: 'Create and edit branches, and see every branch' },
+  'warehouses.manage': { module: 'tenancy', description: 'Create and edit warehouses and stock locations' },
+  'members.read': { module: 'access', description: 'See the people in the business and their roles' },
+  'members.manage': {
+    module: 'access',
+    description: 'Invite people, change their roles and branches, and remove them',
+  },
+  'roles.manage': { module: 'access', description: 'Create and edit custom roles' },
+  'audit.read': { module: 'audit', description: 'Read the audit log' },
+} as const satisfies Record<string, { module: string; description: string }>;
+
+export type Permission = keyof typeof PERMISSIONS;
+export const PERMISSION_KEYS = Object.keys(PERMISSIONS) as Permission[];
+
+export function isPermission(value: string): value is Permission {
+  return Object.hasOwn(PERMISSIONS, value);
+}
+
+/**
+ * Roles every tenant starts with (spec §2). They are read-only in a tenant; a business that needs
+ * something different creates a custom role. The tenant owner is a membership flag with every
+ * permission, not a role.
+ */
+export const SYSTEM_ROLES = {
+  admin: {
+    name: 'Business administrator',
+    description: 'Runs the business settings, people and roles',
+    permissions: [
+      'tenant.settings.manage',
+      'branches.manage',
+      'warehouses.manage',
+      'members.read',
+      'members.manage',
+      'roles.manage',
+      'audit.read',
+    ],
+  },
+  branch_manager: {
+    name: 'Branch manager',
+    description: 'Runs one or more branches',
+    permissions: ['members.read'],
+  },
+  cashier: { name: 'Cashier', description: 'Sells at the POS', permissions: [] },
+  inventory_manager: {
+    name: 'Inventory manager',
+    description: 'Looks after stock, transfers and receiving',
+    permissions: ['warehouses.manage'],
+  },
+  livestock_specialist: {
+    name: 'Livestock specialist',
+    description: 'Looks after livestock, tanks and health records',
+    permissions: [],
+  },
+  technician: { name: 'Aquatic technician', description: 'Carries out aquarium services', permissions: [] },
+  breeder: { name: 'Breeder', description: 'Manages breeding pairs and fry', permissions: [] },
+  accountant: {
+    name: 'Accountant',
+    description: 'Reads finance and the audit log',
+    permissions: ['audit.read'],
+  },
+} as const satisfies Record<
+  string,
+  { name: string; description: string; permissions: readonly Permission[] }
+>;
+
+export type SystemRoleKey = keyof typeof SYSTEM_ROLES;

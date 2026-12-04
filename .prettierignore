@@ -1,0 +1,8 @@
+node_modules
+dist
+.next
+pnpm-lock.yaml
+packages/database/migrations/meta
+docs/spec/abos-spec.md
+*.md
+docs/api/openapi.json

@@ -191,15 +191,15 @@ Detail is in [iot-and-hardware.md](iot-and-hardware.md). In short:
 | Concern | Choice | Status |
 |---|---|---|
 | Language | TypeScript, strict, ESM | Decided (spec) |
-| Monorepo | pnpm workspaces + Turborepo | Proposed |
+| Monorepo | pnpm workspaces, hoisted, dependency-cruiser boundaries | Decided (ADR-014) |
 | API | NestJS, REST, OpenAPI 3.1, SSE for live updates | Decided (spec) |
 | Web | Next.js (App Router), React, Tailwind, shared `packages/ui` | Decided (spec) |
 | Mobile | Expo (React Native) | Decided (spec) |
 | Database | PostgreSQL 17 + pgvector, RLS | Decided (spec) |
-| Data access | Drizzle ORM + SQL migrations | Proposed: open decision D-2 |
-| Validation | Zod schemas in `packages/contracts`, shared by API and clients | Proposed |
+| Data access | Drizzle ORM + SQL migrations | Decided (ADR-013) |
+| Validation | Zod schemas in `packages/contracts`, shared by API and clients | Decided |
 | Jobs | BullMQ on Redis | Decided (spec) |
 | IoT | MQTT broker (EMQX or Mosquitto) | Open decision D-6, needed in Phase 6 |
 | Object storage | S3-compatible (MinIO or RustFS locally) | Decided (spec) |
-| Auth | OAuth 2.0 / OIDC + MFA | Approach is open decision D-1 |
-| Tests | Vitest, Supertest, Playwright | Proposed |
+| Auth | Built into the API: Argon2id, JWT + rotating refresh tokens, TOTP MFA; OIDC sign-in later | Decided (D-1, ADR-017) |
+| Tests | Vitest, Supertest against a real database; Playwright later | Decided |

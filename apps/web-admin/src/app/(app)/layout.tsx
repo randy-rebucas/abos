@@ -1,0 +1,150 @@
+'use client';
+
+import { ChevronsUpDown, Fish, LogOut, UserRound } from 'lucide-react';
+import Link from 'next/link';
+import { usePathname, useRouter } from 'next/navigation';
+import { type ReactNode, useEffect } from 'react';
+import { Loading } from '@/components/ui';
+import { useAuth } from '@/lib/auth';
+import { NAV } from '@/lib/nav';
+
+export default function AppLayout({ children }: { children: ReactNode }) {
+  const auth = useAuth();
+  const router = useRouter();
+  const pathname = usePathname();
+
+  useEffect(() => {
+    if (auth.status === 'signed_out') router.replace(`/sign-in?next=${encodeURIComponent(pathname)}`);
+    if (auth.status === 'signed_in' && !auth.tenant) router.replace('/onboarding');
+  }, [auth.status, auth.tenant, pathname, router]);
+
+  if (auth.status !== 'signed_in' || !auth.tenant || !auth.me) {
+    return (
+      <main className="mx-auto max-w-sm px-6">
+        <Loading />
+      </main>
+    );
+  }
+  const { tenant, me } = auth;
+
+  return (
+    <div className="flex min-h-screen">
+      <aside className="sticky top-0 hidden h-screen w-60 shrink-0 flex-col border-r border-line bg-surface md:flex">
+        <div className="flex items-center gap-2 px-5 py-4 text-brand-700">
+          <Fish className="size-6" aria-hidden />
+          <span className="text-lg font-semibold tracking-tight">ABOS</span>
+        </div>
+        <nav className="flex-1 overflow-y-auto px-3 pb-4" aria-label="Main">
+          <ul className="space-y-0.5">
+            {NAV.map((item) => {
+              const active =
+                pathname === item.href ||
+                (item.href.startsWith('/settings') && pathname.startsWith('/settings'));
+              return (
+                <li key={item.href}>
+                  <Link
+                    href={item.href}
+                    aria-current={active ? 'page' : undefined}
+                    className={`flex items-center gap-2.5 rounded-md px-2.5 py-1.5 text-sm ${
+                      active
+                        ? 'bg-brand-50 font-medium text-brand-700'
+                        : 'text-ink-muted hover:bg-canvas hover:text-ink'
+                    }`}
+                  >
+                    <item.icon className="size-4" aria-hidden />
+                    <span className="flex-1">{item.label}</span>
+                    {item.milestone && (
+                      <span className="text-[10px] uppercase tracking-wide text-ink-faint">Soon</span>
+                    )}
+                  </Link>
+                </li>
+              );
+            })}
+          </ul>
+        </nav>
+      </aside>
+
+      <div className="flex min-w-0 flex-1 flex-col">
+        <header className="sticky top-0 z-10 flex flex-wrap items-center gap-3 border-b border-line bg-surface/95 px-4 py-2.5 backdrop-blur md:px-8">
+          <label className="relative flex items-center">
+            <span className="sr-only">Business</span>
+            <select
+              value={tenant.tenant.id}
+              onChange={(e) => auth.selectTenant(e.target.value)}
+              className="appearance-none rounded-md border border-line bg-surface py-1.5 pl-3 pr-8 text-sm font-medium"
+            >
+              {me.memberships.map((m) => (
+                <option key={m.tenantId} value={m.tenantId}>
+                  {m.tenantName}
+                </option>
+              ))}
+            </select>
+            <ChevronsUpDown
+              className="pointer-events-none absolute right-2 size-4 text-ink-faint"
+              aria-hidden
+            />
+          </label>
+          {tenant.branches.length > 0 && (
+            <label className="relative flex items-center">
+              <span className="sr-only">Branch</span>
+              <select
+                value={auth.branchId ?? ''}
+                onChange={(e) => auth.selectBranch(e.target.value || null)}
+                className="appearance-none rounded-md border border-line bg-surface py-1.5 pl-3 pr-8 text-sm"
+              >
+                {tenant.branches.map((b) => (
+                  <option key={b.id} value={b.id}>
+                    {b.name}
+                  </option>
+                ))}
+              </select>
+              <ChevronsUpDown
+                className="pointer-events-none absolute right-2 size-4 text-ink-faint"
+                aria-hidden
+              />
+            </label>
+          )}
+          <Link href="/onboarding" className="text-sm text-brand-700 hover:underline">
+            New business
+          </Link>
+          <div className="ml-auto flex items-center gap-1">
+            <Link
+              href="/account"
+              className="flex items-center gap-2 rounded-md px-2.5 py-1.5 text-sm text-ink-muted hover:bg-canvas hover:text-ink"
+            >
+              <UserRound className="size-4" aria-hidden />
+              <span className="hidden sm:inline">{me.user.name}</span>
+            </Link>
+            <button
+              type="button"
+              onClick={async () => {
+                await auth.signOut();
+                router.replace('/sign-in');
+              }}
+              className="flex items-center gap-2 rounded-md px-2.5 py-1.5 text-sm text-ink-muted hover:bg-canvas hover:text-ink"
+            >
+              <LogOut className="size-4" aria-hidden />
+              <span className="hidden sm:inline">Sign out</span>
+            </button>
+          </div>
+        </header>
+        {/* Small screens: the navigation as a horizontal list. */}
+        <nav
+          className="flex gap-1 overflow-x-auto border-b border-line bg-surface px-3 py-2 md:hidden"
+          aria-label="Main"
+        >
+          {NAV.map((item) => (
+            <Link
+              key={item.href}
+              href={item.href}
+              className="whitespace-nowrap rounded-md px-2.5 py-1 text-sm text-ink-muted hover:bg-canvas"
+            >
+              {item.label}
+            </Link>
+          ))}
+        </nav>
+        <main className="mx-auto w-full max-w-6xl flex-1 px-4 py-8 md:px-8">{children}</main>
+      </div>
+    </div>
+  );
+}

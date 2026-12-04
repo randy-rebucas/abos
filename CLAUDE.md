@@ -12,6 +12,24 @@ When the owner says "continue" or "next milestone", start the next milestone in 
 
 Before ending any session that changed something, even a partial one, update STATE.md so the next session can resume from it.
 
+## Commands
+
+```bash
+pnpm db:up              # Docker: Postgres 57432, Redis 57380, S3 (RustFS) 57900, Mailpit SMTP 57125 / UI http://127.0.0.1:57126
+cp .env.example .env    # first time only (development defaults)
+pnpm install
+pnpm build:packages     # required before apps or tests use workspace packages
+pnpm db:migrate         # migrations + sync of permissions and system roles from @abos/contracts
+pnpm db:generate        # drizzle-kit, after editing packages/database/src/schema.ts
+pnpm test               # all suites; resets the abos_test database and Redis db 1
+pnpm typecheck
+pnpm depcheck           # module boundary rules (.dependency-cruiser.cjs)
+pnpm dev:api            # http://127.0.0.1:4200/api/v1  (OpenAPI: /api/v1/openapi.json)
+pnpm dev:worker         # outbox relay + email delivery (to Mailpit in development)
+pnpm dev:web            # http://localhost:3210 (proxies /api/v1 to the API)
+pnpm --filter @abos/api openapi   # regenerate docs/api/openapi.json (a test checks it is current)
+```
+
 ## Non-negotiables
 
 - ABOS is a separate codebase from AI FishCare. Do not copy code from `projects/ai-fishcare` (ADR-001).
@@ -29,14 +47,24 @@ Before ending any session that changed something, even a partial one, update STA
 - Idempotency keys on payment, POS, inventory and device-command operations.
 - No mock data in place of real features, and no faked sign-ins or credentials. An unconfigured provider returns `provider_not_configured`.
 
-## Code conventions (to be confirmed in Milestone 1)
+## Code conventions
 
-- pnpm + Turborepo monorepo, strict TypeScript, ESM.
-- NestJS modules match the module map in docs/architecture/overview.md §3. Lint rules enforce module boundaries; no circular dependencies.
-- Shared Zod schemas in `packages/contracts`; validate every request and every model output with them.
-- Status columns are `text` with CHECK constraints. IDs are UUID v7.
+- pnpm workspaces (hoisted), strict TypeScript, ESM with `.js` in relative imports for Node packages.
+- NestJS modules match the module map in docs/architecture/overview.md §3. dependency-cruiser enforces boundaries; no circular dependencies.
+- NestJS runs without decorator metadata: every constructor parameter needs an explicit `@Inject(Token)`.
+- Shared Zod schemas in `packages/contracts`; validate every request (`new ZodPipe(schema)`) and every model output with them.
+- Errors: throw `AppError(code)`. Codes live in `packages/contracts/src/errors.ts`, HTTP statuses in `apps/api/src/common/errors.ts`. Database guards raise SQLSTATE `AB000` with the code as the message.
+- Tenant routes run through `TenantScope.run(req, permission, (tx, ctx) => …)`. Never query tenant tables outside it (or `withTenant` / `withUser` in packages).
+- Every tenant write calls `appendAudit(tx, …)` in the same transaction; events others react to use `emitEvent(tx, …)` (typed in `packages/database/src/records.ts`).
+- New permissions go in `PERMISSIONS` (and the system role templates) in `packages/contracts/src/permissions.ts`; `pnpm db:migrate` syncs them.
+- Migrations: generated SQL plus custom SQL (`drizzle-kit generate --custom --name=…`) for RLS, grants, triggers and functions; statements separated by `--> statement-breakpoint`. Never edit an applied migration. Every new table with `tenant_id` enables RLS with policies, grants to `abos_app`, and a `(tenant_id, id)` key for composite foreign keys; `packages/database/test/rls.test.ts` fails otherwise.
+- Every new route goes into `apps/api/src/openapi/document.ts`, then run `pnpm --filter @abos/api openapi`; tests fail otherwise.
+- Web: colours and spacing come from the theme tokens in `apps/web-admin/src/app/globals.css`; shared pieces in `src/components/ui.tsx`. Unbuilt modules show a plain "not available yet" page, never sample data.
+- Status columns are `text` with CHECK constraints. IDs are UUID v7 (`app_uuid_v7()`).
 
 ## Environment cautions
+
+- API, worker and database tests need Postgres, Redis and Mailpit running (`pnpm db:up`). If Docker fails with a pipe error, Docker Desktop is not running.
 
 - Windows reserves TCP 50000–50059 on this machine. Ports 3000, 3100, 3110, 4100, 5433, 55432, 56380, 56432, 56900, 51125 and 51126 belong to other projects. ABOS uses 57432 (Postgres), 57380 (Redis), 57900 (S3), 57125/57126 (Mailpit), 4200 (API), 3210 (web-admin).
 - `python` is a Store stub on this machine; use `node -e` for scripts.

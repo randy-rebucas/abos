@@ -1,0 +1,123 @@
+import type { ErrorCode } from '@abos/contracts';
+
+export const STATUS: Record<ErrorCode, number> = {
+  validation_failed: 400,
+  not_found: 404,
+  unauthenticated: 401,
+  invalid_credentials: 401,
+  session_expired: 401,
+  mfa_required: 403,
+  mfa_invalid_code: 400,
+  mfa_already_enabled: 409,
+  mfa_not_enabled: 409,
+  mfa_setup_not_started: 409,
+  email_not_verified: 403,
+  email_taken: 409,
+  token_invalid: 400,
+  forbidden: 403,
+  tenant_required: 400,
+  tenant_not_member: 403,
+  tenant_suspended: 403,
+  slug_taken: 409,
+  code_taken: 409,
+  name_taken: 409,
+  branch_not_visible: 403,
+  already_member: 409,
+  invitation_pending: 409,
+  invitation_email_mismatch: 403,
+  cannot_change_owner: 409,
+  role_escalation: 403,
+  system_role_readonly: 409,
+  role_in_use: 409,
+  idempotency_key_reused: 422,
+  idempotency_in_progress: 409,
+  rate_limited: 429,
+  provider_not_configured: 503,
+  internal_error: 500,
+};
+
+const DEFAULT_MESSAGES: Partial<Record<ErrorCode, string>> = {
+  unauthenticated: 'Sign in to continue.',
+  invalid_credentials: 'The email or password is wrong.',
+  session_expired: 'Your session has ended. Sign in again.',
+  forbidden: 'You do not have permission to do this.',
+  tenant_not_member: 'You are not a member of this business.',
+  tenant_suspended: 'This business is suspended.',
+  email_not_verified: 'Verify your email address first.',
+  token_invalid: 'This link is invalid or has expired.',
+  slug_taken: 'That web address is already in use.',
+  code_taken: 'That code is already in use.',
+  name_taken: 'That name is already in use.',
+  email_taken: 'An account with this email already exists.',
+  already_member: 'This person is already a member.',
+  invitation_pending: 'This person already has a pending invitation.',
+  invitation_email_mismatch: 'This invitation was sent to a different email address.',
+  cannot_change_owner: 'The owner cannot be changed, suspended or removed.',
+  role_escalation: 'You cannot grant permissions you do not have.',
+  system_role_readonly: 'Built-in roles cannot be changed. Create a custom role instead.',
+  role_in_use: 'Remove this role from its members first.',
+  rate_limited: 'Too many requests. Try again shortly.',
+  not_found: 'Not found.',
+  internal_error: 'Something went wrong.',
+};
+
+export class AppError extends Error {
+  constructor(
+    readonly code: ErrorCode,
+    message?: string,
+    readonly details?: unknown,
+  ) {
+    super(message ?? DEFAULT_MESSAGES[code] ?? code);
+  }
+
+  get status(): number {
+    return STATUS[this.code];
+  }
+}
+
+/** Unique constraints whose violation is a user-facing conflict. */
+const UNIQUE_CODES: Record<string, ErrorCode> = {
+  tenants_slug_key: 'slug_taken',
+  branches_tenant_code_key: 'code_taken',
+  warehouses_tenant_code_key: 'code_taken',
+  roles_tenant_name_key: 'name_taken',
+  users_email_key: 'email_taken',
+  invitations_one_pending: 'invitation_pending',
+  memberships_tenant_user_key: 'already_member',
+};
+
+interface PgLike {
+  code?: string;
+  message?: string;
+  constraint_name?: string;
+  constraint?: string;
+}
+
+function pgError(e: unknown): PgLike | null {
+  let cur: unknown = e;
+  for (let i = 0; i < 4 && cur; i++) {
+    const c = cur as PgLike & { cause?: unknown };
+    if (typeof c.code === 'string' && /^[0-9A-Z]{5}$/.test(c.code)) return c;
+    cur = c.cause;
+  }
+  return null;
+}
+
+/** Turns database errors raised by guards, RLS and constraints into API errors. */
+export function fromDatabaseError(e: unknown): AppError | null {
+  const pg = pgError(e);
+  if (!pg) return null;
+  const constraint = pg.constraint_name ?? pg.constraint ?? '';
+  if (pg.code === 'AB000') {
+    const code = (pg.message ?? '') as ErrorCode;
+    return code in STATUS ? new AppError(code) : new AppError('validation_failed', pg.message);
+  }
+  if (pg.code === '23505') return new AppError(UNIQUE_CODES[constraint] ?? 'validation_failed');
+  if (pg.code === '23503') {
+    if (constraint === 'membership_roles_role_fk') return new AppError('role_in_use');
+    return new AppError('validation_failed', 'A referenced record does not exist.');
+  }
+  if (pg.code === '42501') return new AppError('forbidden');
+  if (pg.code === '23514' || pg.code === '22P02') return new AppError('validation_failed');
+  return null;
+}

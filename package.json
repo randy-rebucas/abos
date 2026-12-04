@@ -1,0 +1,31 @@
+{
+  "name": "abos",
+  "private": true,
+  "type": "module",
+  "packageManager": "pnpm@10.33.0",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "build:packages": "pnpm -r --filter \"./packages/**\" run build",
+    "build": "pnpm build:packages && pnpm -r --filter \"./apps/**\" run build",
+    "typecheck": "pnpm -r run typecheck",
+    "test": "pnpm -r --workspace-concurrency=1 run test",
+    "depcheck": "depcruise apps packages --config .dependency-cruiser.cjs",
+    "format": "prettier --write .",
+    "db:up": "docker compose -f infrastructure/docker/docker-compose.dev.yml up -d --wait",
+    "db:down": "docker compose -f infrastructure/docker/docker-compose.dev.yml down",
+    "db:generate": "pnpm --filter @abos/database run generate",
+    "db:migrate": "pnpm --filter @abos/database run migrate",
+    "dev:api": "pnpm --filter @abos/api dev",
+    "dev:worker": "pnpm --filter @abos/worker dev",
+    "dev:web": "pnpm --filter @abos/web-admin dev"
+  },
+  "devDependencies": {
+    "@types/node": "^24.19.2",
+    "dependency-cruiser": "^18.9.0",
+    "prettier": "^3.6.2",
+    "typescript": "~5.9.3",
+    "vitest": "^5.1.2"
+  }
+}

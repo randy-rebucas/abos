@@ -1,0 +1,41 @@
+import { z } from 'zod';
+
+const secret = z.string().min(32, 'must be at least 32 characters');
+
+const schema = z.object({
+  NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
+  API_PORT: z.coerce.number().int().default(4200),
+  DATABASE_URL: z.string().url(),
+  REDIS_URL: z.string().url(),
+  WEB_ADMIN_URL: z.string().url().default('http://localhost:3210'),
+  CORS_ORIGINS: z
+    .string()
+    .default('http://localhost:3210')
+    .transform((v) =>
+      v
+        .split(',')
+        .map((s) => s.trim())
+        .filter(Boolean),
+    ),
+  JWT_SECRET: secret,
+  TOKEN_SECRET: secret,
+  MFA_ENCRYPTION_KEY: z.string().min(40),
+  /** Multiplies every rate limit; tests raise it so they are not throttled. */
+  RATE_LIMIT_MULTIPLIER: z.coerce.number().positive().default(1),
+  COOKIE_SECURE: z
+    .enum(['true', 'false'])
+    .optional()
+    .transform((v) => (v === undefined ? undefined : v === 'true')),
+});
+
+export type AppConfig = z.infer<typeof schema> & { cookieSecure: boolean };
+
+export function loadConfig(env: Record<string, string | undefined> = process.env): AppConfig {
+  const parsed = schema.safeParse(env);
+  if (!parsed.success) {
+    const issues = parsed.error.issues.map((i) => `${i.path.join('.')}: ${i.message}`).join('; ');
+    throw new Error(`Invalid configuration: ${issues}`);
+  }
+  const c = parsed.data;
+  return { ...c, cookieSecure: c.COOKIE_SECURE ?? c.NODE_ENV === 'production' };
+}
