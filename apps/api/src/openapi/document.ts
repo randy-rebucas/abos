@@ -27,6 +27,7 @@ export interface RouteDoc {
     | 'finance'
     | 'livestock'
     | 'care'
+    | 'breeding'
     | 'platform'
     | 'system';
   /**
@@ -2161,6 +2162,132 @@ ROUTES.push(
   plat('post', '/platform/water-profiles/{id}/archive', 'Archive a published water profile', {
     permission: 'platform.knowledge.publish',
     response: c.waterProfileRecord,
+  }),
+);
+
+// Milestone 7b: breeding ---------------------------------------------------------------------------
+const br = route('breeding', 'breeding');
+const B_READ = ['breeding.read', 'breeding.manage', 'breeding.costs', 'breeding.release'] as const;
+
+ROUTES.push(
+  br('post', '/breeding/broodstock', 'Set part of a batch aside as a new broodstock batch', {
+    permission: 'breeding.manage',
+    idempotent: true,
+    body: c.setAsideBroodstockRequest,
+    response: c.batch,
+  }),
+  br('post', '/breeding/pairs', 'Register a breeding pair or spawning group of broodstock', {
+    permission: 'breeding.manage',
+    body: c.createPairRequest,
+    response: c.breedingPair,
+  }),
+  br('get', '/breeding/pairs', 'Breeding pairs with their performance', {
+    permission: B_READ,
+    query: c.pairQuery,
+    response: c.breedingPairList,
+  }),
+  br('get', '/breeding/pairs/{id}', 'A breeding pair, its parents and performance', {
+    permission: B_READ,
+    response: c.breedingPair,
+  }),
+  br('patch', '/breeding/pairs/{id}', 'Edit a pair (name, offspring listing, tank, notes)', {
+    permission: 'breeding.manage',
+    body: c.updatePairRequest,
+    response: c.breedingPair,
+  }),
+  br('post', '/breeding/pairs/{id}/retire', 'Retire a breeding pair', {
+    permission: 'breeding.manage',
+    body: c.retirePairRequest,
+    response: c.breedingPair,
+  }),
+  br('post', '/breeding/events', 'Record a spawn (or a live birth); starts its fry batch', {
+    permission: 'breeding.manage',
+    idempotent: true,
+    body: c.createSpawnRequest,
+    response: c.fryBatch,
+  }),
+  br('get', '/breeding/batches', 'Fry batches, newest first', {
+    permission: B_READ,
+    query: c.fryBatchQuery,
+    response: c.fryBatchPage,
+  }),
+  br('get', '/breeding/batches/{id}', 'A fry batch with its ledger, growth, feedings, costs and releases', {
+    permission: B_READ,
+    response: c.fryBatch,
+  }),
+  br('post', '/breeding/batches/{id}/stage', 'Record hatching (eggs to fry) or the next growth stage', {
+    permission: 'breeding.manage',
+    body: c.advanceStageRequest,
+    response: c.fryBatch,
+  }),
+  br('post', '/breeding/batches/{id}/losses', 'Record fry lost (the pool stays with the survivors)', {
+    permission: 'breeding.manage',
+    idempotent: true,
+    body: c.recordFryLossRequest,
+    response: c.fryBatch,
+  }),
+  br('post', '/breeding/batches/{id}/recount', 'Correct the count after counting again', {
+    permission: 'breeding.manage',
+    body: c.recountFryRequest,
+    response: c.fryBatch,
+  }),
+  br('post', '/breeding/batches/{id}/move', 'Move a fry batch to another tank', {
+    permission: 'breeding.manage',
+    body: c.moveFryRequest,
+    response: c.fryBatch,
+  }),
+  br('post', '/breeding/batches/{id}/growth-records', 'Record sample growth measurements', {
+    permission: 'breeding.manage',
+    body: c.growthRecordRequest,
+    response: c.fryBatch,
+  }),
+  br(
+    'post',
+    '/breeding/batches/{id}/feedings',
+    'Record a feeding; food from stock adds its cost to the pool',
+    {
+      permission: 'breeding.manage',
+      idempotent: true,
+      body: c.feedingRequest,
+      response: c.fryBatch,
+    },
+  ),
+  br(
+    'post',
+    '/breeding/batches/{id}/costs',
+    'Add a direct cost to the pool (paid now, or allocated from an expense)',
+    {
+      permission: 'breeding.costs',
+      idempotent: true,
+      body: c.fryCostRequest,
+      response: c.fryBatch,
+    },
+  ),
+  br('post', '/breeding/batches/{id}/costs/{costId}/void', 'Void a direct cost', {
+    permission: 'breeding.costs',
+    body: c.voidFryCostRequest,
+    response: c.fryBatch,
+  }),
+  br('post', '/breeding/batches/{id}/releases', 'Release offspring into stock as a new livestock batch', {
+    permission: 'breeding.release',
+    idempotent: true,
+    body: c.releaseFryRequest,
+    response: c.fryBatch,
+  }),
+  br(
+    'post',
+    '/breeding/batches/{id}/close',
+    'Close a fry batch (heads left are losses, the pool a breeding loss)',
+    {
+      permission: 'breeding.manage',
+      body: c.closeFryBatchRequest,
+      response: c.fryBatch,
+    },
+  ),
+  br('get', '/breeding/report', 'Breeding performance, costs and offspring sales for spawns in a period', {
+    permission: B_READ,
+    query: c.breedingReportQuery,
+    response: c.breedingReport,
   }),
 );
 

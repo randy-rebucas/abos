@@ -98,11 +98,11 @@ export const NAV: NavItem[] = [
   },
   {
     label: 'Breeding',
-    href: '/m/breeding',
+    href: '/breeding',
     icon: Egg,
     feature: 'breeding',
-    milestone: 7,
-    summary: 'Breeding pairs, spawns, fry batches and release to stock.',
+    anyPermission: ['breeding.read', 'breeding.manage', 'breeding.costs', 'breeding.release'],
+    summary: 'Breeding pairs, spawns, fry batches, their costs and release to stock.',
   },
   {
     label: 'Customers',

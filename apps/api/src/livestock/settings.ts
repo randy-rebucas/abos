@@ -44,20 +44,28 @@ export class LivestockSettingsService {
         if (input.mortalityPolicy !== undefined && !perms.has('accounts.manage'))
           throw new AppError('forbidden', 'Changing the mortality policy needs accounts.manage.');
         if (
-          (input.defaultQuarantineDays !== undefined || input.groups !== undefined) &&
+          (input.defaultQuarantineDays !== undefined ||
+            input.groups !== undefined ||
+            input.bredQuarantine !== undefined) &&
           !perms.has('livestock.manage')
         )
           throw new AppError('forbidden', 'Changing the quarantine policy needs livestock.manage.');
         const before = await this.load(tx, ctx);
-        if (input.mortalityPolicy !== undefined || input.defaultQuarantineDays !== undefined) {
+        if (
+          input.mortalityPolicy !== undefined ||
+          input.defaultQuarantineDays !== undefined ||
+          input.bredQuarantine !== undefined
+        ) {
           const policy = input.mortalityPolicy ?? before.mortalityPolicy;
           const days = input.defaultQuarantineDays ?? before.defaultQuarantineDays;
+          const bred = input.bredQuarantine ?? before.bredQuarantine;
           await tx.execute(sql`
-            insert into livestock_settings (tenant_id, mortality_policy, default_quarantine_days)
-            values (${ctx.tenantId}::uuid, ${policy}, ${days})
+            insert into livestock_settings (tenant_id, mortality_policy, default_quarantine_days, bred_quarantine)
+            values (${ctx.tenantId}::uuid, ${policy}, ${days}, ${bred})
             on conflict (tenant_id) do update
               set mortality_policy = excluded.mortality_policy,
-                  default_quarantine_days = excluded.default_quarantine_days`);
+                  default_quarantine_days = excluded.default_quarantine_days,
+                  bred_quarantine = excluded.bred_quarantine`);
         }
         const seen = new Set<SpeciesGroup>();
         for (const g of input.groups ?? []) {
@@ -92,6 +100,9 @@ export class LivestockSettingsService {
 
   private async load(tx: Tx, ctx: TenantCtx): Promise<LivestockSettings> {
     const s = await this.ledger.settings(tx, ctx);
+    const bred = await tx.execute<{ q: boolean }>(
+      sql`select bred_quarantine as q from livestock_settings where tenant_id = ${ctx.tenantId}::uuid`,
+    );
     const rows = await tx.execute<{
       species_group: SpeciesGroup;
       quarantine_days: number | null;
@@ -103,6 +114,7 @@ export class LivestockSettingsService {
     return {
       mortalityPolicy: s.mortalityPolicy,
       defaultQuarantineDays: s.defaultQuarantineDays,
+      bredQuarantine: bred[0]?.q ?? false,
       groups: (Object.keys(SPECIES_GROUPS) as SpeciesGroup[]).map((group) => {
         const r = byGroup.get(group);
         const quarantineDays = r?.quarantine_days ?? null;

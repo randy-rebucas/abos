@@ -33,12 +33,15 @@ export default function LivestockSettingsPage() {
   const [policy, setPolicy] = useState<MortalityPolicy>('expense');
   const [defaultDays, setDefaultDays] = useState('');
   const [groups, setGroups] = useState<GroupDraft[]>([]);
+  const [bredQuarantine, setBredQuarantine] = useState(false);
+  const breeding = auth.has('breeding');
   const [error, setError] = useState<{ part: 'policy' | 'quarantine'; message: string } | null>(null);
   const [notice, setNotice] = useState<{ part: 'policy' | 'quarantine'; message: string } | null>(null);
 
   const load = (s: LivestockSettings) => {
     setPolicy(s.mortalityPolicy);
     setDefaultDays(String(s.defaultQuarantineDays));
+    setBredQuarantine(s.bredQuarantine);
     setGroups(
       s.groups.map((g) => ({
         group: g.group,
@@ -86,7 +89,14 @@ export default function LivestockSettingsPage() {
         }
         return { group: g.group, quarantineDays: d, waived: g.waived };
       });
-      save.mutate({ part: 'quarantine', body: { defaultQuarantineDays: days, groups: body } });
+      save.mutate({
+        part: 'quarantine',
+        body: {
+          defaultQuarantineDays: days,
+          groups: body,
+          ...(breeding ? { bredQuarantine } : {}),
+        },
+      });
     } catch (e) {
       setNotice(null);
       setError({ part: 'quarantine', message: failureMessage(e) });
@@ -215,6 +225,15 @@ export default function LivestockSettingsPage() {
                 );
               })}
             </Table>
+            {breeding && (
+              <Checkbox
+                label="Quarantine offspring released from breeding"
+                description="Bred animals usually come from your own healthy stock, so they are released saleable. Turn this on to start them in quarantine for their group's days instead."
+                checked={bredQuarantine}
+                disabled={!access.manage}
+                onChange={(e) => setBredQuarantine(e.target.checked)}
+              />
+            )}
             {access.manage ? (
               <Button type="submit" busy={save.isPending && save.variables?.part === 'quarantine'}>
                 Save quarantine policy

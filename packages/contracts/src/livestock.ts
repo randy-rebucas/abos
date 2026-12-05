@@ -44,6 +44,8 @@ export const quarantineGroupPolicy = z.object({
 
 export const livestockSettings = z.object({
   mortalityPolicy,
+  /** Offspring released from breeding start in quarantine instead of saleable (Milestone 7b). */
+  bredQuarantine: z.boolean(),
   defaultQuarantineDays: z.number().int().min(1).max(180),
   /** One row per species group, with the effective days. */
   groups: z.array(quarantineGroupPolicy.extend({ effectiveDays: z.number().int(), label: z.string() })),
@@ -55,6 +57,7 @@ export const updateLivestockSettingsRequest = z
     /** Needs accounts.manage: it changes how mortality is booked from now on. */
     mortalityPolicy,
     defaultQuarantineDays: z.number().int().min(1).max(180),
+    bredQuarantine: z.boolean(),
     /** Groups listed here are replaced; others keep their setting. */
     groups: z.array(quarantineGroupPolicy).max(20),
   })
@@ -246,12 +249,13 @@ export const BATCH_STATUSES = {
   saleable: 'Saleable',
   on_hold: 'On hold',
   sick: 'Sick',
+  broodstock: 'Broodstock',
   depleted: 'Depleted',
 } as const;
 export type BatchStatus = keyof typeof BATCH_STATUSES;
-export const batchStatus = z.enum(['quarantine', 'saleable', 'on_hold', 'sick', 'depleted']);
+export const batchStatus = z.enum(['quarantine', 'saleable', 'on_hold', 'sick', 'broodstock', 'depleted']);
 /** Statuses a person can move a batch to. */
-export const settableBatchStatus = z.enum(['quarantine', 'saleable', 'on_hold', 'sick']);
+export const settableBatchStatus = z.enum(['quarantine', 'saleable', 'on_hold', 'sick', 'broodstock']);
 
 /** Where a batch came from: opening stock, a goods receipt, a customer return put back into quarantine, breeding (7). */
 export const batchOrigin = z.enum(['opening', 'purchase', 'return', 'bred', 'other']);
@@ -268,6 +272,9 @@ export const LIVESTOCK_MOVEMENT_TYPES = [
   'write_down',
   'return_in',
   'treatment_cost',
+  'broodstock_out',
+  'broodstock_in',
+  'bred_in',
 ] as const;
 export const livestockMovementType = z.enum(LIVESTOCK_MOVEMENT_TYPES);
 export const LIVESTOCK_SOURCE_TYPES = [
@@ -280,6 +287,8 @@ export const LIVESTOCK_SOURCE_TYPES = [
   'livestock_transfer',
   'livestock_write_down',
   'livestock_treatment',
+  'broodstock_assignment',
+  'fry_release',
 ] as const;
 
 export const itemSex = z.enum(['male', 'female', 'unknown']);
@@ -452,6 +461,10 @@ export const updateItemRequest = z
 
 export const batch = batchSummary.extend({
   sourceNote: z.string().nullable(),
+  /** Broodstock set aside from another batch (breeding). */
+  setAsideFrom: z.object({ batchId: uuid, number: z.string() }).nullable(),
+  /** Offspring released from a fry batch (origin `bred`). */
+  bredFrom: z.object({ fryBatchId: uuid, number: z.string() }).nullable(),
   notes: z.string().nullable(),
   movements: z.array(livestockMovement),
   statusEvents: z.array(batchStatusEvent),

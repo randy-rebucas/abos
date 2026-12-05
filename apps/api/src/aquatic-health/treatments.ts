@@ -18,7 +18,9 @@ import { type TenantCtx, TenantScope } from '../common/tenant-scope.js';
 import { ZodPipe } from '../common/zod.pipe.js';
 import { postTreatmentDose } from '../finance/posting.js';
 import { allocate, LedgerService, toMilli } from '../inventory/ledger.js';
+import { FryLedger } from '../breeding/common.js';
 import { LivestockLedger } from '../livestock/common.js';
+import { localDate } from '../tanks/common.js';
 import { HEALTH, HEALTH_READ, idCursor, iso, pastMoment } from './common.js';
 
 type Start = z.infer<typeof startTreatmentRequest>;
@@ -41,6 +43,7 @@ export class TreatmentsService {
     @Inject(TenantScope) private readonly scope: TenantScope,
     @Inject(LivestockLedger) private readonly livestock: LivestockLedger,
     @Inject(LedgerService) private readonly stock: LedgerService,
+    @Inject(FryLedger) private readonly fry: FryLedger,
   ) {}
 
   start(req: AppRequest, input: Start): Promise<Treatment> {
@@ -49,6 +52,7 @@ export class TreatmentsService {
       'health.treat',
       async (tx, ctx) => {
         let batchIds = input.batchIds ?? [];
+        let fryIds = input.fryBatchIds ?? [];
         let tankId: string | null = null;
         if (input.tankId) {
           const t = (
@@ -63,38 +67,56 @@ export class TreatmentsService {
               where tenant_id = ${ctx.tenantId}::uuid and tank_id = ${input.tankId}::uuid and on_hand > 0
               order by batch_id`)
           ).map((r) => r.batch_id);
-          if (batchIds.length === 0)
+          // Fry batches (breeding) in the tank are treated with it.
+          const breeding = await tx.execute<{ ok: boolean }>(sql`select app_has_feature('breeding') as ok`);
+          fryIds = breeding[0]?.ok ? await this.fry.inTank(tx, ctx, input.tankId) : [];
+          if (batchIds.length === 0 && fryIds.length === 0)
             throw new AppError('validation_failed', 'There are no animals in that tank.');
         }
-        const batches = await tx.execute<{
-          id: string;
-          number: string;
-          status: string;
-          on_hand: number;
-          warehouse_id: string;
-        }>(sql`
-          select id, number, status, on_hand, warehouse_id from livestock_batches
-          where tenant_id = ${ctx.tenantId}::uuid and id in (${sql.join(
-            batchIds.map((i) => sql`${i}::uuid`),
-            sql`, `,
-          )})
-          order by id for update`);
+        const batches =
+          batchIds.length === 0
+            ? []
+            : await tx.execute<{
+                id: string;
+                number: string;
+                status: string;
+                on_hand: number;
+                warehouse_id: string;
+              }>(sql`
+                select id, number, status, on_hand, warehouse_id from livestock_batches
+                where tenant_id = ${ctx.tenantId}::uuid and id in (${sql.join(
+                  batchIds.map((i) => sql`${i}::uuid`),
+                  sql`, `,
+                )})
+                order by id for update`);
         if (batches.length !== batchIds.length) throw new AppError('not_found', 'A batch was not found.');
-        const warehouseId = batches[0]!.warehouse_id;
+        const fry = await this.fry.forTreatment(tx, ctx, fryIds);
+        const warehouseId = batches[0]?.warehouse_id ?? fry[0]!.warehouseId;
         for (const b of batches) {
           if (b.status === 'depleted')
             throw new AppError('invalid_status', `${b.number} has no animals left.`);
           if (b.warehouse_id !== warehouseId)
             throw new AppError('validation_failed', 'Every batch of a treatment must be in one warehouse.');
         }
+        if (fry.some((f) => f.warehouseId !== warehouseId))
+          throw new AppError('validation_failed', 'Every batch of a treatment must be in one warehouse.');
+        const busyFry = await tx.execute<{ number: string }>(sql`
+          select f.number from treatment_fry_batches tf
+          join livestock_treatments t on t.id = tf.treatment_id
+          join fry_batches f on f.id = tf.fry_batch_id
+          where tf.tenant_id = ${ctx.tenantId}::uuid and t.status = 'active'
+            and tf.fry_batch_id = any(${sql.raw(`'{${fryIds.join(',')}}'::uuid[]`)})`);
+        if (busyFry.length > 0)
+          throw new AppError(
+            'invalid_status',
+            `${busyFry.map((b) => b.number).join(', ')} is already being treated.`,
+          );
         const busy = await tx.execute<{ number: string }>(sql`
           select b.number from treatment_batches tb
           join livestock_treatments t on t.id = tb.treatment_id
           join livestock_batches b on b.id = tb.batch_id
-          where tb.tenant_id = ${ctx.tenantId}::uuid and t.status = 'active' and tb.batch_id in (${sql.join(
-            batchIds.map((i) => sql`${i}::uuid`),
-            sql`, `,
-          )})`);
+          where tb.tenant_id = ${ctx.tenantId}::uuid and t.status = 'active'
+            and tb.batch_id = any(${sql.raw(`'{${batchIds.join(',')}}'::uuid[]`)})`);
         if (busy.length > 0)
           throw new AppError(
             'invalid_status',
@@ -123,13 +145,17 @@ export class TreatmentsService {
           if (b.status !== 'sick')
             await this.setStatus(tx, ctx, b.id, b.status, 'sick', `Treatment ${number}: ${input.reason}`);
         }
+        for (const f of fry)
+          await tx.execute(sql`
+            insert into treatment_fry_batches (tenant_id, treatment_id, fry_batch_id, count_at_start)
+            values (${ctx.tenantId}::uuid, ${id}::uuid, ${f.id}::uuid, ${f.count})`);
         await appendAudit(tx, {
           tenantId: ctx.tenantId,
           actorUserId: ctx.userId,
           action: 'treatment.started',
           entityType: 'livestock_treatment',
           entityId: id,
-          metadata: { number, batchIds, tankId, reason: input.reason },
+          metadata: { number, batchIds, fryBatchIds: fryIds, tankId, reason: input.reason },
           ip: ctx.ip,
         });
         await emitEvent(tx, ctx.tenantId, 'health.treatment_started', { treatmentId: id, batchIds, tankId });
@@ -161,10 +187,17 @@ export class TreatmentsService {
           join livestock_batches b on b.id = tb.batch_id
           where tb.tenant_id = ${ctx.tenantId}::uuid and tb.treatment_id = ${id}::uuid and b.on_hand > 0
           order by b.id`);
+        // Fry batches treated with the course carry their share by head count too (Milestone 7b).
+        const fryLive = await tx.execute<{ fry_batch_id: string; count: number }>(sql`
+          select f.id as fry_batch_id, f.count from treatment_fry_batches tf
+          join fry_batches f on f.id = tf.fry_batch_id
+          where tf.tenant_id = ${ctx.tenantId}::uuid and tf.treatment_id = ${id}::uuid and f.status = 'active'
+            and f.count > 0
+          order by f.id for update of f`);
         const variant = input.stock
           ? (await this.stock.variants(tx, ctx, [input.stock.variantId])).get(input.stock.variantId)!
           : null;
-        if (input.stock && live.length === 0)
+        if (input.stock && live.length === 0 && fryLive.length === 0)
           throw new AppError('validation_failed', 'No animals of this treatment are left to carry the cost.');
 
         const rows = await tx.execute<{ id: string }>(sql`
@@ -191,10 +224,22 @@ export class TreatmentsService {
           });
           cost = -moved.reduce((a, m) => a + m.value, 0);
           if (cost > 0) {
-            const shares = allocate(
-              cost,
-              live.map((l) => l.on_hand),
-            );
+            const shares = allocate(cost, [...live.map((l) => l.on_hand), ...fryLive.map((f) => f.count)]);
+            const givenOn = await localDate(tx, ctx, t.warehouse_id, givenAt);
+            for (const [i, f] of fryLive.entries()) {
+              const share = shares[live.length + i]!;
+              if (share <= 0) continue;
+              await this.fry.post(tx, ctx, {
+                fryBatchId: f.fry_batch_id,
+                type: 'treatment_cost',
+                quantity: 0,
+                value: share,
+                occurredOn: givenOn,
+                sourceType: 'treatment_dose',
+                sourceId: doseId,
+                note: `${t.number}: ${input.medication}`.slice(0, 300),
+              });
+            }
             for (const [i, l] of live.entries()) {
               if (shares[i]! <= 0) continue;
               await this.livestock.post(tx, {
@@ -318,6 +363,7 @@ export class TreatmentsService {
           tank_code: string | null;
           reason: string;
           batch_numbers: string[];
+          fry_numbers: string[] | null;
           started_at: string;
           closed_at: string | null;
           outcome: Treatment['outcome'];
@@ -328,6 +374,8 @@ export class TreatmentsService {
                  t.outcome,
                  (select array_agg(b.number order by b.number) from treatment_batches tb
                     join livestock_batches b on b.id = tb.batch_id where tb.treatment_id = t.id) as batch_numbers,
+                 (select array_agg(f.number order by f.number) from treatment_fry_batches tf
+                    join fry_batches f on f.id = tf.fry_batch_id where tf.treatment_id = t.id) as fry_numbers,
                  (select count(*) from treatment_doses d where d.treatment_id = t.id) as dose_count,
                  (select coalesce(sum(d.cost), 0) from treatment_doses d where d.treatment_id = t.id) as total_cost
           from livestock_treatments t
@@ -356,6 +404,7 @@ export class TreatmentsService {
             tankCode: r.tank_code,
             reason: r.reason,
             batchNumbers: r.batch_numbers ?? [],
+            fryBatchNumbers: r.fry_numbers ?? [],
             startedAt: iso(r.started_at),
             closedAt: r.closed_at ? iso(r.closed_at) : null,
             outcome: r.outcome,
@@ -437,6 +486,23 @@ export class TreatmentsService {
       join species_listings l on l.id = b.listing_id
       where tb.tenant_id = ${ctx.tenantId}::uuid and tb.treatment_id = ${id}::uuid
       order by b.number`);
+    const fryBatches = await tx.execute<{
+      fry_batch_id: string;
+      number: string;
+      listing_name: string;
+      count_at_start: number;
+      count: number;
+      cost: string;
+    }>(sql`
+      select tf.fry_batch_id, f.number, l.name as listing_name, tf.count_at_start, f.count,
+             (select coalesce(sum(e.value), 0) from fry_batch_entries e
+               where e.fry_batch_id = f.id and e.type = 'treatment_cost' and e.source_type = 'treatment_dose'
+                 and e.source_id in (select d.id from treatment_doses d where d.treatment_id = ${id}::uuid)) as cost
+      from treatment_fry_batches tf
+      join fry_batches f on f.id = tf.fry_batch_id
+      join species_listings l on l.id = f.listing_id
+      where tf.tenant_id = ${ctx.tenantId}::uuid and tf.treatment_id = ${id}::uuid
+      order by f.number`);
     const doses = await tx.execute<{
       id: string;
       given_at: string;
@@ -487,6 +553,14 @@ export class TreatmentsService {
         previousStatus: b.previous_status,
         statusNow: b.status,
         costAdded: Number(b.cost),
+      })),
+      fryBatches: fryBatches.map((f) => ({
+        fryBatchId: f.fry_batch_id,
+        number: f.number,
+        listingName: f.listing_name,
+        countAtStart: f.count_at_start,
+        countNow: f.count,
+        costAdded: Number(f.cost),
       })),
       doses: doses.map((d) => ({
         id: d.id,

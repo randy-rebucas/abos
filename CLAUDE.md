@@ -43,6 +43,8 @@ Livestock stock moves only through `app_post_livestock()` (via `LivestockLedger`
 
 Water safe ranges are never global: species ∩ the tank's published water profile, or the tank's override; without knowledge there is no reference range (ADR-030). A treatment dose from stock posts through both ledgers (`treatment_use` out of inventory, `treatment_cost` into the batch cost pool); ABOS never suggests medication or doses.
 
+Breeding (ADR-031): broodstock is a livestock batch status, never saleable. Eggs and fry are fry batches outside the livestock ledger; their count and cost pool change only through insert-only `fry_batch_entries` (posted by `FryLedger` in `apps/api/src/breeding/common.ts`, checked by the `app_fry_entry` trigger), and their value sits in 1230 `breeding_wip`. A release takes round(pool × heads ÷ count), the same formula in SQL and `poolShare`.
+
 Entitlements: a tenant route that belongs to a plan feature passes `{ feature: '…' }` to `TenantScope.run`; limits are checked by database triggers (ADR-019). Platform routes use `PlatformScope.run` (ADR-020).
 
 ## Non-negotiables

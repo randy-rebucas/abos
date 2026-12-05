@@ -4,7 +4,7 @@ Where the build stands, so work can resume in any session. Update this file at t
 
 - **Spec:** [spec/abos-spec.md](spec/abos-spec.md) (verbatim from the owner). Interpretations and gaps: [spec/spec-notes.md](spec/spec-notes.md).
 - **Plan:** [architecture/roadmap.md](architecture/roadmap.md), milestone by milestone.
-- **Last updated:** 2026-12-05, Milestone 7a (aquatic care) done. Next: Milestone 7b (breeding); its release-status and broodstock decisions are confirmed, confirm anything else it needs first.
+- **Last updated:** 2026-12-05, Milestone 7b (breeding) done. Next: Milestone 8 (AI foundation); it depends on decision D-7, confirm it and anything else it needs first.
 
 ## Milestone status
 
@@ -22,7 +22,8 @@ Where the build stands, so work can resume in any session. Update this file at t
 | 6a | Livestock core and species knowledge | Done (2026-12-05) |
 | 6b | Livestock trade | Done (2026-12-05) |
 | 7a | Aquatic care: water, maintenance, health | Done (2026-12-05) |
-| 7b–13 | See roadmap | Not started |
+| 7b | Breeding: broodstock, pairs, fry batches, cost pool, releases | Done (2026-12-05) |
+| 8–13 | See roadmap | Not started |
 
 ## Decisions confirmed
 
@@ -46,6 +47,7 @@ Where the build stands, so work can resume in any session. Update this file at t
 | 2026-12-05 | D-5: both mortality policies, chosen per tenant; new tenants default to **expense as loss** (the owner confirms with an accountant). D-8: Milestone 6 builds the species knowledge structure and control-plane curation tools with a source on every fact; **nothing is seeded**, and shops can list species before they are curated. Milestone 6 is split: 6a species (global and tenant listings), tanks, batches and the livestock ledger, quarantine and status, mortality with costing and journals, individual animals; 6b receiving livestock on POs and goods receipts, livestock on the POS (online and offline), tank transfers and write-downs. Quarantine is required by default (14 days, per tenant and species group), waivable per species group; early release needs a permission and a reason. |
 | 2026-12-05 | Milestone 6b: dead-on-arrival heads never enter stock; they are recorded on the receipt line as a supplier claim (shown on supplier performance) and only live heads are valued. The POS takes the oldest saleable batch at the branch (FIFO) and the cashier may choose another batch or tank; quarantined, on-hold and sick batches are never offered. Offline tills sell livestock from their last-synced saleable batches; on sync, lines whose batch is no longer saleable or lacks heads go to the reconciliation queue. Livestock returns refund the customer but never restock saleable stock: the cost is booked as a loss, and a returned live animal may optionally go into a new quarantine batch. |
 | 2026-12-05 | Milestone 7 is split: 7a aquatic care (tank systems, water readings with effective safe ranges, maintenance schedules and logs, health records and treatments); 7b breeding (pairs, events, eggs and fry stages, growth and feeding, release into stock with a cost pool). Safe ranges: the intersection of curated species ranges, narrowed by aquarium-type profiles that platform knowledge staff publish with a citation per range, overridable per tank; nothing is seeded, and without data a reading shows "no reference range". A treatment may consume a stocked product (an inventory movement) whose cost goes into the batch cost pool; starting a treatment puts the batch in `sick`; ABOS gives no dosing advice. Bred offspring are released as saleable by default (a tenant setting can require quarantine); broodstock is never offered at the POS. |
+| 2026-12-05 | Milestone 7b breeding: parents are held as livestock with a new `broodstock` batch status (never offered at the POS, still counted and valued); a pair names tagged individuals (sire, dam) or whole broodstock batches (group spawners), and part of a batch can be set aside as a new broodstock batch. Eggs and fry are work in progress outside the livestock ledger: a fry batch has its own insert-only ledger of counts and cost, and its value sits in a "Livestock in breeding" asset account. Its cost pool takes feed and supplies from stock, manual direct costs (paid from cash or bank, or allocated from an expense already booked) and treatment doses given to its tank. Releases are partial (lots, for example graded sizes), each taking cost by head count; fry losses lower the count and stay in the pool; whatever is left when a fry batch closes is booked as a breeding loss. |
 ## Open decisions
 
 Each lists the recommended default. Confirm or change it before the milestone that needs it.
@@ -480,6 +482,46 @@ Known limits:
 - Batch pickers in the Care screens need `livestock.read`.
 - The new screens were typechecked and built but not clicked through in a browser.
 
+## Milestone 7b: breeding (2026-12-05)
+
+Built (ADR-031; migrations 0025 and 0026):
+
+- **Broodstock:** the `broodstock` batch status (never saleable; leaving it needs a reason). `POST /breeding/broodstock` (`BA-`) sets heads or tagged animals aside into a new broodstock batch with their share of value (`broodstock_out` / `broodstock_in`, no journal).
+- **Pairs** (`BP-`): a tagged sire and dam, or a spawning group of broodstock batches; edit, retire, performance figures.
+- **Fry batches** (feature `breeding`; `breeding.read`, `breeding.manage`, `breeding.costs`, `breeding.release`):
+  - `POST /breeding/events` records a spawn (`SP-`) of eggs or live-born fry and starts a fry batch (`FB-`).
+  - Hatching, stages, losses, recounts, tank moves and growth records go through the insert-only `fry_batch_entries`, checked and summed by the `app_fry_entry` trigger.
+  - Cost pool, value in 1230 `breeding_wip`: feedings from stock (`breeding_use`, journal source `fry_feeding`); direct costs paid from cash or bank, or allocated from an expense account, voidable once (`fry_cost`); the fry share of treatment doses (treatments can now name fry batches, and a tank treatment covers the fry batches in it).
+  - Releases (`FR-`) create bred livestock batches with round(pool × heads ÷ count), saleable, or in quarantine when the new `bredQuarantine` setting is on; tracked listings get tagged animals with the pair's sire and dam as parents (journal `fry_release`, Dr 1220, Cr 1230).
+  - Closing writes off the heads left and books the rest of the pool as 5050 `breeding_loss` (journal `fry_batch`). A batch closes by itself when nothing is left.
+- **Report:** `GET /breeding/report`: hatch and survival rates, pool costs, cost per released head, and sales of released offspring (revenue, cost of sales, gross profit), per pair and per fry batch.
+- Livestock batch pages show where a batch came from (`setAsideFrom`, `bredFrom`).
+- **Web-admin:** `/breeding` (fry batches with every action, costs with voids, feedings, growth, releases, the ledger), spawn form, pairs list and detail, register pair, broodstock set-aside, breeding report with CSV and print. Also: broodstock in batch status actions, fry batches in the treatment form and pages, the bred quarantine setting, labels and links for the new sources.
+
+Checked:
+
+- `pnpm test`: 302 tests pass (contracts 7, security 4, database 32, API 249, worker 5, bridge 5).
+- New `apps/api/test/breeding.test.ts` (15 tests):
+  - Broodstock set-aside by heads and by tagged animal, never from quarantine.
+  - Pairs and groups.
+  - Spawns through hatching, stages, losses, recounts, moves and growth, with auto-closing when no eggs hatch.
+  - Feed from stock, paid and allocated costs, a void, and a tank dose shared with a fry batch, each with its journal.
+  - Partial releases, saleable and quarantined; closing with a breeding loss.
+  - The report, permissions, the plan and another tenant.
+  - Each step checks that both ledgers equal their entries and that account 1230 equals the sum of the pools.
+- `pnpm typecheck`, `pnpm depcheck` (new rules: breeding builds on the ledgers; only aquatic-health uses breeding) and the web build pass. `docs/api/openapi.json` was regenerated.
+- Updated tests: 70 seeded accounts (was 68); support access includes `breeding.read`.
+- Two fixes found by the tests went into migration 0026 before it was committed: the column grant for the new batch source columns, and the batch insert guard now allows a new `broodstock` batch when it is set aside from another.
+
+Known limits:
+
+- Spawns cannot be voided; close a mistaken fry batch with a reason (its pool becomes a breeding loss).
+- A fry batch is in one tank at a time.
+- Feedings are not linked to tank feeding schedules.
+- Report revenue does not deduct returns of offspring.
+- Journal entries for feedings, costs and releases name the fry batch in the memo but have no link of their own.
+- The new screens were typechecked and built but not clicked through in a browser.
+
 ## Environment facts (checked 2026-12-04)
 
 - To run: see "Commands" in [../CLAUDE.md](../CLAUDE.md). Docker Desktop must be running.
@@ -502,3 +544,4 @@ Known limits:
 | 2026-12-05 | Milestone 6a livestock core (D-5 both policies, default expense; D-8 curation tools, no seed; Milestone 6 split; quarantine required, waivable per group) | Code above, 262 tests pass; commit "Milestone 6a: livestock core and species knowledge" |
 | 2026-12-05 | Milestone 6b livestock trade (DOA as a supplier claim; FIFO with override; offline reconciliation; returns refunded, optional requarantine) | Code above, 273 tests pass; commit "Milestone 6b: livestock trade" |
 | 2026-12-05 | Milestone 7a aquatic care (Milestone 7 split 7a/7b; type profiles plus per-tank overrides; doses from stock into the cost pool; bred stock saleable by default for 7b) | Code above, 287 tests pass; commit "Milestone 7a: aquatic care" |
+| 2026-12-05 | Milestone 7b breeding (broodstock status; fry as work in progress; pool of feed, direct costs and doses; partial releases) | Code above, 302 tests pass; commit "Milestone 7b: breeding" |

@@ -341,7 +341,7 @@ describe('append-only records', () => {
     const seeded = await owner.db.execute<{ n: string; sales: string }>(sql`
       select count(*)::text as n, count(*) filter (where system_key = 'sales')::text as sales
       from gl_accounts where tenant_id = ${t}`);
-    expect(seeded[0]).toEqual({ n: '68', sales: '1' });
+    expect(seeded[0]).toEqual({ n: '70', sales: '1' });
   });
 
   it('lets the livestock ledger and head counts be written only through app_post_livestock', async () => {

@@ -176,6 +176,20 @@
       "when": 1796453521157,
       "tag": "0024_care_security",
       "breakpoints": true
+    },
+    {
+      "idx": 25,
+      "version": "7",
+      "when": 1796457337938,
+      "tag": "0025_breeding",
+      "breakpoints": true
+    },
+    {
+      "idx": 26,
+      "version": "7",
+      "when": 1796457376162,
+      "tag": "0026_breeding_security",
+      "breakpoints": true
     }
   ]
 }

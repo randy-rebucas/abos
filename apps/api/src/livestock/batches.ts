@@ -219,13 +219,16 @@ export class BatchesService {
         const reason = input.reason;
         const today = await this.ledger.today(tx, ctx, b.warehouse_id);
         let early = false;
+        // Leaving quarantine for sale or for breeding follows the same rule (broodstock: Milestone 7b).
+        const release = input.status === 'saleable' || input.status === 'broodstock';
         if (
           input.status === 'on_hold' ||
           input.status === 'sick' ||
-          (input.status === 'saleable' && b.status !== 'quarantine')
+          b.status === 'broodstock' ||
+          (release && b.status !== 'quarantine')
         )
           if (!reason) throw new AppError('validation_failed', 'Give a reason.');
-        if (b.status === 'quarantine' && input.status === 'saleable' && b.quarantine_until! > today) {
+        if (b.status === 'quarantine' && release && b.quarantine_until! > today) {
           const perms = await this.scope.permissions(tx);
           if (!perms.has('livestock.quarantine.release_early')) throw new AppError('quarantine_not_complete');
           if (!reason) throw new AppError('validation_failed', 'Give a reason for releasing early.');
@@ -310,9 +313,29 @@ export class BatchesService {
       order by e.id`);
     const items: LivestockItem[] = r.individual_tracking ? await loadItems(tx, ctx, { batchId: id }) : [];
     const today = await this.ledger.today(tx, ctx, r.warehouse_id);
+    const origin = await tx.execute<{
+      source_batch_id: string | null;
+      source_batch_number: string | null;
+      source_fry_batch_id: string | null;
+      source_fry_batch_number: string | null;
+    }>(sql`
+      select b.source_batch_id, sb.number as source_batch_number, b.source_fry_batch_id, fb.number as source_fry_batch_number
+      from livestock_batches b
+      left join livestock_batches sb on sb.id = b.source_batch_id
+      left join fry_batches fb on fb.id = b.source_fry_batch_id
+      where b.tenant_id = ${ctx.tenantId}::uuid and b.id = ${id}::uuid`);
+    const o = origin[0]!;
     return {
       ...toSummary(r, currency),
       sourceNote: r.source_note,
+      setAsideFrom:
+        o.source_batch_id && o.source_batch_number
+          ? { batchId: o.source_batch_id, number: o.source_batch_number }
+          : null,
+      bredFrom:
+        o.source_fry_batch_id && o.source_fry_batch_number
+          ? { fryBatchId: o.source_fry_batch_id, number: o.source_fry_batch_number }
+          : null,
       notes: r.notes,
       quarantineComplete:
         r.status === 'quarantine' && r.quarantine_until !== null && r.quarantine_until <= today,

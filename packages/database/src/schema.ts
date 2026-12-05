@@ -928,17 +928,17 @@ export const inventoryMovements = pgTable(
     }),
     check(
       'inventory_movements_type_check',
-      sql`${t.type} in ('opening','adjustment','count','transfer_out','transfer_in','transfer_shortage','receipt','purchase_return','sale','sale_void','sale_return','treatment_use')`,
+      sql`${t.type} in ('opening','adjustment','count','transfer_out','transfer_in','transfer_shortage','receipt','purchase_return','sale','sale_void','sale_return','treatment_use','breeding_use')`,
     ),
     check(
       'inventory_movements_source_check',
-      sql`${t.sourceType} in ('stock_adjustment','stock_count','stock_transfer','goods_receipt','purchase_return','sale','sale_return','livestock_treatment')`,
+      sql`${t.sourceType} in ('stock_adjustment','stock_count','stock_transfer','goods_receipt','purchase_return','sale','sale_return','livestock_treatment','fry_feeding')`,
     ),
     check(
       'inventory_movements_sign_check',
       sql`${t.quantity} <> 0 and (${t.value} = 0 or sign(${t.value}) = sign(${t.quantity}))
         and (${t.type} not in ('opening','transfer_in','receipt','sale_void','sale_return') or ${t.quantity} > 0)
-        and (${t.type} not in ('transfer_out','transfer_shortage','purchase_return','sale','treatment_use') or ${t.quantity} < 0)`,
+        and (${t.type} not in ('transfer_out','transfer_shortage','purchase_return','sale','treatment_use','breeding_use') or ${t.quantity} < 0)`,
     ),
     check('inventory_movements_unit_cost_check', sql`${t.unitCost} >= 0`),
   ],
@@ -2851,7 +2851,7 @@ export const journalEntries = pgTable(
       sql`${t.sourceType} in ('manual','sale','sale_return','cash_session','pos_exception','customer_payment',
         'customer_account_entry','loyalty_transaction','stock_adjustment','stock_count','stock_transfer','goods_receipt',
         'purchase_return','supplier_invoice','supplier_payment','expense','livestock_batch','livestock_mortality',
-        'livestock_write_down','treatment_dose')
+        'livestock_write_down','treatment_dose','fry_feeding','fry_cost','fry_release','fry_batch')
         and ((${t.sourceType} = 'manual') = (${t.sourceId} is null))`,
     ),
   ],
@@ -3259,6 +3259,8 @@ export const livestockSettings = pgTable(
       .references(() => tenants.id, { onDelete: 'cascade' }),
     mortalityPolicy: text('mortality_policy').notNull().default('expense'),
     defaultQuarantineDays: integer('default_quarantine_days').notNull().default(14),
+    /** Offspring released from breeding start in quarantine (Milestone 7b); default saleable. */
+    bredQuarantine: boolean('bred_quarantine').notNull().default(false),
     updatedAt: updatedAt(),
   },
   (t) => [
@@ -3377,12 +3379,28 @@ export const livestockBatches = pgTable(
     status: text('status').notNull(),
     quarantineUntil: date('quarantine_until'),
     notes: text('notes'),
+    /** Set aside as broodstock from this batch (Milestone 7b). */
+    sourceBatchId: uuid('source_batch_id'),
+    /** Released from this fry batch (origin bred, Milestone 7b). */
+    sourceFryBatchId: uuid('source_fry_batch_id'),
     createdBy: userRef('created_by'),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },
   (t) => [
     unique('livestock_batches_tenant_id_key').on(t.tenantId, t.id),
+    index('livestock_batches_fry_idx').on(t.tenantId, t.sourceFryBatchId),
+    foreignKey({
+      name: 'livestock_batches_source_batch_fk',
+      columns: [t.tenantId, t.sourceBatchId],
+      foreignColumns: [t.tenantId, t.id],
+    }),
+    foreignKey({
+      name: 'livestock_batches_source_fry_fk',
+      columns: [t.tenantId, t.sourceFryBatchId],
+      foreignColumns: [fryBatches.tenantId, fryBatches.id],
+    }),
+    check('livestock_batches_bred_check', sql`${t.sourceFryBatchId} is null or ${t.origin} = 'bred'`),
     unique('livestock_batches_number_key').on(t.tenantId, t.number),
     index('livestock_batches_listing_idx').on(t.tenantId, t.listingId, t.status),
     index('livestock_batches_warehouse_idx').on(t.tenantId, t.warehouseId, t.id),
@@ -3407,7 +3425,7 @@ export const livestockBatches = pgTable(
     ),
     check(
       'livestock_batches_status_check',
-      sql`${t.status} in ('quarantine','saleable','on_hold','sick','depleted')
+      sql`${t.status} in ('quarantine','saleable','on_hold','sick','broodstock','depleted')
         and (${t.status} <> 'quarantine' or ${t.quarantineUntil} is not null)`,
     ),
     check(
@@ -3541,20 +3559,21 @@ export const livestockMovements = pgTable(
     check(
       'livestock_movements_type_check',
       sql`${t.type} in ('opening','mortality','mortality_void','receipt','sale','sale_void','transfer_out',
-        'transfer_in','write_down','return_in','treatment_cost')`,
+        'transfer_in','write_down','return_in','treatment_cost','broodstock_out','broodstock_in','bred_in')`,
     ),
     check(
       'livestock_movements_source_check',
       sql`${t.sourceType} in ('livestock_batch','livestock_mortality','goods_receipt','sale','sale_return',
-        'pos_exception','livestock_transfer','livestock_write_down','livestock_treatment')`,
+        'pos_exception','livestock_transfer','livestock_write_down','livestock_treatment','broodstock_assignment',
+        'fry_release')`,
     ),
     check(
       'livestock_movements_sign_check',
       sql`((${t.type} = 'write_down' and ${t.quantity} = 0 and ${t.value} < 0)
           or (${t.type} = 'treatment_cost' and ${t.quantity} = 0 and ${t.value} > 0)
           or (${t.type} not in ('write_down','treatment_cost') and ${t.quantity} <> 0 and (${t.value} = 0 or sign(${t.value}) = sign(${t.quantity}))))
-        and (${t.type} not in ('opening','mortality_void','receipt','sale_void','transfer_in','return_in') or ${t.quantity} > 0)
-        and (${t.type} not in ('mortality','sale','transfer_out') or ${t.quantity} < 0)
+        and (${t.type} not in ('opening','mortality_void','receipt','sale_void','transfer_in','return_in','broodstock_in','bred_in') or ${t.quantity} > 0)
+        and (${t.type} not in ('mortality','sale','transfer_out','broodstock_out') or ${t.quantity} < 0)
         and ${t.unitCost} >= 0 and ${t.onHandAfter} >= 0 and ${t.valueAfter} >= 0`,
     ),
   ],
@@ -3636,8 +3655,8 @@ export const livestockStatusEvents = pgTable(
     }),
     check(
       'livestock_status_events_status_check',
-      sql`${t.toStatus} in ('quarantine','saleable','on_hold','sick','depleted')
-        and (${t.fromStatus} is null or ${t.fromStatus} in ('quarantine','saleable','on_hold','sick','depleted'))`,
+      sql`${t.toStatus} in ('quarantine','saleable','on_hold','sick','broodstock','depleted')
+        and (${t.fromStatus} is null or ${t.fromStatus} in ('quarantine','saleable','on_hold','sick','broodstock','depleted'))`,
     ),
   ],
 );
@@ -3830,7 +3849,7 @@ export const tankMaintenanceSchedules = pgTable(
     }),
     check(
       'tank_maintenance_schedules_task_check',
-      sql`${t.task} in ('water_change','filter_clean','glass_clean','gravel_vacuum','equipment_check','water_test','dosing','plant_trim','other')`,
+      sql`${t.task} in ('water_change','filter_clean','glass_clean','gravel_vacuum','equipment_check','water_test','dosing','plant_trim','feeding','other')`,
     ),
     check('tank_maintenance_schedules_interval_check', sql`${t.intervalDays} between 1 and 365`),
   ],
@@ -3873,7 +3892,7 @@ export const tankMaintenanceLogs = pgTable(
     }),
     check(
       'tank_maintenance_logs_task_check',
-      sql`${t.task} in ('water_change','filter_clean','glass_clean','gravel_vacuum','equipment_check','water_test','dosing','plant_trim','other')`,
+      sql`${t.task} in ('water_change','filter_clean','glass_clean','gravel_vacuum','equipment_check','water_test','dosing','plant_trim','feeding','other')`,
     ),
     check(
       'tank_maintenance_logs_percent_check',
@@ -4091,7 +4110,7 @@ export const treatmentBatches = pgTable(
     }),
     check(
       'treatment_batches_check',
-      sql`${t.headsAtStart} > 0 and ${t.previousStatus} in ('quarantine','saleable','on_hold','sick')`,
+      sql`${t.headsAtStart} > 0 and ${t.previousStatus} in ('quarantine','saleable','on_hold','sick','broodstock')`,
     ),
   ],
 );
@@ -4131,5 +4150,490 @@ export const treatmentDoses = pgTable(
       sql`((${t.variantId} is null) = (${t.quantity} is null)) and (${t.quantity} is null or ${t.quantity} > 0)
         and ${t.cost} >= 0 and (${t.variantId} is not null or ${t.cost} = 0)`,
     ),
+  ],
+);
+
+// Breeding and nursery (Milestone 7b, ADR-031) -------------------------------------------------------
+
+/** Part of a batch set aside as a new broodstock batch. Insert-only; the ledger moves the heads. */
+export const broodstockAssignments = pgTable(
+  'broodstock_assignments',
+  {
+    id: id(),
+    tenantId: tenantRef(),
+    number: text('number').notNull(),
+    fromBatchId: uuid('from_batch_id').notNull(),
+    toBatchId: uuid('to_batch_id').notNull(),
+    fromTankId: uuid('from_tank_id'),
+    toTankId: uuid('to_tank_id'),
+    quantity: integer('quantity').notNull(),
+    /** Tracked listings: the animals moved. */
+    itemIds: uuid('item_ids')
+      .array()
+      .notNull()
+      .default(sql`'{}'::uuid[]`),
+    reason: text('reason'),
+    createdBy: userRef('created_by'),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    unique('broodstock_assignments_tenant_id_key').on(t.tenantId, t.id),
+    unique('broodstock_assignments_number_key').on(t.tenantId, t.number),
+    unique('broodstock_assignments_to_key').on(t.tenantId, t.toBatchId),
+    foreignKey({
+      name: 'broodstock_assignments_from_fk',
+      columns: [t.tenantId, t.fromBatchId],
+      foreignColumns: [livestockBatches.tenantId, livestockBatches.id],
+    }),
+    foreignKey({
+      name: 'broodstock_assignments_to_fk',
+      columns: [t.tenantId, t.toBatchId],
+      foreignColumns: [livestockBatches.tenantId, livestockBatches.id],
+    }),
+    foreignKey({
+      name: 'broodstock_assignments_from_tank_fk',
+      columns: [t.tenantId, t.fromTankId],
+      foreignColumns: [tanks.tenantId, tanks.id],
+    }),
+    foreignKey({
+      name: 'broodstock_assignments_to_tank_fk',
+      columns: [t.tenantId, t.toTankId],
+      foreignColumns: [tanks.tenantId, tanks.id],
+    }),
+    check(
+      'broodstock_assignments_check',
+      sql`${t.quantity} > 0 and ${t.fromBatchId} <> ${t.toBatchId}
+        and (cardinality(${t.itemIds}) = 0 or cardinality(${t.itemIds}) = ${t.quantity})`,
+    ),
+  ],
+);
+
+/** A breeding pair or spawning group (spec §3.6). */
+export const breedingPairs = pgTable(
+  'breeding_pairs',
+  {
+    id: id(),
+    tenantId: tenantRef(),
+    number: text('number').notNull(),
+    name: text('name'),
+    kind: text('kind').notNull(),
+    /** The listing offspring are released as by default. */
+    listingId: uuid('listing_id').notNull(),
+    warehouseId: uuid('warehouse_id').notNull(),
+    tankId: uuid('tank_id'),
+    status: text('status').notNull().default('active'),
+    notes: text('notes'),
+    retiredAt: timestamp('retired_at', { withTimezone: true }),
+    retiredBy: userRef('retired_by'),
+    retireReason: text('retire_reason'),
+    createdBy: userRef('created_by'),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [
+    unique('breeding_pairs_tenant_id_key').on(t.tenantId, t.id),
+    unique('breeding_pairs_number_key').on(t.tenantId, t.number),
+    index('breeding_pairs_status_idx').on(t.tenantId, t.status, t.id),
+    foreignKey({
+      name: 'breeding_pairs_listing_fk',
+      columns: [t.tenantId, t.listingId],
+      foreignColumns: [speciesListings.tenantId, speciesListings.id],
+    }),
+    foreignKey({
+      name: 'breeding_pairs_warehouse_fk',
+      columns: [t.tenantId, t.warehouseId],
+      foreignColumns: [warehouses.tenantId, warehouses.id],
+    }),
+    foreignKey({
+      name: 'breeding_pairs_tank_fk',
+      columns: [t.tenantId, t.tankId],
+      foreignColumns: [tanks.tenantId, tanks.id],
+    }),
+    check('breeding_pairs_kind_check', sql`${t.kind} in ('pair','group')`),
+    check(
+      'breeding_pairs_status_check',
+      sql`(${t.status} = 'active' and ${t.retiredAt} is null) or (${t.status} = 'retired' and ${t.retiredAt} is not null)`,
+    ),
+  ],
+);
+
+/** The parents of a pair, fixed when it is registered. Insert-only. */
+export const breedingPairParents = pgTable(
+  'breeding_pair_parents',
+  {
+    id: id(),
+    tenantId: tenantRef(),
+    pairId: uuid('pair_id').notNull(),
+    role: text('role').notNull(),
+    batchId: uuid('batch_id').notNull(),
+    itemId: uuid('item_id'),
+  },
+  (t) => [
+    unique('breeding_pair_parents_tenant_id_key').on(t.tenantId, t.id),
+    index('breeding_pair_parents_pair_idx').on(t.tenantId, t.pairId),
+    index('breeding_pair_parents_batch_idx').on(t.tenantId, t.batchId),
+    foreignKey({
+      name: 'breeding_pair_parents_pair_fk',
+      columns: [t.tenantId, t.pairId],
+      foreignColumns: [breedingPairs.tenantId, breedingPairs.id],
+    }),
+    foreignKey({
+      name: 'breeding_pair_parents_batch_fk',
+      columns: [t.tenantId, t.batchId],
+      foreignColumns: [livestockBatches.tenantId, livestockBatches.id],
+    }),
+    foreignKey({
+      name: 'breeding_pair_parents_item_fk',
+      columns: [t.tenantId, t.itemId],
+      foreignColumns: [livestockItems.tenantId, livestockItems.id],
+    }),
+    check('breeding_pair_parents_role_check', sql`${t.role} in ('sire','dam','group')`),
+  ],
+);
+
+/** A spawn (or a livebearer's drop). Insert-only; its fry batch carries what follows. */
+export const breedingEvents = pgTable(
+  'breeding_events',
+  {
+    id: id(),
+    tenantId: tenantRef(),
+    number: text('number').notNull(),
+    pairId: uuid('pair_id').notNull(),
+    spawnedOn: date('spawned_on').notNull(),
+    kind: text('kind').notNull(),
+    /** Eggs counted, or fry born alive. */
+    count: integer('count').notNull(),
+    tankId: uuid('tank_id'),
+    notes: text('notes'),
+    createdBy: userRef('created_by'),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    unique('breeding_events_tenant_id_key').on(t.tenantId, t.id),
+    unique('breeding_events_number_key').on(t.tenantId, t.number),
+    index('breeding_events_pair_idx').on(t.tenantId, t.pairId, t.spawnedOn),
+    foreignKey({
+      name: 'breeding_events_pair_fk',
+      columns: [t.tenantId, t.pairId],
+      foreignColumns: [breedingPairs.tenantId, breedingPairs.id],
+    }),
+    foreignKey({
+      name: 'breeding_events_tank_fk',
+      columns: [t.tenantId, t.tankId],
+      foreignColumns: [tanks.tenantId, tanks.id],
+    }),
+    check('breeding_events_check', sql`${t.kind} in ('eggs','live_birth') and ${t.count} > 0`),
+  ],
+);
+
+/**
+ * Eggs and fry of one spawn, in the nursery until released: work in progress, outside the livestock
+ * ledger. `count`, `value`, `stage` and `tank_id` change only through fry_batch_entries (a trigger
+ * keeps them equal to the entries).
+ */
+export const fryBatches = pgTable(
+  'fry_batches',
+  {
+    id: id(),
+    tenantId: tenantRef(),
+    number: text('number').notNull(),
+    eventId: uuid('event_id').notNull(),
+    pairId: uuid('pair_id').notNull(),
+    listingId: uuid('listing_id').notNull(),
+    warehouseId: uuid('warehouse_id').notNull(),
+    tankId: uuid('tank_id'),
+    stage: text('stage').notNull(),
+    count: integer('count').notNull().default(0),
+    value: money('value').notNull().default(0),
+    status: text('status').notNull().default('active'),
+    notes: text('notes'),
+    closedAt: timestamp('closed_at', { withTimezone: true }),
+    closedBy: userRef('closed_by'),
+    closeReason: text('close_reason'),
+    createdBy: userRef('created_by'),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [
+    unique('fry_batches_tenant_id_key').on(t.tenantId, t.id),
+    unique('fry_batches_number_key').on(t.tenantId, t.number),
+    unique('fry_batches_event_key').on(t.tenantId, t.eventId),
+    index('fry_batches_status_idx').on(t.tenantId, t.status, t.id),
+    index('fry_batches_pair_idx').on(t.tenantId, t.pairId),
+    index('fry_batches_tank_idx').on(t.tenantId, t.tankId),
+    foreignKey({
+      name: 'fry_batches_event_fk',
+      columns: [t.tenantId, t.eventId],
+      foreignColumns: [breedingEvents.tenantId, breedingEvents.id],
+    }),
+    foreignKey({
+      name: 'fry_batches_pair_fk',
+      columns: [t.tenantId, t.pairId],
+      foreignColumns: [breedingPairs.tenantId, breedingPairs.id],
+    }),
+    foreignKey({
+      name: 'fry_batches_listing_fk',
+      columns: [t.tenantId, t.listingId],
+      foreignColumns: [speciesListings.tenantId, speciesListings.id],
+    }),
+    foreignKey({
+      name: 'fry_batches_warehouse_fk',
+      columns: [t.tenantId, t.warehouseId],
+      foreignColumns: [warehouses.tenantId, warehouses.id],
+    }),
+    foreignKey({
+      name: 'fry_batches_tank_fk',
+      columns: [t.tenantId, t.tankId],
+      foreignColumns: [tanks.tenantId, tanks.id],
+    }),
+    check('fry_batches_stage_check', sql`${t.stage} in ('eggs','fry','juvenile','grow_out')`),
+    check(
+      'fry_batches_amounts_check',
+      sql`${t.count} >= 0 and ${t.value} >= 0
+        and ((${t.status} = 'active' and ${t.closedAt} is null)
+          or (${t.status} = 'closed' and ${t.closedAt} is not null and ${t.count} = 0 and ${t.value} = 0))`,
+    ),
+  ],
+);
+
+/** The fry batch ledger: heads and cost pool. Insert-only (ADR-004). */
+export const fryBatchEntries = pgTable(
+  'fry_batch_entries',
+  {
+    id: id(),
+    tenantId: tenantRef(),
+    fryBatchId: uuid('fry_batch_id').notNull(),
+    type: text('type').notNull(),
+    quantity: integer('quantity').notNull(),
+    value: money('value').notNull(),
+    countAfter: integer('count_after').notNull(),
+    valueAfter: money('value_after').notNull(),
+    stageAfter: text('stage_after').notNull(),
+    /** The batch's tank after the entry (a transfer's destination). */
+    tankId: uuid('tank_id'),
+    sourceType: text('source_type'),
+    sourceId: uuid('source_id'),
+    note: text('note'),
+    occurredOn: date('occurred_on').notNull(),
+    actorUserId: userRef('actor_user_id'),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    unique('fry_batch_entries_tenant_id_key').on(t.tenantId, t.id),
+    index('fry_batch_entries_batch_idx').on(t.tenantId, t.fryBatchId, t.id),
+    index('fry_batch_entries_source_idx').on(t.tenantId, t.sourceType, t.sourceId),
+    foreignKey({
+      name: 'fry_batch_entries_batch_fk',
+      columns: [t.tenantId, t.fryBatchId],
+      foreignColumns: [fryBatches.tenantId, fryBatches.id],
+    }),
+    foreignKey({
+      name: 'fry_batch_entries_tank_fk',
+      columns: [t.tenantId, t.tankId],
+      foreignColumns: [tanks.tenantId, tanks.id],
+    }),
+    check(
+      'fry_batch_entries_type_check',
+      sql`${t.type} in ('start','hatch','stage','loss','recount','transfer','feed_cost','direct_cost',
+        'direct_cost_void','treatment_cost','release','write_off')`,
+    ),
+    check(
+      'fry_batch_entries_sign_check',
+      sql`((${t.type} = 'start' and ${t.quantity} > 0 and ${t.value} = 0)
+          or (${t.type} = 'hatch' and ${t.quantity} <= 0 and ${t.value} = 0)
+          or (${t.type} in ('stage','transfer') and ${t.quantity} = 0 and ${t.value} = 0)
+          or (${t.type} = 'loss' and ${t.quantity} < 0 and ${t.value} = 0)
+          or (${t.type} = 'recount' and ${t.quantity} <> 0 and ${t.value} = 0)
+          or (${t.type} in ('feed_cost','direct_cost','treatment_cost') and ${t.quantity} = 0 and ${t.value} > 0)
+          or (${t.type} in ('direct_cost_void','write_off') and ${t.quantity} = 0 and ${t.value} < 0)
+          or (${t.type} = 'release' and ${t.quantity} < 0 and ${t.value} <= 0))
+        and ${t.countAfter} >= 0 and ${t.valueAfter} >= 0
+        and ${t.stageAfter} in ('eggs','fry','juvenile','grow_out')`,
+    ),
+  ],
+);
+
+/** Sample measurements of a fry batch (spec: growth stages). Insert-only. */
+export const fryGrowthRecords = pgTable(
+  'fry_growth_records',
+  {
+    id: id(),
+    tenantId: tenantRef(),
+    fryBatchId: uuid('fry_batch_id').notNull(),
+    measuredOn: date('measured_on').notNull(),
+    sampleSize: integer('sample_size').notNull(),
+    avgLengthMm: numeric('avg_length_mm', { precision: 8, scale: 1 }),
+    avgWeightG: numeric('avg_weight_g', { precision: 10, scale: 3 }),
+    notes: text('notes'),
+    recordedBy: userRef('recorded_by'),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    unique('fry_growth_records_tenant_id_key').on(t.tenantId, t.id),
+    index('fry_growth_records_batch_idx').on(t.tenantId, t.fryBatchId, t.measuredOn),
+    foreignKey({
+      name: 'fry_growth_records_batch_fk',
+      columns: [t.tenantId, t.fryBatchId],
+      foreignColumns: [fryBatches.tenantId, fryBatches.id],
+    }),
+    check(
+      'fry_growth_records_check',
+      sql`${t.sampleSize} > 0 and (${t.avgLengthMm} is not null or ${t.avgWeightG} is not null)
+        and coalesce(${t.avgLengthMm}, 1) > 0 and coalesce(${t.avgWeightG}, 1) > 0`,
+    ),
+  ],
+);
+
+/** A feeding; food from stock carries the cost the ledgers posted. Insert-only (cost set once). */
+export const fryFeedings = pgTable(
+  'fry_feedings',
+  {
+    id: id(),
+    tenantId: tenantRef(),
+    fryBatchId: uuid('fry_batch_id').notNull(),
+    fedAt: timestamp('fed_at', { withTimezone: true }).notNull(),
+    food: text('food').notNull(),
+    amount: text('amount'),
+    variantId: uuid('variant_id'),
+    quantity: qty('quantity'),
+    cost: money('cost').notNull().default(0),
+    notes: text('notes'),
+    recordedBy: userRef('recorded_by'),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    unique('fry_feedings_tenant_id_key').on(t.tenantId, t.id),
+    index('fry_feedings_batch_idx').on(t.tenantId, t.fryBatchId, t.id),
+    foreignKey({
+      name: 'fry_feedings_batch_fk',
+      columns: [t.tenantId, t.fryBatchId],
+      foreignColumns: [fryBatches.tenantId, fryBatches.id],
+    }),
+    foreignKey({
+      name: 'fry_feedings_variant_fk',
+      columns: [t.tenantId, t.variantId],
+      foreignColumns: [productVariants.tenantId, productVariants.id],
+    }),
+    check(
+      'fry_feedings_stock_check',
+      sql`((${t.variantId} is null) = (${t.quantity} is null)) and (${t.quantity} is null or ${t.quantity} > 0)
+        and ${t.cost} >= 0 and (${t.variantId} is not null or ${t.cost} = 0)`,
+    ),
+  ],
+);
+
+/** A direct cost added to a fry batch's pool: paid now, or allocated from an expense account. */
+export const fryCosts = pgTable(
+  'fry_costs',
+  {
+    id: id(),
+    tenantId: tenantRef(),
+    fryBatchId: uuid('fry_batch_id').notNull(),
+    incurredOn: date('incurred_on').notNull(),
+    description: text('description').notNull(),
+    amount: money('amount').notNull(),
+    mode: text('mode').notNull(),
+    accountId: uuid('account_id').notNull(),
+    voidedAt: timestamp('voided_at', { withTimezone: true }),
+    voidedBy: userRef('voided_by'),
+    voidReason: text('void_reason'),
+    createdBy: userRef('created_by'),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    unique('fry_costs_tenant_id_key').on(t.tenantId, t.id),
+    index('fry_costs_batch_idx').on(t.tenantId, t.fryBatchId, t.id),
+    foreignKey({
+      name: 'fry_costs_batch_fk',
+      columns: [t.tenantId, t.fryBatchId],
+      foreignColumns: [fryBatches.tenantId, fryBatches.id],
+    }),
+    foreignKey({
+      name: 'fry_costs_account_fk',
+      columns: [t.tenantId, t.accountId],
+      foreignColumns: [glAccounts.tenantId, glAccounts.id],
+    }),
+    check(
+      'fry_costs_check',
+      sql`${t.amount} > 0 and ${t.mode} in ('paid','allocated')
+        and ((${t.voidedAt} is null) = (${t.voidReason} is null))`,
+    ),
+  ],
+);
+
+/** Offspring released into stock as a new livestock batch (origin bred). Insert-only. */
+export const fryReleases = pgTable(
+  'fry_releases',
+  {
+    id: id(),
+    tenantId: tenantRef(),
+    number: text('number').notNull(),
+    fryBatchId: uuid('fry_batch_id').notNull(),
+    releasedOn: date('released_on').notNull(),
+    quantity: integer('quantity').notNull(),
+    value: money('value').notNull(),
+    listingId: uuid('listing_id').notNull(),
+    tankId: uuid('tank_id'),
+    batchId: uuid('batch_id').notNull(),
+    status: text('status').notNull(),
+    notes: text('notes'),
+    createdBy: userRef('created_by'),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    unique('fry_releases_tenant_id_key').on(t.tenantId, t.id),
+    unique('fry_releases_number_key').on(t.tenantId, t.number),
+    unique('fry_releases_batch_key').on(t.tenantId, t.batchId),
+    index('fry_releases_fry_idx').on(t.tenantId, t.fryBatchId),
+    foreignKey({
+      name: 'fry_releases_fry_fk',
+      columns: [t.tenantId, t.fryBatchId],
+      foreignColumns: [fryBatches.tenantId, fryBatches.id],
+    }),
+    foreignKey({
+      name: 'fry_releases_listing_fk',
+      columns: [t.tenantId, t.listingId],
+      foreignColumns: [speciesListings.tenantId, speciesListings.id],
+    }),
+    foreignKey({
+      name: 'fry_releases_tank_fk',
+      columns: [t.tenantId, t.tankId],
+      foreignColumns: [tanks.tenantId, tanks.id],
+    }),
+    foreignKey({
+      name: 'fry_releases_batch_fk',
+      columns: [t.tenantId, t.batchId],
+      foreignColumns: [livestockBatches.tenantId, livestockBatches.id],
+    }),
+    check(
+      'fry_releases_check',
+      sql`${t.quantity} > 0 and ${t.value} >= 0 and ${t.status} in ('saleable','quarantine')`,
+    ),
+  ],
+);
+
+/** Fry batches a treatment covers, as they were when it started. Insert-only. */
+export const treatmentFryBatches = pgTable(
+  'treatment_fry_batches',
+  {
+    tenantId: tenantRef(),
+    treatmentId: uuid('treatment_id').notNull(),
+    fryBatchId: uuid('fry_batch_id').notNull(),
+    countAtStart: integer('count_at_start').notNull(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.tenantId, t.treatmentId, t.fryBatchId] }),
+    index('treatment_fry_batches_fry_idx').on(t.tenantId, t.fryBatchId),
+    foreignKey({
+      name: 'treatment_fry_batches_treatment_fk',
+      columns: [t.tenantId, t.treatmentId],
+      foreignColumns: [livestockTreatments.tenantId, livestockTreatments.id],
+    }),
+    foreignKey({
+      name: 'treatment_fry_batches_fry_fk',
+      columns: [t.tenantId, t.fryBatchId],
+      foreignColumns: [fryBatches.tenantId, fryBatches.id],
+    }),
+    check('treatment_fry_batches_check', sql`${t.countAtStart} > 0`),
   ],
 );

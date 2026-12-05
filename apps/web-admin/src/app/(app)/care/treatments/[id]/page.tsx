@@ -105,47 +105,77 @@ export default function TreatmentPage() {
           )}
         </Card>
 
-        <Card
-          title="Batches"
-          description="Treated batches are sick (not saleable) while the treatment is active."
-        >
-          <Table
-            head={[
-              'Batch',
-              'Listing',
-              'Heads at start',
-              'Heads now',
-              'Deaths since',
-              'Status before',
-              'Status now',
-              'Cost added',
-            ]}
+        {t.batches.length > 0 && (
+          <Card
+            title="Batches"
+            description="Treated batches are sick (not saleable) while the treatment is active."
           >
-            {t.batches.map((b) => (
-              <tr key={b.batchId}>
-                <Td>
-                  <Link
-                    href={`/livestock/batches/${b.batchId}`}
-                    className="font-mono text-xs font-medium text-brand-700 hover:underline"
-                  >
-                    {b.number}
-                  </Link>
-                </Td>
-                <Td>{b.listingName}</Td>
-                <Td>{b.headsAtStart}</Td>
-                <Td>{b.headsNow}</Td>
-                <Td className={b.deathsSince > 0 ? 'font-medium text-danger' : undefined}>{b.deathsSince}</Td>
-                <Td>{statusLabel(b.previousStatus)}</Td>
-                <Td>{statusLabel(b.statusNow)}</Td>
-                <Td className="whitespace-nowrap">{formatMoney(b.costAdded, t.currency)}</Td>
-              </tr>
-            ))}
-          </Table>
-        </Card>
+            <Table
+              head={[
+                'Batch',
+                'Listing',
+                'Heads at start',
+                'Heads now',
+                'Deaths since',
+                'Status before',
+                'Status now',
+                'Cost added',
+              ]}
+            >
+              {t.batches.map((b) => (
+                <tr key={b.batchId}>
+                  <Td>
+                    <Link
+                      href={`/livestock/batches/${b.batchId}`}
+                      className="font-mono text-xs font-medium text-brand-700 hover:underline"
+                    >
+                      {b.number}
+                    </Link>
+                  </Td>
+                  <Td>{b.listingName}</Td>
+                  <Td>{b.headsAtStart}</Td>
+                  <Td>{b.headsNow}</Td>
+                  <Td className={b.deathsSince > 0 ? 'font-medium text-danger' : undefined}>
+                    {b.deathsSince}
+                  </Td>
+                  <Td>{statusLabel(b.previousStatus)}</Td>
+                  <Td>{statusLabel(b.statusNow)}</Td>
+                  <Td className="whitespace-nowrap">{formatMoney(b.costAdded, t.currency)}</Td>
+                </tr>
+              ))}
+            </Table>
+          </Card>
+        )}
+
+        {t.fryBatches.length > 0 && (
+          <Card
+            title="Fry batches"
+            description="Eggs and fry in the nursery. Medication from stock adds to their cost pool."
+          >
+            <Table head={['Fry batch', 'Listing', 'Count at start', 'Count now', 'Cost added']}>
+              {t.fryBatches.map((f) => (
+                <tr key={f.fryBatchId}>
+                  <Td>
+                    <Link
+                      href={`/breeding/batches/${f.fryBatchId}`}
+                      className="font-mono text-xs font-medium text-brand-700 hover:underline"
+                    >
+                      {f.number}
+                    </Link>
+                  </Td>
+                  <Td>{f.listingName}</Td>
+                  <Td>{f.countAtStart}</Td>
+                  <Td>{f.countNow}</Td>
+                  <Td className="whitespace-nowrap">{formatMoney(f.costAdded, t.currency)}</Td>
+                </tr>
+              ))}
+            </Table>
+          </Card>
+        )}
 
         <Card
           title="Doses"
-          description="What was given, as recorded. Medication taken from stock leaves inventory and its cost goes into the treated batches."
+          description="What was given, as recorded. Medication taken from stock leaves inventory and its cost goes into the treated batches and fry batches."
         >
           {t.doses.length === 0 ? (
             <EmptyState title="No doses recorded" />

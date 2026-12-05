@@ -99,21 +99,26 @@ Product inventory uses weighted-average cost by default. FIFO is an open option 
 
 ## 6. Breeding
 
-Spec lifecycle: breeding pair → breeding event → eggs → fry → juveniles → adult stock → sales (spec §3.6).
+Spec lifecycle: breeding pair → breeding event → eggs → fry → juveniles → adult stock → sales (spec §3.6). Built in Milestone 7b (ADR-031).
 
 ```mermaid
 flowchart LR
-  pair[breeding_pair<br/>parents: livestock_items or batches] --> event[breeding_event<br/>spawn date, tank]
-  event --> eggs[egg count recorded]
-  eggs --> fry[fry_batch<br/>hatch count]
-  fry -->|growth_records, losses, transfers| juv[stage: juvenile]
-  juv -->|release| batch[livestock_batch<br/>origin = bred in house]
+  stock[livestock_batch<br/>saleable] -->|set aside, or status change| brood[broodstock batch<br/>never sold]
+  brood --> pair[breeding_pair<br/>tagged sire + dam, or group batches]
+  pair --> event[spawn<br/>breeding_event]
+  event --> fry[fry_batch<br/>eggs → fry → juvenile → grow-out]
+  fry -->|losses, recounts, moves, growth| fry
+  feed[feed from stock<br/>direct costs<br/>treatment doses] -->|cost pool| fry
+  fry -->|partial releases| batch[livestock_batch<br/>origin = bred]
+  fry -->|close| loss[breeding loss]
   batch --> sale[sales]
 ```
 
-- A `fry_batch` lives in the breeding module until release. Its stage (`eggs`, `fry`, `juvenile`, `grow_out`) and count change through `breeding_stage_events`, so hatch and survival rates come from records, not entered numbers.
-- Release to saleable stock creates a `livestock_batch` with `origin = bred`, `source_fry_batch_id`, and the accumulated cost pool. From then on it is ordinary livestock.
-- Parentage is kept: each released batch links back to its breeding event and pair, and an individual offspring (`livestock_items`) can name its parents (spec: "maintain traceability between parent stock and offspring").
+- **Broodstock** is ordinary livestock with the `broodstock` status: in the livestock ledger, valued, never saleable. Part of a batch is set aside into a new broodstock batch with its share of value; tagged animals move one by one.
+- A **fry batch** is work in progress, not stock. Its count, stage, tank and cost pool change only through its insert-only ledger (`fry_batch_entries`), so hatch and survival rates come from records, not entered numbers. Losses and recounts change heads only; the survivors carry the pool.
+- **The pool** holds feed taken from stock, direct costs (paid, or allocated from a booked expense) and the fry share of treatment doses. Its value sits in 1230 Livestock in breeding.
+- **Release** creates a `livestock_batch` with `origin = bred`, `source_fry_batch_id` and round(pool × heads ÷ count) of the pool, saleable by default (quarantine if the tenant asks). From then on it is ordinary livestock. Releases can be partial; closing a batch books what is left in the pool as a breeding loss.
+- **Parentage** is kept: each released batch links back to its fry batch, spawn and pair, and released tagged animals name the pair's sire and dam (spec: "maintain traceability between parent stock and offspring").
 
 ## 7. Receiving livestock
 

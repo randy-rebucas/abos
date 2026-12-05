@@ -238,6 +238,36 @@ export interface EventPayloads {
   'health.treatment_started': { treatmentId: string; batchIds: string[]; tankId: string | null };
   'health.dose_recorded': { treatmentId: string; doseId: string; cost: number };
   'health.treatment_closed': { treatmentId: string; outcome: string };
+  // Breeding (Milestone 7b, ADR-031). Values are minor units.
+  'breeding.pair_registered': { pairId: string; kind: string; parentBatchIds: string[] };
+  'breeding.pair_retired': { pairId: string };
+  'breeding.broodstock_set_aside': {
+    assignmentId: string;
+    fromBatchId: string;
+    toBatchId: string;
+    quantity: number;
+    value: number;
+  };
+  'breeding.spawn_recorded': {
+    eventId: string;
+    fryBatchId: string;
+    pairId: string;
+    kind: string;
+    count: number;
+  };
+  'breeding.fry_stage_changed': { fryBatchId: string; stage: string; count: number };
+  'breeding.fry_loss_recorded': { fryBatchId: string; quantity: number; countAfter: number };
+  'breeding.cost_added': { fryBatchId: string; source: 'feed' | 'direct'; sourceId: string; amount: number };
+  'breeding.cost_voided': { fryBatchId: string; costId: string; amount: number };
+  'breeding.fry_released': {
+    releaseId: string;
+    fryBatchId: string;
+    batchId: string;
+    quantity: number;
+    value: number;
+    status: string;
+  };
+  'breeding.fry_batch_closed': { fryBatchId: string; headsWrittenOff: number; valueWrittenOff: number };
 }
 
 export type EventType = keyof EventPayloads;

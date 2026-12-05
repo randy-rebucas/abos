@@ -29,6 +29,7 @@ export const BATCH_TONES: Record<BatchStatus, 'neutral' | 'brand' | 'warn' | 'su
   saleable: 'success',
   on_hold: 'brand',
   sick: 'danger',
+  broodstock: 'brand',
   depleted: 'neutral',
 };
 
@@ -96,6 +97,9 @@ export const LIVESTOCK_MOVEMENT_LABELS: Record<string, string> = {
   write_down: 'Write-down',
   return_in: 'Customer return',
   treatment_cost: 'Treatment cost',
+  broodstock_out: 'Set aside as broodstock',
+  broodstock_in: 'Broodstock from another batch',
+  bred_in: 'Released from a fry batch',
 };
 
 /** The page of the document behind a livestock movement; null when there is none. */

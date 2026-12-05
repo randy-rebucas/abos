@@ -316,6 +316,7 @@ export const MAINTENANCE_TASKS = {
   water_test: 'Water test',
   dosing: 'Dosing (fertiliser, additives)',
   plant_trim: 'Plant trimming',
+  feeding: 'Feeding',
   other: 'Other',
 } as const;
 export type MaintenanceTask = keyof typeof MAINTENANCE_TASKS;
@@ -508,7 +509,9 @@ export const treatmentOutcome = z.enum(
 export const startTreatmentRequest = z
   .object({
     /** The batches treated; or name a tank to treat every batch in it. */
-    batchIds: z.array(uuid).min(1).max(30).optional(),
+    batchIds: z.array(uuid).max(30).optional(),
+    /** Fry batches (breeding, Milestone 7b) treated with the batches; a tank includes the active ones in it. */
+    fryBatchIds: z.array(uuid).max(30).optional(),
     tankId: uuid.optional(),
     /** What is being treated, in the words of the person treating. */
     reason: text(500),
@@ -516,11 +519,18 @@ export const startTreatmentRequest = z
     startedAt: isoDateTime.optional(),
     notes: optText(2000),
   })
-  .refine((t) => (t.batchIds === undefined) !== (t.tankId === undefined), {
-    message: 'Name the batches or a tank',
-  })
+  .refine(
+    (t) =>
+      t.tankId === undefined
+        ? (t.batchIds?.length ?? 0) + (t.fryBatchIds?.length ?? 0) > 0
+        : t.batchIds === undefined && t.fryBatchIds === undefined,
+    { message: 'Name the batches or a tank' },
+  )
   .refine((t) => !t.batchIds || new Set(t.batchIds).size === t.batchIds.length, {
     message: 'A batch is listed twice',
+  })
+  .refine((t) => !t.fryBatchIds || new Set(t.fryBatchIds).size === t.fryBatchIds.length, {
+    message: 'A fry batch is listed twice',
   });
 
 export const addDoseRequest = z.object({
@@ -561,6 +571,16 @@ export const treatmentBatch = z.object({
   costAdded: z.number().int(),
 });
 
+/** A fry batch treated with the course (Milestone 7b): its share of stock doses joins its cost pool. */
+export const treatmentFryBatch = z.object({
+  fryBatchId: uuid,
+  number: z.string(),
+  listingName: z.string(),
+  countAtStart: z.number().int(),
+  countNow: z.number().int(),
+  costAdded: z.number().int(),
+});
+
 export const treatmentDose = z.object({
   id: uuid,
   givenAt: isoDateTime,
@@ -597,6 +617,7 @@ export const treatment = z.object({
   currency: z.string(),
   totalCost: z.number().int(),
   batches: z.array(treatmentBatch),
+  fryBatches: z.array(treatmentFryBatch),
   doses: z.array(treatmentDose),
 });
 export type Treatment = z.infer<typeof treatment>;
@@ -609,6 +630,7 @@ export const treatmentSummary = z.object({
   tankCode: z.string().nullable(),
   reason: z.string(),
   batchNumbers: z.array(z.string()),
+  fryBatchNumbers: z.array(z.string()),
   startedAt: isoDateTime,
   closedAt: isoDateTime.nullable(),
   outcome: treatmentOutcome.nullable(),

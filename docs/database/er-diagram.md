@@ -278,7 +278,7 @@ Later milestones add pair compatibility rules, diseases and care guides (Milesto
 
 ## 4. Livestock, tanks, health and breeding
 
-Built in Milestone 6a: `tanks`, `livestock_settings`, `quarantine_policies`, `livestock_batches`, `livestock_positions`, `livestock_items`, `livestock_movements`, `livestock_mortalities`, `livestock_status_events` (ADR-027). Milestone 6b added `livestock_transfers` and `livestock_write_downs`, and livestock references on purchase order, goods receipt, sale, return and POS exception lines (ADR-029). Milestone 7a added water profiles (global, curated like species), tank overrides, water tests and readings, maintenance schedules and logs, health observations, treatments, treatment batches and doses (ADR-030). Breeding (7b) and device alerts (12) are still the plan.
+Built in Milestone 6a: `tanks`, `livestock_settings`, `quarantine_policies`, `livestock_batches`, `livestock_positions`, `livestock_items`, `livestock_movements`, `livestock_mortalities`, `livestock_status_events` (ADR-027). Milestone 6b added `livestock_transfers` and `livestock_write_downs`, and livestock references on purchase order, goods receipt, sale, return and POS exception lines (ADR-029). Milestone 7a added water profiles (global, curated like species), tank overrides, water tests and readings, maintenance schedules and logs, health observations, treatments, treatment batches and doses (ADR-030). Milestone 7b added broodstock assignments, breeding pairs and their parents, spawns (`breeding_events`), fry batches with their insert-only ledger (`fry_batch_entries`), growth records, feedings, direct costs, releases and treatment fry batches, plus `source_batch_id` and `source_fry_batch_id` on livestock batches (ADR-031). Device alerts (12) are still the plan.
 
 ```mermaid
 erDiagram
@@ -310,10 +310,22 @@ erDiagram
   livestock_treatments ||--o{ treatment_doses : given
   treatment_doses }o--o| product_variants : "from stock"
   tanks ||--o{ tank_alerts : "alerts (M7, M12)"
+  livestock_batches ||--o{ broodstock_assignments : "set aside from"
+  broodstock_assignments }o--|| livestock_batches : "into broodstock"
+  breeding_pairs ||--|{ breeding_pair_parents : parents
+  breeding_pair_parents }o--|| livestock_batches : "broodstock batch"
+  breeding_pair_parents }o--o| livestock_items : "tagged animal"
   breeding_pairs ||--o{ breeding_events : spawns
-  breeding_events ||--o{ fry_batches : produces
-  fry_batches ||--o{ breeding_stage_events : stages
-  fry_batches ||--o| livestock_batches : "released as"
+  breeding_events ||--|| fry_batches : starts
+  fry_batches ||--|{ fry_batch_entries : ledger
+  fry_batches ||--o{ fry_growth_records : measured
+  fry_batches ||--o{ fry_feedings : fed
+  fry_feedings }o--o| product_variants : "from stock"
+  fry_batches ||--o{ fry_costs : "direct costs"
+  fry_batches ||--o{ fry_releases : releases
+  fry_releases ||--|| livestock_batches : "creates (origin bred)"
+  livestock_treatments ||--o{ treatment_fry_batches : covers
+  fry_batches ||--o{ treatment_fry_batches : treated
 
   livestock_settings {
     uuid tenant_id PK
@@ -340,7 +352,9 @@ erDiagram
     bigint acquisition_cost
     int on_hand "ledger cache"
     bigint value "cost pool, ledger cache"
-    text status "quarantine|saleable|on_hold|sick|depleted"
+    text status "quarantine|saleable|on_hold|sick|broodstock|depleted"
+    uuid source_batch_id "broodstock set aside from (7b)"
+    uuid source_fry_batch_id "released from (7b)"
     date quarantine_until
   }
   livestock_positions {
@@ -467,10 +481,33 @@ erDiagram
   fry_batches {
     uuid id PK
     uuid tenant_id FK
-    uuid breeding_event_id FK
-    text stage
-    int count
-    bigint accumulated_cost
+    uuid event_id FK
+    uuid pair_id FK
+    text number "FB-"
+    text status "active|closed"
+    text stage "eggs|fry|juvenile|grow_out"
+    int count "derived from entries"
+    bigint value "cost pool, derived"
+    uuid tank_id
+  }
+  fry_batch_entries {
+    uuid id PK
+    uuid fry_batch_id FK
+    text type "start|hatch|stage|loss|recount|transfer|feed_cost|direct_cost|direct_cost_void|treatment_cost|release|write_off"
+    int quantity
+    bigint value
+    int count_after
+    bigint value_after
+    text source_type
+    uuid source_id
+  }
+  fry_releases {
+    uuid id PK
+    text number "FR-"
+    int quantity
+    bigint value "share of the pool"
+    uuid batch_id FK "new livestock batch"
+    text status "saleable|quarantine"
   }
 ```
 

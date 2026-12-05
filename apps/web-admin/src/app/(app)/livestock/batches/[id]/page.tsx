@@ -47,7 +47,7 @@ import {
 } from '@/lib/livestock';
 import { useIdempotencyKey } from '@/lib/queries';
 
-type Target = 'quarantine' | 'saleable' | 'on_hold' | 'sick';
+type Target = 'quarantine' | 'saleable' | 'on_hold' | 'sick' | 'broodstock';
 
 export default function BatchPage() {
   const { id } = useParams<{ id: string }>();
@@ -98,7 +98,28 @@ export default function BatchPage() {
               ['Value now', formatMoney(b.value, b.currency)],
               ['Unit cost', formatMoney(b.unitCost, b.currency)],
               ['Acquired on', formatDate(b.acquiredOn)],
-              ['Origin', humanize(b.origin)],
+              [
+                'Origin',
+                b.bredFrom ? (
+                  <Link
+                    key="o"
+                    href={`/breeding/batches/${b.bredFrom.fryBatchId}`}
+                    className="text-brand-700 hover:underline"
+                  >
+                    Bred, from {b.bredFrom.number}
+                  </Link>
+                ) : b.setAsideFrom ? (
+                  <Link
+                    key="o"
+                    href={`/livestock/batches/${b.setAsideFrom.batchId}`}
+                    className="text-brand-700 hover:underline"
+                  >
+                    {humanize(b.origin)}, set aside from {b.setAsideFrom.number}
+                  </Link>
+                ) : (
+                  humanize(b.origin)
+                ),
+              ],
               ['Warehouse', b.warehouseCode],
               ['Supplier', b.supplierName ?? b.sourceNote ?? '—'],
               [
@@ -240,6 +261,15 @@ function targets(
   if (s !== 'on_hold') out.push({ to: 'on_hold', label: 'Put on hold', reason: 'required' });
   if (s !== 'sick') out.push({ to: 'sick', label: 'Mark sick', reason: 'required' });
   if (s !== 'quarantine') out.push({ to: 'quarantine', label: 'Back to quarantine', reason: 'optional' });
+  // Broodstock is kept for breeding and never sold; like saleable, it waits for the end of quarantine.
+  if (s !== 'broodstock' && (s !== 'quarantine' || b.quarantineComplete || releaseEarly))
+    out.push({
+      to: 'broodstock',
+      label: 'Keep as broodstock',
+      reason: s === 'quarantine' && !b.quarantineComplete ? 'required' : 'optional',
+    });
+  // Leaving broodstock always needs a reason.
+  if (s === 'broodstock') return out.map((o) => ({ ...o, reason: 'required' as const }));
   return out;
 }
 
@@ -284,7 +314,7 @@ function StatusActions({ batch, onChanged }: { batch: Batch; onChanged: () => vo
   return (
     <Card
       title="Status"
-      description="Only saleable batches can be sold. Quarantined, on-hold and sick animals never can."
+      description="Only saleable batches can be sold. Quarantined, on-hold, sick and broodstock animals never can."
     >
       <div className="space-y-4">
         {error && <Alert>{error}</Alert>}

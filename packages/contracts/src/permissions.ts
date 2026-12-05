@@ -140,6 +140,24 @@ export const PERMISSIONS = {
     module: 'health',
     description: 'Start and close treatments and record doses, including medication taken from stock',
   },
+  'breeding.read': {
+    module: 'breeding',
+    description: 'See breeding pairs, spawns, fry batches, their costs and breeding performance',
+  },
+  'breeding.manage': {
+    module: 'breeding',
+    description:
+      'Register breeding pairs, set animals aside as broodstock, record spawns, hatching, stages, losses, growth, feeding and moves, and close fry batches',
+  },
+  'breeding.costs': {
+    module: 'breeding',
+    description:
+      'Add direct costs to fry batches (paid from cash or bank, or allocated from an expense) and void them',
+  },
+  'breeding.release': {
+    module: 'breeding',
+    description: 'Release offspring from fry batches into livestock stock',
+  },
 } as const satisfies Record<string, { module: string; description: string }>;
 
 export type Permission = keyof typeof PERMISSIONS;
@@ -209,6 +227,10 @@ export const SYSTEM_ROLES = {
       'health.read',
       'health.record',
       'health.treat',
+      'breeding.read',
+      'breeding.manage',
+      'breeding.costs',
+      'breeding.release',
     ],
   },
   branch_manager: {
@@ -242,6 +264,7 @@ export const SYSTEM_ROLES = {
       'tanks.maintain',
       'health.read',
       'health.record',
+      'breeding.read',
     ],
   },
   cashier: { name: 'Cashier', description: 'Sells at the POS', permissions: ['pos.sell'] },
@@ -281,6 +304,7 @@ export const SYSTEM_ROLES = {
       'health.read',
       'health.record',
       'health.treat',
+      'breeding.read',
     ],
   },
   technician: {
@@ -299,6 +323,7 @@ export const SYSTEM_ROLES = {
     name: 'Breeder',
     description: 'Manages breeding pairs and fry',
     permissions: [
+      'inventory.read',
       'livestock.read',
       'livestock.status',
       'livestock.mortality.record',
@@ -307,6 +332,10 @@ export const SYSTEM_ROLES = {
       'tanks.maintain',
       'health.read',
       'health.record',
+      'health.treat',
+      'breeding.read',
+      'breeding.manage',
+      'breeding.release',
     ],
   },
   accountant: {
@@ -327,6 +356,8 @@ export const SYSTEM_ROLES = {
       'expenses.manage',
       'payables.pay',
       'livestock.read',
+      'breeding.read',
+      'breeding.costs',
     ],
   },
 } as const satisfies Record<

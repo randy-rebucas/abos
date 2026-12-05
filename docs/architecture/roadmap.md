@@ -207,3 +207,19 @@ Decisions confirmed with the owner on 2026-12-05: Milestone 7 is split into 7a (
 - Breeding moved to Milestone 7b.
 - "Tank systems" stay the tank's system group name; a water test can cover the whole group.
 - Doses cannot be voided; observations have no photos (AI photo analysis comes in Milestone 8).
+
+## Milestone 7b: breeding (done 2026-12-05)
+
+Decisions confirmed with the owner on 2026-12-05: broodstock is a batch status (never sold); eggs and fry are work in progress until released; the pool takes feed and supplies from stock, direct costs and treatment doses; releases may be partial, with losses absorbed by the pool.
+
+1. **Broodstock and pairs (ADR-031):** the `broodstock` batch status; setting part of a batch aside (heads or tagged animals) with its share of value; pairs of a tagged sire and dam, or spawning groups of broodstock batches; retiring pairs.
+2. **Nursery:** spawns that start fry batches; hatching, stages, losses, recounts, tank moves and growth records, all through the fry batch ledger.
+3. **Cost pool:** feed from stock, direct costs paid or allocated from a booked expense (voidable once), the fry share of treatment doses; the 1230 Livestock in breeding account; partial releases into bred livestock batches (saleable, or quarantined by a tenant setting) with their share of the pool; closing with a breeding loss (5050).
+4. **Insights:** hatch and survival rates, cost per released head and offspring sales against cost, per pair, per fry batch and in the breeding report.
+5. **Web-admin:** fry batches with every action, pairs, broodstock set-aside, spawn form, the report; broodstock in the batch status actions; fry batches in treatments; the bred quarantine setting.
+
+### What changed from this plan
+
+- "Transfers" are moves of a fry batch between tanks; a fry batch is in one tank at a time.
+- Spawns cannot be voided; a mistaken one is closed with a reason.
+- Feedings are recorded on the fry batch, not linked to tank feeding schedules.

@@ -262,6 +262,7 @@ describe('support access', () => {
     expect(ctx.body.permissions).toEqual([
       'audit.read',
       'billing.read',
+      'breeding.read',
       'customers.read',
       'finance.read',
       'health.read',

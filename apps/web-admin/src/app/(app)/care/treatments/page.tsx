@@ -93,7 +93,9 @@ export default function TreatmentsPage() {
                     </Link>
                   </Td>
                   <Td>{t.reason}</Td>
-                  <Td className="font-mono text-xs">{t.batchNumbers.join(', ')}</Td>
+                  <Td className="font-mono text-xs">
+                    {[...t.batchNumbers, ...t.fryBatchNumbers].join(', ')}
+                  </Td>
                   <Td className="font-mono text-xs">{t.tankCode ?? '—'}</Td>
                   <Td className="whitespace-nowrap text-xs">{formatDate(t.startedAt)}</Td>
                   <Td className="whitespace-nowrap text-xs">

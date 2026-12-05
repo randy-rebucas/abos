@@ -41,6 +41,10 @@ import { PlatformWaterProfilesController, PlatformWaterProfilesService } from '.
 import { ObservationsController, ObservationsService } from './aquatic-health/observations.js';
 import { TreatmentsController, TreatmentsService } from './aquatic-health/treatments.js';
 import { CareInsightsController, CareInsightsService } from './aquatic-health/insights.js';
+import { FryLedger } from './breeding/common.js';
+import { FryController, FryService } from './breeding/fry.js';
+import { BroodstockService, PairsController, PairsService } from './breeding/pairs.js';
+import { BreedingReportController, BreedingReportService } from './breeding/report.js';
 import { PlatformKnowledgeController, PlatformKnowledgeService } from './platform/knowledge.js';
 import { AdjustmentsController, AdjustmentsService } from './inventory/adjustments.js';
 import { CountsController, CountsService } from './inventory/counts.js';
@@ -143,6 +147,9 @@ class AppModule {
         ObservationsController,
         TreatmentsController,
         CareInsightsController,
+        PairsController,
+        FryController,
+        BreedingReportController,
         LivestockSettingsController,
         ListingsController,
         BatchesController,
@@ -212,6 +219,11 @@ class AppModule {
         ObservationsService,
         TreatmentsService,
         CareInsightsService,
+        FryLedger,
+        PairsService,
+        BroodstockService,
+        FryService,
+        BreedingReportService,
         LivestockLedger,
         LivestockSettingsService,
         ListingsService,

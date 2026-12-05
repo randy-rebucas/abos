@@ -193,7 +193,7 @@ async function sell(body: Record<string, unknown>, status = 201) {
 describe('chart of accounts', () => {
   it('is seeded for a new tenant, with expense categories', async () => {
     const list = await h.http().get(api('/gl-accounts')).set(T()).expect(200);
-    expect(list.body.items.length).toBe(68);
+    expect(list.body.items.length).toBe(70);
     for (const k of [
       'cash_on_hand',
       'accounts_payable',

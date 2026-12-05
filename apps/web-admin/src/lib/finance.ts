@@ -47,6 +47,10 @@ export const SOURCE_LABELS: Record<JournalSourceType, string> = {
   livestock_mortality: 'Livestock mortality',
   livestock_write_down: 'Livestock write-down',
   treatment_dose: 'Treatment medication',
+  fry_feeding: 'Fry feeding',
+  fry_cost: 'Breeding cost',
+  fry_release: 'Fry release',
+  fry_batch: 'Fry batch closed',
 };
 
 export const SUPPLIER_METHOD_LABELS: Record<SupplierPaymentMethod, string> = {
@@ -230,6 +234,13 @@ export function journalSourceHref(
     // A dose has no page of its own (the treatment is not on the entry).
     case 'treatment_dose':
       return null;
+    // Feedings, costs and releases are shown on their fry batch, named in the memo.
+    case 'fry_feeding':
+    case 'fry_cost':
+    case 'fry_release':
+      return null;
+    case 'fry_batch':
+      return id && `/breeding/batches/${id}`;
     case 'manual':
       return null;
   }

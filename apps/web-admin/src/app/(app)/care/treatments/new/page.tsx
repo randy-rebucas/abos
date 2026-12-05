@@ -24,6 +24,7 @@ import {
 } from '@/components/ui';
 import { api, errorMessage, failureMessage } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
+import { useActiveFryBatches, useBreedingAccess } from '@/lib/breeding';
 import { localToIso, SEVERITY_LABELS, useCareAccess } from '@/lib/care';
 import { formatDateTime } from '@/lib/format';
 import { useTanks } from '@/lib/livestock';
@@ -63,6 +64,12 @@ function NewTreatment() {
   const [error, setError] = useState<string | null>(null);
   const [key, renewKey] = useIdempotencyKey();
   const tanks = useTanks(undefined, access.treat);
+  const breeding = useBreedingAccess();
+  const [fryIds, setFryIds] = useState<string[]>(params.get('fryBatchId') ? [params.get('fryBatchId')!] : []);
+  const fryBatches = useActiveFryBatches(access.treat && breeding.read);
+  const fryChosen = fryIds
+    .map((id) => fryBatches.data?.items.find((f) => f.id === id))
+    .filter((f) => f !== undefined);
 
   // A batch named in the address starts the list.
   const preset = useBatch(presetBatchId);
@@ -116,8 +123,9 @@ function NewTreatment() {
         if (!tankId) throw new Error('Choose the tank.');
         body.tankId = tankId;
       } else {
-        if (batches.length === 0) throw new Error('Add at least one batch.');
+        if (batches.length === 0 && fryIds.length === 0) throw new Error('Add at least one batch.');
         body.batchIds = batches.map((b) => b.id);
+        if (fryIds.length > 0) body.fryBatchIds = fryIds;
       }
       return api<Treatment>('/health/treatments', { method: 'POST', idempotencyKey: key, body });
     },
@@ -127,6 +135,8 @@ function NewTreatment() {
       void qc.invalidateQueries({ queryKey: ['care-overview', tenantId] });
       void qc.invalidateQueries({ queryKey: ['livestock-batches', tenantId] });
       void qc.invalidateQueries({ queryKey: ['livestock-batch', tenantId] });
+      void qc.invalidateQueries({ queryKey: ['fry-batches', tenantId] });
+      void qc.invalidateQueries({ queryKey: ['fry-batch', tenantId] });
       router.push(`/care/treatments/${t.id}`);
     },
     onError: (e) => setError(failureMessage(e)),
@@ -171,7 +181,10 @@ function NewTreatment() {
             </div>
             {mode === 'tank' ? (
               <div className="max-w-md">
-                <Field label="Tank" hint="Every batch with animals in the tank is treated.">
+                <Field
+                  label="Tank"
+                  hint="Every batch with animals in the tank is treated, and any fry batch kept in it."
+                >
                   <Select value={tankId} onChange={(e) => setTankId(e.target.value)} required>
                     <option value="">Choose…</option>
                     {tanks.data?.items.map((t) => (
@@ -228,6 +241,52 @@ function NewTreatment() {
                       </tr>
                     ))}
                   </Table>
+                )}
+                {breeding.read && (
+                  <>
+                    <Field
+                      label="Add a fry batch"
+                      hint="Eggs and fry in the nursery. The cost of medication from stock goes into their cost pool."
+                    >
+                      <Select
+                        value=""
+                        onChange={(e) => e.target.value && setFryIds([...fryIds, e.target.value])}
+                      >
+                        <option value="">Choose…</option>
+                        {fryBatches.data?.items
+                          .filter((f) => !fryIds.includes(f.id))
+                          .map((f) => (
+                            <option key={f.id} value={f.id}>
+                              {f.number} · {f.listingName} · {f.count} {f.stage === 'eggs' ? 'eggs' : 'fry'}
+                              {f.tankCode ? ` · ${f.tankCode}` : ''}
+                            </option>
+                          ))}
+                      </Select>
+                    </Field>
+                    {fryBatches.isError && <Alert>{errorMessage(fryBatches.error)}</Alert>}
+                    {fryChosen.length > 0 && (
+                      <Table head={['Fry batch', 'Listing', 'Count', 'Warehouse', '']}>
+                        {fryChosen.map((f) => (
+                          <tr key={f.id}>
+                            <Td className="font-mono text-xs font-medium">{f.number}</Td>
+                            <Td>{f.listingName}</Td>
+                            <Td>{f.count}</Td>
+                            <Td className="font-mono text-xs">{f.warehouseCode}</Td>
+                            <Td>
+                              <Button
+                                type="button"
+                                variant="ghost"
+                                aria-label={`Remove ${f.number}`}
+                                onClick={() => setFryIds(fryIds.filter((x) => x !== f.id))}
+                              >
+                                <Trash2 className="size-4" aria-hidden />
+                              </Button>
+                            </Td>
+                          </tr>
+                        ))}
+                      </Table>
+                    )}
+                  </>
                 )}
               </>
             )}

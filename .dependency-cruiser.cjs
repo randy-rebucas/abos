@@ -29,7 +29,7 @@ module.exports = {
       severity: 'error',
       from: { path: '^apps/api/src/common' },
       to: {
-        path: '^apps/api/src/(identity|tenancy|access|audit|openapi|billing|catalog|platform|inventory|procurement|imports|pos|crm|finance|knowledge|tanks|livestock|aquatic-health)',
+        path: '^apps/api/src/(identity|tenancy|access|audit|openapi|billing|catalog|platform|inventory|procurement|imports|pos|crm|finance|knowledge|tanks|livestock|aquatic-health|breeding)',
       },
     },
     {
@@ -49,7 +49,7 @@ module.exports = {
       name: 'tenant-modules-do-not-use-the-control-plane',
       severity: 'error',
       from: {
-        path: '^apps/api/src/(tenancy|access|audit|catalog|billing|inventory|procurement|imports|pos|crm|finance|knowledge|tanks|livestock|aquatic-health)',
+        path: '^apps/api/src/(tenancy|access|audit|catalog|billing|inventory|procurement|imports|pos|crm|finance|knowledge|tanks|livestock|aquatic-health|breeding)',
       },
       to: { path: '^apps/api/src/platform' },
     },
@@ -103,7 +103,7 @@ module.exports = {
       severity: 'error',
       from: { path: '^apps/api/src/finance' },
       to: {
-        path: '^apps/api/src/(pos|crm|inventory|procurement|imports|livestock|tanks|knowledge|aquatic-health)',
+        path: '^apps/api/src/(pos|crm|inventory|procurement|imports|livestock|tanks|knowledge|aquatic-health|breeding)',
       },
     },
     {
@@ -112,7 +112,7 @@ module.exports = {
         'Livestock builds on tanks and global species knowledge (overview §3); neither depends on livestock, and knowledge depends on nothing aquatic.',
       severity: 'error',
       from: { path: '^apps/api/src/(knowledge|tanks)' },
-      to: { path: '^apps/api/src/(livestock|inventory|procurement|pos|crm|imports|aquatic-health)' },
+      to: { path: '^apps/api/src/(livestock|inventory|procurement|pos|crm|imports|aquatic-health|breeding)' },
     },
     {
       name: 'knowledge-does-not-use-tanks',
@@ -126,7 +126,7 @@ module.exports = {
         'POS, procurement and breeding post livestock through the livestock ledger service (ADR-004); livestock never depends on them.',
       severity: 'error',
       from: { path: '^apps/api/src/livestock' },
-      to: { path: '^apps/api/src/(pos|procurement|imports|crm|inventory|aquatic-health)' },
+      to: { path: '^apps/api/src/(pos|procurement|imports|crm|inventory|aquatic-health|breeding)' },
     },
     {
       name: 'health-treats-through-the-ledgers',
@@ -135,6 +135,20 @@ module.exports = {
       severity: 'error',
       from: { path: '^apps/api/src/aquatic-health' },
       to: { path: '^apps/api/src/(pos|procurement|imports|crm|platform)' },
+    },
+    {
+      name: 'breeding-builds-on-the-ledgers',
+      comment:
+        'Breeding (Milestone 7b) uses livestock, tanks, the inventory ledger and finance posting; health posts treatment costs through its fry ledger. Breeding never depends on health, the till, purchasing or customers, and none of those but health depends on breeding.',
+      severity: 'error',
+      from: { path: '^apps/api/src/breeding' },
+      to: { path: '^apps/api/src/(aquatic-health|pos|procurement|imports|crm|platform)' },
+    },
+    {
+      name: 'only-health-uses-breeding',
+      severity: 'error',
+      from: { path: '^apps/api/src/(pos|procurement|imports|crm|inventory)' },
+      to: { path: '^apps/api/src/breeding' },
     },
     {
       name: 'procurement-does-not-use-crm',

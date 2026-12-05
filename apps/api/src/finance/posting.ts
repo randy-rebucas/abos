@@ -833,12 +833,144 @@ export async function postTreatmentDose(tx: Tx, ctx: Ctx, doseId: string): Promi
     where m.tenant_id = ${ctx.tenantId}::uuid and m.source_type = 'livestock_treatment'
       and m.source_id = ${d.treatment_id}::uuid and m.source_line_id = ${doseId}::uuid and m.type = 'treatment_use'`);
   const value = -Number(used[0]!.v);
+  // Fry batches treated with the course (Milestone 7b) carry their share in breeding work in progress.
+  const fry = await tx.execute<{ v: string }>(sql`
+    select coalesce(sum(e.value), 0) as v from fry_batch_entries e
+    where e.tenant_id = ${ctx.tenantId}::uuid and e.source_type = 'treatment_dose' and e.source_id = ${doseId}::uuid
+      and e.type = 'treatment_cost'`);
+  const toFry = Number(fry[0]!.v);
   const branchId = await warehouseBranch(tx, ctx, d.warehouse_id);
   await postJournal(tx, {
     sourceType: 'treatment_dose',
     sourceId: doseId,
     date: await businessDate(tx, ctx, d.given_at, branchId),
     memo: `${d.number} medication`,
-    lines: [dr('livestock_inventory', value, { branchId }), cr('inventory', value, { branchId })],
+    lines: [
+      dr('livestock_inventory', value - toFry, { branchId }),
+      dr('breeding_wip', toFry, { branchId }),
+      cr('inventory', value, { branchId }),
+    ],
+  });
+}
+
+// Breeding (Milestone 7b, ADR-031) ------------------------------------------------------------------
+
+async function fryBatchOf(tx: Tx, ctx: Ctx, fryBatchId: string) {
+  const rows = await tx.execute<{ number: string; warehouse_id: string }>(sql`
+    select number, warehouse_id from fry_batches where tenant_id = ${ctx.tenantId}::uuid and id = ${fryBatchId}::uuid`);
+  const b = rows[0]!;
+  return { number: b.number, branchId: await warehouseBranch(tx, ctx, b.warehouse_id) };
+}
+
+/** Food from stock fed to a fry batch: out of inventory into livestock in breeding. */
+export async function postFryFeeding(tx: Tx, ctx: Ctx, feedingId: string): Promise<void> {
+  const rows = await tx.execute<{ fry_batch_id: string; fed_at: string; food: string }>(sql`
+    select fry_batch_id, fed_at, food from fry_feedings
+    where tenant_id = ${ctx.tenantId}::uuid and id = ${feedingId}::uuid`);
+  const f = rows[0]!;
+  const used = await tx.execute<{ v: string }>(sql`
+    select coalesce(sum(m.value), 0) as v from inventory_movements m
+    where m.tenant_id = ${ctx.tenantId}::uuid and m.source_type = 'fry_feeding'
+      and m.source_id = ${f.fry_batch_id}::uuid and m.source_line_id = ${feedingId}::uuid`);
+  const value = -Number(used[0]!.v);
+  const b = await fryBatchOf(tx, ctx, f.fry_batch_id);
+  await postJournal(tx, {
+    sourceType: 'fry_feeding',
+    sourceId: feedingId,
+    date: await businessDate(tx, ctx, f.fed_at, b.branchId),
+    memo: `${b.number} feed: ${f.food}`.slice(0, 300),
+    lines: [
+      dr('breeding_wip', value, { branchId: b.branchId }),
+      cr('inventory', value, { branchId: b.branchId }),
+    ],
+  });
+}
+
+/**
+ * A direct cost: paid now from a cash, bank or e-wallet account, or allocated from an expense
+ * already booked (the expense account is credited, so the cost moves into the pool).
+ */
+export async function postFryCost(tx: Tx, ctx: Ctx, costId: string): Promise<void> {
+  const rows = await tx.execute<{
+    fry_batch_id: string;
+    incurred_on: string;
+    description: string;
+    amount: string;
+    account_id: string;
+  }>(sql`
+    select fry_batch_id, incurred_on::text as incurred_on, description, amount, account_id from fry_costs
+    where tenant_id = ${ctx.tenantId}::uuid and id = ${costId}::uuid`);
+  const c = rows[0]!;
+  const b = await fryBatchOf(tx, ctx, c.fry_batch_id);
+  const amount = Number(c.amount);
+  await postJournal(tx, {
+    sourceType: 'fry_cost',
+    sourceId: costId,
+    date: c.incurred_on,
+    memo: `${b.number}: ${c.description}`.slice(0, 300),
+    lines: [
+      dr('breeding_wip', amount, { branchId: b.branchId }),
+      cr({ id: c.account_id }, amount, { branchId: b.branchId }),
+    ],
+  });
+}
+
+/** A voided direct cost: its entry reversed on the day of the void. */
+export async function postFryCostVoid(tx: Tx, ctx: Ctx, costId: string): Promise<void> {
+  const entry = await journalIdOf(tx, 'fry_cost', costId);
+  if (!entry) return;
+  const rows = await tx.execute<{ fry_batch_id: string }>(sql`
+    select fry_batch_id from fry_costs where tenant_id = ${ctx.tenantId}::uuid and id = ${costId}::uuid`);
+  const b = await fryBatchOf(tx, ctx, rows[0]!.fry_batch_id);
+  await reverseJournal(tx, entry, {
+    sourceType: 'fry_cost',
+    sourceId: costId,
+    event: 'void',
+    date: await businessDate(tx, ctx, null, b.branchId),
+    memo: 'Breeding cost voided',
+  });
+}
+
+/** Offspring released into stock: their share of the pool from breeding into livestock inventory. */
+export async function postFryRelease(tx: Tx, ctx: Ctx, releaseId: string): Promise<void> {
+  const rows = await tx.execute<{
+    number: string;
+    fry_batch_id: string;
+    released_on: string;
+    value: string;
+  }>(sql`
+    select number, fry_batch_id, released_on::text as released_on, value from fry_releases
+    where tenant_id = ${ctx.tenantId}::uuid and id = ${releaseId}::uuid`);
+  const r = rows[0]!;
+  const b = await fryBatchOf(tx, ctx, r.fry_batch_id);
+  const value = Number(r.value);
+  await postJournal(tx, {
+    sourceType: 'fry_release',
+    sourceId: releaseId,
+    date: r.released_on,
+    memo: `${r.number} released from ${b.number}`,
+    lines: [
+      dr('livestock_inventory', value, { branchId: b.branchId }),
+      cr('breeding_wip', value, { branchId: b.branchId }),
+    ],
+  });
+}
+
+/** A closed fry batch: whatever was left in its pool is a breeding loss. */
+export async function postFryWriteOff(tx: Tx, ctx: Ctx, fryBatchId: string, date: string): Promise<void> {
+  const rows = await tx.execute<{ v: string }>(sql`
+    select coalesce(sum(e.value), 0) as v from fry_batch_entries e
+    where e.tenant_id = ${ctx.tenantId}::uuid and e.fry_batch_id = ${fryBatchId}::uuid and e.type = 'write_off'`);
+  const loss = -Number(rows[0]!.v);
+  const b = await fryBatchOf(tx, ctx, fryBatchId);
+  await postJournal(tx, {
+    sourceType: 'fry_batch',
+    sourceId: fryBatchId,
+    date,
+    memo: `${b.number} closed`,
+    lines: [
+      dr('breeding_loss', loss, { branchId: b.branchId }),
+      cr('breeding_wip', loss, { branchId: b.branchId }),
+    ],
   });
 }

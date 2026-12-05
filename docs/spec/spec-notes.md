@@ -16,6 +16,9 @@
 | §3.5 health assessments, symptoms | Observations from a fixed list of visible signs with severity and notes; never a diagnosis | ADR-030 |
 | §3.5 treatment and medication records | Treatments of batches or a tank; doses as given (no dosing advice); a dose from stock adds its cost to the batches | ADR-030 |
 | §3.5 health alerts | Care overview and outbox events (out-of-range water, severe observations); delivery to people comes with notifications | ADR-030 |
+| §3.6 breeding lifecycle (pair → event → eggs → fry → juveniles → adult stock) | Parents are livestock batches with the `broodstock` status (never sold); a spawn starts a fry batch, work in progress with its own ledger and cost pool, until heads are released into livestock batches (origin `bred`) | ADR-031 |
+| §3.6 breeding cost analysis, §C breeding profitability | Feed from stock, direct costs (paid or allocated from a booked expense) and treatment doses go into the fry batch's pool; released heads carry their share; what is left at closing is a breeding loss. The breeding report sets offspring sales against their cost | ADR-031 |
+| §9 breeding endpoints | `POST /breeding/events` records a spawn and creates its fry batch, so there is no separate `POST /breeding/batches`; fry batch actions sit under `/breeding/batches/:id/…`. The spec's `breeding_batches`, `breeding_eggs` and `breeding_transfers` tables are `fry_batches` and their entries (eggs are the `eggs` stage; transfers are `transfer` entries) | ADR-031 |
 | §11 customer data stays private | Customer app data is owned by the customer and shared to shops by grant | ADR-008 |
 | §4.3 compatibility engine | Deterministic rules decide the verdict; the LLM only explains | ai-and-safety §3 |
 | §15 separate control plane | A protected area of web-admin with its own API surface, at first | ADR-006 |
