@@ -1,5 +1,13 @@
 import { describe, expect, it } from 'vitest';
-import { applyPayments, mulDiv, priceLine, refundShare, totals, vatInside } from '../src/pos/pricing.js';
+import {
+  applyPayments,
+  mulDiv,
+  priceGiven,
+  priceLine,
+  refundShare,
+  totals,
+  vatInside,
+} from '../src/pos/pricing.js';
 
 const VAT = { vatRegistered: true, vatRateBp: 1200, scPwdRateBp: 2000 };
 const NON_VAT = { vatRegistered: false, vatRateBp: 1200, scPwdRateBp: 2000 };
@@ -130,5 +138,29 @@ describe('POS pricing', () => {
     expect(first.net + second.net + rest.net).toBe(10000);
     expect(first.vat + second.vat + rest.vat).toBe(1071);
     expect(() => refundShare(sold, none, 3001)).toThrow();
+  });
+
+  it('prices an offline line as the till sold it, recomputing VAT and the senior/PWD discount', () => {
+    const given = {
+      milli: 2000,
+      unitPrice: 10000,
+      taxClass: 'vat' as const,
+      promotionId: null,
+      promotionName: null,
+    };
+    expect(priceGiven({ ...given, discountKind: 'manual', discount: 2000 }, VAT)).toMatchObject({
+      gross: 20000,
+      discount: 2000,
+      net: 18000,
+      vat: 1929,
+      vatable: 16071,
+    });
+    // A discount larger than the line is capped; a zero discount is no discount.
+    expect(priceGiven({ ...given, discountKind: 'manual', discount: 99999 }, VAT)).toMatchObject({ net: 0 });
+    expect(priceGiven({ ...given, discountKind: 'promotion', discount: 0 }, VAT).discountKind).toBe('none');
+    // The till's senior/PWD figure is ignored: the server applies the rules.
+    expect(
+      priceGiven({ ...given, milli: 1000, unitPrice: 11200, discountKind: 'sc_pwd', discount: 1 }, VAT),
+    ).toEqual(priceLine(line({ scPwd: true }), VAT));
   });
 });

@@ -64,6 +64,34 @@
       "when": 1796430906567,
       "tag": "0008_pos_security",
       "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1796434428477,
+      "tag": "0009_pos_offline",
+      "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "7",
+      "when": 1796434430693,
+      "tag": "0010_pos_offline_security",
+      "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "7",
+      "when": 1796434944293,
+      "tag": "0011_pos_ejournal_z",
+      "breakpoints": true
+    },
+    {
+      "idx": 12,
+      "version": "7",
+      "when": 1796436101918,
+      "tag": "0012_first_run_setup",
+      "breakpoints": true
     }
   ]
 }

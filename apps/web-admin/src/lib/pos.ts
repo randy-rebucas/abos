@@ -3,6 +3,7 @@
 import type { PAYMENT_METHODS, PosSettings, Terminal } from '@abos/contracts';
 import { useQuery } from '@tanstack/react-query';
 import { api, ApiError } from './api';
+import { DEFAULT_BRIDGE_URL } from './bridge';
 import { useAuth } from './auth';
 
 export type PaymentMethod = (typeof PAYMENT_METHODS)[number];
@@ -45,6 +46,7 @@ export function usePosAccess() {
     void: auth.can('pos.void'),
     refund: auth.can('pos.refund'),
     zReading: auth.can('pos.z_reading'),
+    reconcile: auth.can('pos.reconcile'),
     manage: auth.can('pos.manage'),
     /** Sales and cash sessions: pos.read or pos.sell. */
     history: auth.can('pos.read') || auth.can('pos.sell'),
@@ -82,6 +84,13 @@ export function posErrorMessage(e: unknown): string {
       return 'The payments do not cover the amount due. Add another payment.';
     case 'forbidden':
       return e.message || 'Your role does not allow this.';
+    case 'number_unavailable':
+      return 'That invoice number cannot be used (already used or cancelled). Try again: the till takes the next one.';
+    case 'sync_pending':
+      return (
+        e.message ||
+        'Some invoice numbers of this terminal are not on a synced sale yet. Sync the till, or cancel the numbers that will never be used.'
+      );
     case 'network_error':
       return `${e.message} Nothing was lost: try again and the same request is sent.`;
     default:
@@ -91,26 +100,47 @@ export function posErrorMessage(e: unknown): string {
 
 // Receipt printer preferences (this device only) --------------------------------------------------
 
+/** Where receipts go: the browser's print dialog, a WebUSB printer, or the hardware bridge. */
+export type PrintTarget = 'browser' | 'usb' | 'bridge';
+
 export interface PrinterPrefs {
   /** Thermal paper width in millimetres. */
   paper: 58 | 80;
-  /** Print through a paired USB (ESC/POS) printer when it is available. */
-  useUsb: boolean;
-  /** Kick the cash drawer after a sale paid (partly) in cash. */
+  target: PrintTarget;
+  /** Kick the cash drawer after a sale paid (partly) in cash (USB or bridge printer). */
   openDrawer: boolean;
+  /** The hardware bridge's address and the printer on it to use. */
+  bridgeUrl: string;
+  bridgePrinter: string | null;
 }
 
 const PREFS_KEY = 'abos.printer';
-const DEFAULT_PREFS: PrinterPrefs = { paper: 80, useUsb: false, openDrawer: false };
+const DEFAULT_PREFS: PrinterPrefs = {
+  paper: 80,
+  target: 'browser',
+  openDrawer: false,
+  bridgeUrl: DEFAULT_BRIDGE_URL,
+  bridgePrinter: null,
+};
 
 export function loadPrinterPrefs(): PrinterPrefs {
   if (typeof window === 'undefined') return DEFAULT_PREFS;
   try {
-    const raw = JSON.parse(localStorage.getItem(PREFS_KEY) ?? '{}') as Partial<PrinterPrefs>;
+    const raw = JSON.parse(localStorage.getItem(PREFS_KEY) ?? '{}') as Partial<PrinterPrefs> & {
+      useUsb?: boolean;
+    };
+    const target: PrintTarget =
+      raw.target === 'usb' || raw.target === 'bridge' || raw.target === 'browser'
+        ? raw.target
+        : raw.useUsb === true
+          ? 'usb'
+          : 'browser';
     return {
       paper: raw.paper === 58 ? 58 : 80,
-      useUsb: raw.useUsb === true,
+      target,
       openDrawer: raw.openDrawer === true,
+      bridgeUrl: typeof raw.bridgeUrl === 'string' && raw.bridgeUrl ? raw.bridgeUrl : DEFAULT_BRIDGE_URL,
+      bridgePrinter: typeof raw.bridgePrinter === 'string' ? raw.bridgePrinter : null,
     };
   } catch {
     return DEFAULT_PREFS;

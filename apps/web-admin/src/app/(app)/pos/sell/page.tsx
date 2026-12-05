@@ -1,19 +1,22 @@
 'use client';
 
-import type { CashSession, Terminal, XReading } from '@abos/contracts';
+import type { CashSession, PosSettings, Terminal, XReading } from '@abos/contracts';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { ArrowDownToLine, ArrowUpFromLine, Lock } from 'lucide-react';
+import { ArrowDownToLine, ArrowUpFromLine, CloudOff, Lock } from 'lucide-react';
 import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
-import { type FormEvent, Suspense, useState } from 'react';
+import { type FormEvent, Suspense, useEffect, useState } from 'react';
+import { TillStatus, useOfflineTill } from '@/components/offline-till';
 import { PosRegister } from '@/components/pos-register';
 import { XReadingFigures } from '@/components/reading-figures';
 import { Alert, BackLink, Button, Card, EmptyState, Field, Input, Loading, Textarea } from '@/components/ui';
 import { api, errorMessage } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
 import { formatDateTime, formatMoney, parseMoney } from '@/lib/format';
-import { posErrorMessage, usePosAccess, usePosSettings, useTerminals } from '@/lib/pos';
+import { isOfflineError } from '@/lib/offline-till';
+import { posErrorMessage, usePosAccess, useTerminals } from '@/lib/pos';
 import { useIdempotencyKey } from '@/lib/queries';
+import { registerSellWorker } from '@/lib/service-worker';
 
 export default function SellPage() {
   return (
@@ -25,6 +28,8 @@ export default function SellPage() {
 
 function Sell() {
   const terminalId = useSearchParams().get('terminal');
+  // Lets this page open without a connection on tills that sell offline (ADR-023).
+  useEffect(() => registerSellWorker(), []);
   const access = usePosAccess();
   if (!access.sell) return <Alert>Your role does not include selling at the POS (pos.sell).</Alert>;
   if (!terminalId) return <ChooseTerminal />;
@@ -70,18 +75,41 @@ function Till({ terminalId }: { terminalId: string }) {
   const auth = useAuth();
   const tenantId = auth.tenant?.tenant.id;
   const qc = useQueryClient();
+  // networkMode 'always': when the browser is offline the requests fail at once (and the till
+  // switches to its offline pack) instead of waiting for the connection.
   const terminal = useQuery({
     queryKey: ['pos-terminal', tenantId, terminalId],
     queryFn: () => api<Terminal>(`/pos/terminals/${terminalId}`),
+    networkMode: 'always',
   });
-  const settings = usePosSettings();
+  const settings = useQuery({
+    queryKey: ['pos-settings', tenantId],
+    queryFn: () => api<PosSettings>('/pos/settings'),
+    networkMode: 'always',
+  });
   const sessionId = terminal.data?.openSessionId ?? null;
   const session = useQuery({
     queryKey: ['cash-session', tenantId, sessionId],
     queryFn: () => api<CashSession>(`/cash-sessions/${sessionId}`),
     enabled: sessionId !== null,
+    networkMode: 'always',
   });
   const [closed, setClosed] = useState<{ sessionId: string; reading: XReading | null } | null>(null);
+
+  const netDown = terminal.isError && isOfflineError(terminal.error);
+  const till = useOfflineTill(tenantId, terminalId, terminal.data?.offlineEnabled === true || netDown);
+  const offlineView = netDown && till.pack !== null;
+
+  // Remember the session open on this terminal: the one offline sales are recorded in.
+  const s = session.data;
+  const { setSession } = till;
+  const offlineEnabled = terminal.data?.offlineEnabled === true;
+  const noSession = terminal.isSuccess && terminal.data.openSessionId === null;
+  useEffect(() => {
+    if (!offlineEnabled) return;
+    if (noSession) setSession(null);
+    else if (s && s.status === 'open') setSession({ id: s.id, number: s.number, openedAt: s.openedAt });
+  }, [offlineEnabled, noSession, s, setSession]);
 
   const refreshTerminal = () => {
     void qc.invalidateQueries({ queryKey: ['pos-terminal', tenantId, terminalId] });
@@ -89,6 +117,10 @@ function Till({ terminalId }: { terminalId: string }) {
     void qc.invalidateQueries({ queryKey: ['cash-sessions', tenantId] });
   };
 
+  if (netDown && !till.loaded) return <Loading />;
+  if (offlineView && till.pack) {
+    return <OfflineTillView till={till} pack={till.pack} onRetry={terminal.refetch} />;
+  }
   if (terminal.isLoading || settings.isLoading) return <Loading />;
   if (terminal.isError || !terminal.data) return <Alert>{errorMessage(terminal.error)}</Alert>;
   if (settings.isError || !settings.data) return <Alert>{errorMessage(settings.error)}</Alert>;
@@ -96,15 +128,8 @@ function Till({ terminalId }: { terminalId: string }) {
 
   return (
     <div className="-mt-4 space-y-4">
-      <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
-        <BackLink href="/pos">Point of sale</BackLink>
-        <h1 className="text-lg font-semibold">
-          {t.name} <span className="font-mono text-sm text-ink-muted">{t.code}</span>
-        </h1>
-        <span className="text-sm text-ink-muted">
-          {t.branchName} · stock from {t.warehouseCode}
-        </span>
-      </div>
+      <TillHeader terminal={t} />
+      {t.offlineEnabled && <TillStatus till={till} currency={settings.data.currency} />}
       {t.status !== 'active' ? (
         <Alert>This terminal is retired and cannot sell.</Alert>
       ) : closed ? (
@@ -143,7 +168,72 @@ function Till({ terminalId }: { terminalId: string }) {
               refreshTerminal();
             }}
           />
-          <PosRegister terminal={t} settings={settings.data} />
+          <PosRegister
+            terminal={t}
+            settings={settings.data}
+            sessionId={session.data.id}
+            till={t.offlineEnabled ? till : null}
+          />
+        </>
+      )}
+    </div>
+  );
+}
+
+function TillHeader({ terminal: t }: { terminal: Terminal }) {
+  return (
+    <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
+      <BackLink href="/pos">Point of sale</BackLink>
+      <h1 className="text-lg font-semibold">
+        {t.name} <span className="font-mono text-sm text-ink-muted">{t.code}</span>
+      </h1>
+      <span className="text-sm text-ink-muted">
+        {t.branchName} · stock from {t.warehouseCode}
+      </span>
+    </div>
+  );
+}
+
+/** The till while the server cannot be reached: prices from the pack, sales kept on this device. */
+function OfflineTillView({
+  till,
+  pack,
+  onRetry,
+}: {
+  till: ReturnType<typeof useOfflineTill>;
+  pack: NonNullable<ReturnType<typeof useOfflineTill>['pack']>;
+  onRetry: () => unknown;
+}) {
+  const t = pack.terminal;
+  const session = till.state?.session ?? null;
+  // Once the server answers again, load the terminal from it.
+  useEffect(() => {
+    if (till.online) onRetry();
+  }, [till.online, onRetry]);
+  return (
+    <div className="-mt-4 space-y-4">
+      <TillHeader terminal={t} />
+      <TillStatus till={till} currency={pack.settings.currency} />
+      {t.status !== 'active' ? (
+        <Alert>This terminal is retired and cannot sell.</Alert>
+      ) : !session ? (
+        <Alert>
+          No cash session was open on this terminal when it last reached the server. A session can only be
+          opened online.
+        </Alert>
+      ) : (
+        <>
+          <div className="flex flex-wrap items-center gap-x-5 gap-y-1 rounded-lg border border-line bg-surface px-4 py-2.5 text-sm">
+            <span className="flex items-center gap-1.5">
+              <CloudOff className="size-4 text-warn" aria-hidden />
+              Session <span className="font-mono font-medium">{session.number}</span>
+            </span>
+            <span className="text-ink-muted">since {formatDateTime(session.openedAt)}</span>
+            <span className="text-ink-muted">
+              Pay-ins, pay-outs and closing the session need a connection.
+            </span>
+          </div>
+          <PosRegister terminal={t} settings={pack.settings} sessionId={session.id} till={till} />
         </>
       )}
     </div>

@@ -63,6 +63,10 @@ export const PERMISSIONS = {
   'pos.void': { module: 'pos', description: 'Void a sale while its cash session is open' },
   'pos.refund': { module: 'pos', description: 'Take returns and give refunds' },
   'pos.z_reading': { module: 'pos', description: 'Post the end-of-day Z reading for a terminal' },
+  'pos.reconcile': {
+    module: 'pos',
+    description: 'Resolve offline-sale exceptions: stock shortfalls, late sales and price differences',
+  },
   'pos.manage': {
     module: 'pos',
     description: 'Set up terminals, tax and receipt settings, payment methods and promotions',
@@ -109,6 +113,7 @@ export const SYSTEM_ROLES = {
       'pos.void',
       'pos.refund',
       'pos.z_reading',
+      'pos.reconcile',
       'pos.manage',
     ],
   },
@@ -129,6 +134,7 @@ export const SYSTEM_ROLES = {
       'pos.void',
       'pos.refund',
       'pos.z_reading',
+      'pos.reconcile',
     ],
   },
   cashier: { name: 'Cashier', description: 'Sells at the POS', permissions: ['pos.sell'] },

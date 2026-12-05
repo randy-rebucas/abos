@@ -23,7 +23,10 @@ import { ReceiptsController, ReceiptsService } from './procurement/receipts.js';
 import { PurchaseReturnsController, PurchaseReturnsService } from './procurement/returns.js';
 import { ShipmentsController, ShipmentsService } from './procurement/shipments.js';
 import { SuppliersController, SuppliersService } from './procurement/suppliers.js';
+import { EJournalController, EJournalService } from './pos/ejournal.js';
+import { ExceptionsController, ExceptionsService } from './pos/exceptions.js';
 import { PaymentGatewayController, PaymentGatewayService } from './pos/gateway.js';
+import { OfflineController, OfflineService } from './pos/offline.js';
 import { PromotionsController, PromotionsService } from './pos/promotions.js';
 import { ReadingsController, ReadingsService } from './pos/readings.js';
 import { ReturnsController, ReturnsService } from './pos/returns.js';
@@ -53,6 +56,7 @@ import { HealthController } from './health.js';
 import { AuthController } from './identity/auth.controller.js';
 import { AuthGuard } from './identity/auth.guard.js';
 import { AuthService } from './identity/auth.service.js';
+import { SetupController, SetupService } from './identity/setup.js';
 import { JwtService } from './identity/jwt.service.js';
 import { OpenApiController } from './openapi/openapi.controller.js';
 import { LocationsController, LocationsService } from './tenancy/locations.js';
@@ -71,6 +75,7 @@ class AppModule {
         HealthController,
         OpenApiController,
         AuthController,
+        SetupController,
         TenantsController,
         LocationsController,
         MembersController,
@@ -91,6 +96,9 @@ class AppModule {
         PurchaseReturnsController,
         ImportsController,
         PosSettingsController,
+        OfflineController,
+        ExceptionsController,
+        EJournalController,
         TerminalsController,
         PromotionsController,
         SessionsController,
@@ -108,6 +116,7 @@ class AppModule {
         { provide: REDIS, useValue: deps.redis },
         JwtService,
         AuthService,
+        SetupService,
         TenantScope,
         TenantsService,
         LocationsService,
@@ -132,6 +141,9 @@ class AppModule {
         ImportsService,
         PosSettingsService,
         TerminalsService,
+        OfflineService,
+        ExceptionsService,
+        EJournalService,
         PromotionsService,
         SessionsService,
         SalesService,

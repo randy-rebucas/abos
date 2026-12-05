@@ -1,15 +1,18 @@
 'use client';
 
 import type { PosItem, PosSettings, Quote, Receipt, Sale, Terminal } from '@abos/contracts';
-import { REFERENCE_REQUIRED } from '@abos/contracts';
+import { formatDocNo, pricing, REFERENCE_REQUIRED } from '@abos/contracts';
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Minus, Plus, Printer, Search, Tag, Trash2, X } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { OfflineBadge, type OfflineTill } from '@/components/offline-till';
 import { ReceiptView, useReceiptPrinter } from '@/components/receipt';
 import { Alert, Button, Checkbox, Field, Input, Select } from '@/components/ui';
 import { api, ApiError, failureMessage } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
 import { formatMoney, formatQty, moneyInput, parseMoney, parseQty } from '@/lib/format';
+import { offlineLines, offlineReceipt, type PackItem, priceOffline, searchPack } from '@/lib/offline-pricing';
+import { claimNumber, enqueue, isOfflineError, refreshTill, releaseNumber } from '@/lib/offline-till';
 import {
   loadPrinterPrefs,
   PAYMENT_LABELS,
@@ -34,6 +37,28 @@ interface Tender {
   amount: number;
   reference: string | null;
 }
+
+/** What the screen shows after a sale, online or kept on the till. */
+interface Done {
+  invoiceNumber: string;
+  total: number;
+  change: number;
+  /** Null for a sale kept on the till until it syncs. */
+  saleId: string | null;
+  receipt: Receipt | null;
+  offline: boolean;
+}
+
+type Completed =
+  | { kind: 'online'; sale: Sale }
+  | {
+      kind: 'offline';
+      invoiceNo: number;
+      receipt: Receipt | null;
+      total: number;
+      change: number;
+      cash: boolean;
+    };
 
 const TIN_RE = /^\d{3}-\d{3}-\d{3}(-\d{3,5})?$/;
 const BIG = 'min-h-11 text-base';
@@ -78,11 +103,34 @@ function cashSuggestions(due: number): number[] {
   return [...out].sort((a, b) => a - b).slice(0, 3);
 }
 
-export function PosRegister({ terminal, settings }: { terminal: Terminal; settings: PosSettings }) {
+/**
+ * The cashier's screen. On a terminal that sells offline (`till` given), every sale carries an
+ * invoice number from the till's blocks and a clientUuid; while the server cannot be reached the
+ * till prices from its offline pack and keeps the sale until it can be sent (ADR-023).
+ */
+export function PosRegister({
+  terminal,
+  settings,
+  sessionId,
+  till,
+}: {
+  terminal: Terminal;
+  settings: PosSettings;
+  sessionId: string;
+  till: OfflineTill | null;
+}) {
   const auth = useAuth();
   const tenantId = auth.tenant?.tenant.id;
   const qc = useQueryClient();
   const access = usePosAccess();
+  const offlineMode = till !== null && !till.online;
+  const pack = till?.pack ?? null;
+  const packItems = useMemo(
+    () => new Map<string, PackItem>((pack?.items ?? []).map((i) => [i.variantId, i])),
+    [pack],
+  );
+  // Offline, the till enforces the discount permission the pack says the cashier holds.
+  const canDiscount = offlineMode ? (pack?.permissions.includes('pos.discount') ?? false) : access.discount;
   const currency = settings.currency;
   const money = (v: number) => formatMoney(v, currency);
 
@@ -101,7 +149,7 @@ export function PosRegister({ terminal, settings }: { terminal: Terminal; settin
   });
   const [discountOpen, setDiscountOpen] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [done, setDone] = useState<{ sale: Sale; receipt: Receipt | null } | null>(null);
+  const [done, setDone] = useState<Done | null>(null);
   const [saleKey, renewSaleKey] = useIdempotencyKey();
   const printer = useReceiptPrinter();
 
@@ -123,11 +171,20 @@ export function PosRegister({ terminal, settings }: { terminal: Terminal; settin
   const results = useQuery({
     queryKey: itemsKey(q),
     queryFn: () => fetchItems(q),
-    enabled: q.length > 0,
+    enabled: q.length > 0 && !offlineMode,
     staleTime: 5_000,
+    networkMode: 'always',
   });
+  const reportNetworkError = till?.reportNetworkError;
+  useEffect(() => {
+    if (results.isError && isOfflineError(results.error)) reportNetworkError?.();
+  }, [results.isError, results.error, reportNetworkError]);
   const showResults = text.trim() !== '' && q === text.trim();
-  const found = showResults ? (results.data?.items ?? []) : [];
+  const offlineFound = useMemo(
+    () => (offlineMode && pack && q ? searchPack(pack, q) : []),
+    [offlineMode, pack, q],
+  );
+  const found: PosItem[] = showResults ? (offlineMode ? offlineFound : (results.data?.items ?? [])) : [];
 
   const addItem = (item: PosItem) => {
     setError(null);
@@ -152,12 +209,19 @@ export function PosRegister({ terminal, settings }: { terminal: Terminal; settin
     const term = text.trim();
     if (!term) return;
     if (highlight >= 0 && found[highlight]) return addItem(found[highlight]);
+    if (offlineMode) {
+      const first = pack ? searchPack(pack, term)[0] : undefined;
+      if (first?.exact) addItem(first);
+      else setQ(term);
+      return;
+    }
     try {
       const res = await qc.fetchQuery({ queryKey: itemsKey(term), queryFn: () => fetchItems(term) });
       const first = res.items[0];
       if (first?.exact) addItem(first);
       else setQ(term);
     } catch (e) {
+      if (isOfflineError(e)) till?.reportNetworkError();
       setError(failureMessage(e));
     }
   };
@@ -195,17 +259,38 @@ export function PosRegister({ terminal, settings }: { terminal: Terminal; settin
   const quote = useQuery({
     queryKey: ['pos-quote', tenantId, debouncedJson],
     queryFn: () => api<Quote>('/sales/quote', { method: 'POST', body: JSON.parse(debouncedJson) as unknown }),
-    enabled: linesValid && debouncedJson === bodyJson,
+    enabled: linesValid && debouncedJson === bodyJson && !offlineMode,
     placeholderData: keepPreviousData,
     staleTime: 0,
+    networkMode: 'always',
   });
-  const quoteCurrent =
-    linesValid &&
-    debouncedJson === bodyJson &&
-    !quote.isFetching &&
-    !quote.isError &&
-    quote.data !== undefined;
-  const priced = linesValid ? quote.data : undefined;
+  useEffect(() => {
+    if (quote.isError && isOfflineError(quote.error)) reportNetworkError?.();
+  }, [quote.isError, quote.error, reportNetworkError]);
+  // Offline: the same pricing code as the server, with the pack's prices and promotions.
+  const local = useMemo(() => {
+    if (!offlineMode || !pack || !linesValid) return null;
+    const cart = [];
+    for (const [i, l] of lines.entries()) {
+      const item = packItems.get(l.item.variantId);
+      const b = built.lines[i];
+      if (!item || !b)
+        return {
+          quote: null,
+          missing: `${itemLabel(l.item)} is not in this till’s offline price list. Remove it to sell offline.`,
+        };
+      cart.push({ item, quantity: b.quantity, manual: b.discount, scPwd: b.scPwd });
+    }
+    return { quote: priceOffline(cart, pack, applyScPwd), missing: null };
+  }, [offlineMode, pack, linesValid, lines, packItems, built.lines, applyScPwd]);
+  const quoteCurrent = offlineMode
+    ? linesValid && local?.quote != null
+    : linesValid &&
+      debouncedJson === bodyJson &&
+      !quote.isFetching &&
+      !quote.isError &&
+      quote.data !== undefined;
+  const priced = !linesValid ? undefined : offlineMode ? (local?.quote ?? undefined) : quote.data;
   const total = priced?.total ?? 0;
 
   // Payments -------------------------------------------------------------------------------------
@@ -251,7 +336,8 @@ export function PosRegister({ terminal, settings }: { terminal: Terminal; settin
 
   // Completing the sale --------------------------------------------------------------------------
   const complete = useMutation({
-    mutationFn: async () => {
+    networkMode: 'always',
+    mutationFn: async (): Promise<Completed> => {
       if (!linesValid) throw new Error('Fix the highlighted lines first.');
       if (!quoteCurrent) throw new Error('Wait for the prices to update.');
       if (anyScPwd && !holderReady)
@@ -267,32 +353,157 @@ export function PosRegister({ terminal, settings }: { terminal: Terminal; settin
       const cust = customer.name.trim();
       if (customer.tin.trim() && !TIN_RE.test(customer.tin.trim()))
         throw new Error('Customer TIN: use the format 123-456-789-00000.');
-      return api<Sale>('/sales', {
-        method: 'POST',
-        idempotencyKey: saleKey,
-        body: {
-          ...quoteBody,
-          customer: cust
-            ? { name: cust, tin: customer.tin.trim() || null, address: customer.address.trim() || null }
-            : null,
-          payments:
-            total === 0
-              ? []
-              : allTenders.map((t) => ({ method: t.method, amount: t.amount, reference: t.reference })),
+      const customerBody = cust
+        ? { name: cust, tin: customer.tin.trim() || null, address: customer.address.trim() || null }
+        : null;
+      const payments =
+        total === 0
+          ? []
+          : allTenders.map((t) => ({ method: t.method, amount: t.amount, reference: t.reference }));
+      if (!till) {
+        const sale = await api<Sale>('/sales', {
+          method: 'POST',
+          idempotencyKey: saleKey,
+          body: { ...quoteBody, customer: customerBody, payments },
+        });
+        return { kind: 'online', sale } satisfies Completed;
+      }
+
+      // A terminal that sells offline numbers every sale from its own blocks.
+      if (!till.key) throw new Error('The till is still starting. Try again.');
+      if (offlineMode) {
+        if (till.offlineBlocker) throw new Error(till.offlineBlocker);
+        const bad = payments.find((p) => !settings.paymentMethods.includes(p.method));
+        if (bad) throw new Error(`${PAYMENT_LABELS[bad.method]} is not accepted here.`);
+        const check = pricing.applyPayments(total, payments);
+        if (!check.ok)
+          throw new Error(
+            check.reason === 'short'
+              ? 'The payments do not cover the amount due. Add another payment.'
+              : 'Card and e-wallet payments cannot exceed the amount due.',
+          );
+      }
+      let claim = await claimNumber(till.key);
+      if (!claim && !offlineMode && tenantId) {
+        // No numbers yet (or used up): ask the server for a block, then try again.
+        await refreshTill(tenantId, terminal.id);
+        claim = await claimNumber(till.key);
+      }
+      if (!claim)
+        throw new Error('This till has no invoice numbers left. Connect it to the internet to get more.');
+
+      if (!offlineMode) {
+        try {
+          const sale = await api<Sale>('/sales', {
+            method: 'POST',
+            idempotencyKey: saleKey,
+            body: {
+              ...quoteBody,
+              invoiceNo: claim.invoiceNo,
+              clientUuid: saleKey,
+              customer: customerBody,
+              payments,
+            },
+          });
+          till.markContact();
+          return { kind: 'online', sale } satisfies Completed;
+        } catch (e) {
+          const answered = e instanceof ApiError && e.status >= 400 && e.status < 500;
+          if (answered && e.code !== 'idempotency_in_progress') {
+            // The server refused it, so the number was not used.
+            await releaseNumber(till.key, claim);
+            throw e;
+          }
+          if (answered || !priced) throw e;
+          // The answer was lost: keep the sale on the till and send it again later. If the
+          // server did record it, it recognizes the clientUuid and answers duplicate.
+          till.reportNetworkError();
+        }
+      }
+
+      const q = priced;
+      if (!q) throw new Error('Wait for the prices to update.');
+      const soldAt = new Date().toISOString();
+      const receipt = till.pack
+        ? offlineReceipt({
+            pack: till.pack,
+            tenantName: auth.tenant?.tenant.name ?? '',
+            cashierName: auth.me?.user.name ?? null,
+            invoiceNo: claim.invoiceNo,
+            soldAt,
+            quote: q,
+            payments,
+            customer: customerBody,
+            scPwd: quoteBody.scPwd,
+          })
+        : null;
+      const cashierUserId = auth.me?.user.id;
+      if (!cashierUserId) throw new Error('Sign in again to sell.');
+      await enqueue({
+        clientUuid: saleKey,
+        key: till.key,
+        queuedAt: soldAt,
+        status: 'pending',
+        error: null,
+        receipt,
+        sale: {
+          clientUuid: saleKey,
+          terminalId: terminal.id,
+          sessionId,
+          invoiceNo: claim.invoiceNo,
+          soldAt,
+          cashierUserId,
+          customer: customerBody,
+          scPwd: quoteBody.scPwd,
+          lines: offlineLines(q),
+          payments,
+          total: q.total,
         },
       });
+      void till.reload();
+      const paid = pricing.applyPayments(q.total, payments);
+      return {
+        kind: 'offline',
+        invoiceNo: claim.invoiceNo,
+        receipt,
+        total: q.total,
+        change: paid.ok ? paid.result.change : 0,
+        cash: payments.some((p) => p.method === 'cash'),
+      } satisfies Completed;
     },
-    onSuccess: async (sale) => {
+    onSuccess: async (res: Completed) => {
       renewSaleKey();
       setError(null);
-      setDone({ sale, receipt: null });
+      if (res.kind === 'offline') {
+        setDone({
+          invoiceNumber: formatDocNo(res.invoiceNo),
+          total: res.total,
+          change: res.change,
+          saleId: null,
+          receipt: res.receipt ?? null,
+          offline: true,
+        });
+        if (res.receipt) await printer.print('sale', '', { cash: res.cash, receipt: res.receipt });
+        setTimeout(() => newSaleRef.current?.focus(), 0);
+        return;
+      }
+      const sale = res.sale;
+      const base: Done = {
+        invoiceNumber: sale.invoiceNumber,
+        total: sale.total,
+        change: sale.change,
+        saleId: sale.id,
+        receipt: null,
+        offline: false,
+      };
+      setDone(base);
       void qc.invalidateQueries({ queryKey: ['cash-session', tenantId, sale.sessionId] });
       void qc.invalidateQueries({ queryKey: ['pos-sales', tenantId] });
       void qc.invalidateQueries({ queryKey: ['pos-items', tenantId] });
       const cash = sale.payments.some((p) => p.method === 'cash');
       try {
         const receipt = await api<Receipt>(`/sales/${sale.id}/receipt`);
-        setDone({ sale, receipt });
+        setDone({ ...base, receipt });
         await printer.print('sale', sale.id, { cash, receipt });
       } catch {
         // The sale is complete either way; Print stays available.
@@ -338,13 +549,15 @@ export function PosRegister({ terminal, settings }: { terminal: Terminal; settin
       <div className="grid gap-6 lg:grid-cols-[1fr_auto]">
         <div className="space-y-4">
           <Alert kind="success">
-            Sale complete: invoice <span className="font-mono">{done.sale.invoiceNumber}</span>,{' '}
-            {money(done.sale.total)}.
+            Sale complete: invoice <span className="font-mono">{done.invoiceNumber}</span>,{' '}
+            {money(done.total)}.
+            {done.offline && ' It is kept on this till and sent when the connection is back.'}
           </Alert>
-          {done.sale.change > 0 && (
+          {done.offline && <OfflineBadge />}
+          {done.change > 0 && (
             <div className="rounded-lg border border-success/20 bg-success-soft p-6 text-center">
               <p className="text-sm uppercase tracking-wide text-success">Change</p>
-              <p className="text-5xl font-bold tabular-nums text-success">{money(done.sale.change)}</p>
+              <p className="text-5xl font-bold tabular-nums text-success">{money(done.change)}</p>
             </div>
           )}
           {printer.error && <Alert>{printer.error}</Alert>}
@@ -356,7 +569,10 @@ export function PosRegister({ terminal, settings }: { terminal: Terminal; settin
               variant="secondary"
               className={BIG}
               busy={printer.printing}
-              onClick={() => void printer.print('sale', done.sale.id, { receipt: done.receipt ?? undefined })}
+              disabled={!done.receipt && !done.saleId}
+              onClick={() =>
+                void printer.print('sale', done.saleId ?? '', { receipt: done.receipt ?? undefined })
+              }
             >
               <Printer className="size-4" aria-hidden /> Print receipt
             </Button>
@@ -542,7 +758,7 @@ export function PosRegister({ terminal, settings }: { terminal: Terminal; settin
                         <Trash2 className="size-4" aria-hidden />
                       </Button>
                     </div>
-                    {(access.discount || settings.scPwdEnabled) && (
+                    {(canDiscount || settings.scPwdEnabled) && (
                       <div className="mt-1.5 flex flex-wrap items-center gap-3 text-sm">
                         {settings.scPwdEnabled && (
                           <Checkbox
@@ -551,7 +767,7 @@ export function PosRegister({ terminal, settings }: { terminal: Terminal; settin
                             onChange={(e) => updateLine(l.key, { scPwd: e.target.checked })}
                           />
                         )}
-                        {access.discount &&
+                        {canDiscount &&
                           (discountOpen === l.key || l.discount ? (
                             <span className="flex items-center gap-1.5">
                               <Select
@@ -743,10 +959,11 @@ export function PosRegister({ terminal, settings }: { terminal: Terminal; settin
               {quote.isFetching && <span className="sr-only"> updating</span>}
             </span>
           </div>
-          {quote.isError && linesValid && (
+          {!offlineMode && quote.isError && linesValid && (
             <p className="mt-2 text-sm text-danger">{posErrorMessage(quote.error)}</p>
           )}
-          {lines.length > 0 && !quoteCurrent && !quote.isError && (
+          {offlineMode && local?.missing && <p className="mt-2 text-sm text-danger">{local.missing}</p>}
+          {lines.length > 0 && !quoteCurrent && !quote.isError && !offlineMode && (
             <p className="mt-1 text-right text-xs text-ink-muted">Updating prices…</p>
           )}
         </div>

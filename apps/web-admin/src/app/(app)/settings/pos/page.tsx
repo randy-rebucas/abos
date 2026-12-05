@@ -16,8 +16,18 @@ import {
   Select,
   Textarea,
 } from '@/components/ui';
-import { errorMessage, api } from '@/lib/api';
+import { errorMessage, api, failureMessage } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
+import {
+  bridgeDrawer,
+  bridgePrint,
+  type BridgeStatus,
+  bridgeStatus,
+  forgetBridge,
+  isPaired,
+  normalizeBridgeUrl,
+  pairBridge,
+} from '@/lib/bridge';
 import { encodeTestPage } from '@/lib/escpos';
 import {
   loadPrinterPrefs,
@@ -27,6 +37,7 @@ import {
   percentInput,
   posErrorMessage,
   type PrinterPrefs,
+  type PrintTarget,
   savePrinterPrefs,
   usePosSettings,
 } from '@/lib/pos';
@@ -269,11 +280,19 @@ function TaxSettings() {
   );
 }
 
+type Message = { kind: 'error' | 'success' | 'info'; text: string };
+
+const TARGET_LABELS: Record<PrintTarget, string> = {
+  browser: 'Browser print dialog',
+  usb: 'USB printer (WebUSB)',
+  bridge: 'Hardware bridge',
+};
+
 function ReceiptPrinter() {
   const [prefs, setPrefs] = useState<PrinterPrefs | null>(null);
   const [printer, setPrinter] = useState<PrinterInfo | null>(null);
   const [supported, setSupported] = useState(false);
-  const [message, setMessage] = useState<{ kind: 'error' | 'success' | 'info'; text: string } | null>(null);
+  const [message, setMessage] = useState<Message | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
 
   useEffect(() => {
@@ -318,17 +337,43 @@ function ReceiptPrinter() {
             <option value={58}>58 mm (32 columns)</option>
           </Select>
         </Field>
-        <p className="text-sm text-ink-muted">
-          Without a USB printer, receipts open the browser&apos;s print dialog. Choose the receipt printer
-          there and set its margins to none.
-        </p>
-        {!supported ? (
-          <Alert kind="info">
-            This browser cannot talk to USB printers. Chrome or Edge on a computer can; until then receipts
-            print through the browser.
-          </Alert>
-        ) : (
-          <>
+        <fieldset>
+          <legend className="mb-2 text-sm font-medium">Print receipts with</legend>
+          <div className="grid gap-2 sm:grid-cols-3">
+            {(Object.keys(TARGET_LABELS) as PrintTarget[]).map((t) => (
+              <label
+                key={t}
+                className={`flex cursor-pointer items-center gap-2 rounded-md border px-3 py-2 text-sm ${
+                  prefs.target === t ? 'border-brand-600 bg-brand-50' : 'border-line'
+                }`}
+              >
+                <input
+                  type="radio"
+                  name="print-target"
+                  value={t}
+                  checked={prefs.target === t}
+                  onChange={() => {
+                    setMessage(null);
+                    update({ target: t });
+                  }}
+                />
+                {TARGET_LABELS[t]}
+              </label>
+            ))}
+          </div>
+          <p className="mt-2 text-xs text-ink-muted">
+            If the USB printer or the bridge fails, the browser print dialog opens instead. For the browser
+            dialog, choose the receipt printer there and set its margins to none.
+          </p>
+        </fieldset>
+
+        {prefs.target === 'usb' &&
+          (!supported ? (
+            <Alert kind="info">
+              This browser cannot talk to USB printers. Chrome or Edge on a computer can; until then receipts
+              print through the browser.
+            </Alert>
+          ) : (
             <div className="flex flex-wrap items-center gap-3 text-sm">
               <span>
                 USB printer: <span className="font-medium">{printer ? printer.name : 'none paired'}</span>
@@ -340,7 +385,6 @@ function ReceiptPrinter() {
                   void run('pair', async () => {
                     const p = await pairPrinter();
                     setPrinter(p);
-                    update({ useUsb: true });
                     setMessage({ kind: 'success', text: `Paired with ${p.name}.` });
                   })
                 }
@@ -368,7 +412,7 @@ function ReceiptPrinter() {
                       void run('forget', async () => {
                         await forgetPrinter();
                         setPrinter(null);
-                        update({ useUsb: false });
+                        update({ target: 'browser' });
                         setMessage({
                           kind: 'info',
                           text: 'Printer forgotten. Receipts print through the browser.',
@@ -381,24 +425,195 @@ function ReceiptPrinter() {
                 </>
               )}
             </div>
-            <Checkbox
-              label="Print receipts on the USB printer"
-              description="ESC/POS thermal printers. If it fails, the browser print dialog opens instead."
-              checked={prefs.useUsb}
-              disabled={!printer}
-              onChange={(e) => update({ useUsb: e.target.checked })}
-            />
-            <Checkbox
-              label="Open the cash drawer after cash sales"
-              description="For a drawer plugged into the printer."
-              checked={prefs.openDrawer}
-              disabled={!printer || !prefs.useUsb}
-              onChange={(e) => update({ openDrawer: e.target.checked })}
-            />
-          </>
+          ))}
+
+        {prefs.target === 'bridge' && (
+          <BridgeSettings prefs={prefs} update={update} run={run} busy={busy} setMessage={setMessage} />
+        )}
+
+        {prefs.target !== 'browser' && (
+          <Checkbox
+            label="Open the cash drawer after cash sales"
+            description="For a drawer plugged into the receipt printer."
+            checked={prefs.openDrawer}
+            onChange={(e) => update({ openDrawer: e.target.checked })}
+          />
         )}
         {message && <Alert kind={message.kind}>{message.text}</Alert>}
       </div>
     </Card>
+  );
+}
+
+function BridgeSettings({
+  prefs,
+  update,
+  run,
+  busy,
+  setMessage,
+}: {
+  prefs: PrinterPrefs;
+  update: (patch: Partial<PrinterPrefs>) => void;
+  run: (name: string, fn: () => Promise<void>) => Promise<void>;
+  busy: string | null;
+  setMessage: (m: Message | null) => void;
+}) {
+  const [urlText, setUrlText] = useState(prefs.bridgeUrl);
+  const [status, setStatus] = useState<BridgeStatus | null>(null);
+  const [statusError, setStatusError] = useState<string | null>(null);
+  const [paired, setPaired] = useState(false);
+  const [code, setCode] = useState('');
+  const [name, setName] = useState('');
+  const url = prefs.bridgeUrl;
+
+  const check = async (target = url) => {
+    setStatusError(null);
+    setPaired(isPaired(target));
+    try {
+      setStatus(await bridgeStatus(target));
+    } catch (e) {
+      setStatus(null);
+      setStatusError(failureMessage(e));
+    }
+  };
+  useEffect(() => {
+    void check(url);
+  }, [url]);
+
+  const drawerPrinter = status?.printers.find((p) => p.name === prefs.bridgePrinter);
+
+  return (
+    <div className="space-y-4 rounded-md border border-line p-4">
+      <p className="text-sm text-ink-muted">
+        The ABOS hardware bridge runs on this computer and prints to network or Windows shared printers. Start
+        it, then pair this browser with the six-digit code it shows.
+      </p>
+      <form
+        className="flex flex-wrap items-end gap-3"
+        onSubmit={(e) => {
+          e.preventDefault();
+          const u = normalizeBridgeUrl(urlText);
+          if (!u)
+            return setMessage({
+              kind: 'error',
+              text: 'Enter the bridge address on this computer, e.g. http://127.0.0.1:57700.',
+            });
+          setUrlText(u);
+          if (u !== url) update({ bridgeUrl: u, bridgePrinter: null });
+          else void check(u);
+        }}
+      >
+        <Field label="Bridge address">
+          <Input value={urlText} onChange={(e) => setUrlText(e.target.value)} className="w-72" />
+        </Field>
+        <Button type="submit" variant="secondary">
+          Check
+        </Button>
+      </form>
+      {statusError ? (
+        <Alert>{statusError}</Alert>
+      ) : status ? (
+        <p className="text-sm">
+          Bridge {status.version} is running · this browser is{' '}
+          <span className="font-medium">{paired ? 'paired' : 'not paired'}</span>
+        </p>
+      ) : (
+        <p className="text-sm text-ink-muted">Checking the bridge…</p>
+      )}
+
+      {status && !paired && (
+        <form
+          className="flex flex-wrap items-end gap-3"
+          onSubmit={(e) => {
+            e.preventDefault();
+            void run('bridge-pair', async () => {
+              if (!/^\d{6}$/.test(code.trim())) throw new Error('Enter the six-digit code the bridge shows.');
+              if (!name.trim()) throw new Error('Name this till, e.g. Front counter.');
+              await pairBridge(url, code, name);
+              setCode('');
+              setPaired(true);
+              setMessage({ kind: 'success', text: 'Paired with the hardware bridge.' });
+            });
+          }}
+        >
+          <Field label="Pairing code" hint="Shown by the bridge on this computer (valid 5 minutes).">
+            <Input
+              value={code}
+              onChange={(e) => setCode(e.target.value)}
+              inputMode="numeric"
+              maxLength={6}
+              className="w-32"
+            />
+          </Field>
+          <Field label="Name of this till">
+            <Input value={name} onChange={(e) => setName(e.target.value)} maxLength={80} className="w-56" />
+          </Field>
+          <Button type="submit" busy={busy === 'bridge-pair'}>
+            Pair
+          </Button>
+        </form>
+      )}
+
+      {status && paired && (
+        <div className="flex flex-wrap items-end gap-3">
+          <Field
+            label="Printer"
+            hint={status.printers.length === 0 ? 'No printers are set up in the bridge yet.' : undefined}
+          >
+            <Select
+              value={prefs.bridgePrinter ?? ''}
+              onChange={(e) => update({ bridgePrinter: e.target.value || null })}
+              className="w-64"
+            >
+              <option value="">Choose a printer</option>
+              {status.printers.map((p) => (
+                <option key={p.name} value={p.name}>
+                  {p.name}
+                  {p.drawer ? ' (cash drawer)' : ''}
+                </option>
+              ))}
+            </Select>
+          </Field>
+          <Button
+            variant="secondary"
+            disabled={!prefs.bridgePrinter}
+            busy={busy === 'bridge-test'}
+            onClick={() =>
+              void run('bridge-test', async () => {
+                if (!prefs.bridgePrinter) return;
+                await bridgePrint(url, prefs.bridgePrinter, encodeTestPage(prefs.paper));
+                setMessage({ kind: 'success', text: 'Test page sent through the bridge.' });
+              })
+            }
+          >
+            Test print
+          </Button>
+          {drawerPrinter?.drawer && (
+            <Button
+              variant="secondary"
+              busy={busy === 'bridge-drawer'}
+              onClick={() =>
+                void run('bridge-drawer', async () => {
+                  await bridgeDrawer(url, drawerPrinter.name);
+                  setMessage({ kind: 'success', text: 'Cash drawer opened.' });
+                })
+              }
+            >
+              Open drawer
+            </Button>
+          )}
+          <Button
+            variant="ghost"
+            onClick={() => {
+              forgetBridge(url);
+              setPaired(false);
+              setMessage({ kind: 'info', text: 'This browser no longer uses the bridge pairing.' });
+            }}
+          >
+            Forget pairing
+          </Button>
+        </div>
+      )}
+    </div>
   );
 }

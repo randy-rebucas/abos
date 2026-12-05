@@ -30,6 +30,11 @@ const schema = z.object({
   S3_BUCKET: z.string().min(3).default('abos-dev'),
   S3_ACCESS_KEY_ID: z.string().optional(),
   S3_SECRET_ACCESS_KEY: z.string().optional(),
+  /**
+   * First-run setup code for the first super admin. Required in production; in development the API
+   * makes one and prints it at start-up while setup is needed.
+   */
+  SETUP_TOKEN: z.string().min(12, 'must be at least 12 characters').optional(),
   COOKIE_SECURE: z
     .enum(['true', 'false'])
     .optional()

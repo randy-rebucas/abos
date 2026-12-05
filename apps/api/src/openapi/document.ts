@@ -40,6 +40,8 @@ export interface RouteDoc {
   upload?: readonly string[];
   query?: z.ZodType;
   response?: z.ZodType;
+  /** The response is a file of one of these types, not JSON. */
+  download?: readonly string[];
   status: number;
 }
 
@@ -63,6 +65,25 @@ export const ROUTES: RouteDoc[] = [
     tag: 'system',
     auth: 'public',
     status: 200,
+  },
+  {
+    method: 'get',
+    path: '/setup',
+    summary: 'Whether first-run setup (the first super admin) is still needed',
+    tag: 'system',
+    auth: 'public',
+    response: c.setupStatus,
+    status: 200,
+  },
+  {
+    method: 'post',
+    path: '/setup',
+    summary: 'Create the first super admin with the setup code; sends a verification email',
+    tag: 'system',
+    auth: 'public',
+    body: c.setupRequest,
+    response: ok,
+    status: 202,
   },
 
   {
@@ -1290,6 +1311,77 @@ ROUTES.push(
     response: c.page(c.zReading),
   }),
   pos('get', '/pos/z-readings/{id}', 'A Z reading', { permission: 'pos.read', response: c.zReading }),
+  // Milestone 4b: offline selling, reconciliation and the electronic journal (ADR-023).
+  pos('get', '/pos/terminals/{id}/invoice-blocks', 'Invoice number blocks of an offline terminal', {
+    permission: POS_READ,
+    response: c.invoiceBlocks,
+  }),
+  pos(
+    'post',
+    '/pos/terminals/{id}/invoice-blocks',
+    'Issue a new block when fewer than 100 numbers are left',
+    {
+      permission: SELL,
+      response: c.invoiceBlocks,
+      status: 200,
+    },
+  ),
+  pos('get', '/pos/terminals/{id}/number-cancellations', 'Invoice numbers cancelled on a terminal', {
+    permission: ['pos.read', 'pos.manage'],
+    response: z.object({ items: z.array(c.numberCancellation) }),
+  }),
+  pos(
+    'post',
+    '/pos/terminals/{id}/number-cancellations',
+    'Cancel issued invoice numbers that will never be used',
+    {
+      permission: POS_MANAGE,
+      body: c.cancelNumbersRequest,
+      response: z.object({ cancellationId: c.uuid, blocks: c.invoiceBlocks }),
+      ...once,
+    },
+  ),
+  pos(
+    'get',
+    '/pos/terminals/{id}/offline-pack',
+    'Prices, promotions, blocks and permissions for selling offline',
+    {
+      permission: SELL,
+      response: c.offlinePack,
+    },
+  ),
+  pos('post', '/pos/offline-sales', 'Send sales made offline (each recorded on its own)', {
+    permission: SELL,
+    body: c.syncSalesRequest,
+    response: c.syncSalesResponse,
+    status: 200,
+    ...once,
+  }),
+  pos('get', '/pos/exceptions', 'Reconciliation queue: shortfalls, late sales, price differences', {
+    permission: ['pos.reconcile', 'pos.read'],
+    query: c.exceptionQuery,
+    response: c.page(c.posException),
+  }),
+  pos('get', '/pos/exceptions/{id}', 'A reconciliation exception', {
+    permission: ['pos.reconcile', 'pos.read'],
+    response: c.posException,
+  }),
+  pos('post', '/pos/exceptions/{id}/resolve', 'Settle an exception', {
+    permission: 'pos.reconcile',
+    body: c.resolveExceptionRequest,
+    response: c.posException,
+    status: 200,
+    ...once,
+  }),
+  pos('get', '/pos/terminals/{id}/e-journal', 'Electronic journal of a terminal for a business date', {
+    permission: ['pos.read', 'pos.z_reading'],
+    query: c.eJournalQuery,
+    download: ['text/plain', 'text/csv'],
+  }),
+  pos('get', '/pos/terminals/{id}/e-journal-files', 'Archived journal copies (one per Z reading)', {
+    permission: ['pos.read', 'pos.z_reading'],
+    response: c.eJournalFiles,
+  }),
   pos('post', '/pos/payment-intents', 'Take a payment through a gateway (none configured yet)', {
     permission: SELL,
     body: c.paymentIntentRequest,
@@ -1377,6 +1469,9 @@ export function buildOpenApiDocument() {
                 ...(r.response && {
                   content: { 'application/json': { schema: schema(r.response, 'output') } },
                 }),
+                ...(r.download && {
+                  content: Object.fromEntries(r.download.map((t) => [t, { schema: { type: 'string' } }])),
+                }),
               },
         default: { description: 'Error', content: { 'application/json': { schema: errorSchema } } },
       },
@@ -1387,7 +1482,7 @@ export function buildOpenApiDocument() {
     info: {
       title: 'ABOS API',
       version: '1.0.0',
-      description: 'Aquatic Business Operating System. Milestone 4a: point of sale.',
+      description: 'Aquatic Business Operating System. Milestone 4b: point of sale offline and hardware.',
     },
     servers: [{ url: '/api/v1' }],
     components: { securitySchemes: { bearer: { type: 'http', scheme: 'bearer', bearerFormat: 'JWT' } } },

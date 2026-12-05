@@ -59,6 +59,10 @@ export const ERROR_CODES = [
   'payment_invalid',
   'sale_not_voidable',
   'return_exceeds_sale',
+  'number_unavailable',
+  'sync_pending',
+  'setup_complete',
+  'setup_code_invalid',
   'internal_error',
 ] as const;
 

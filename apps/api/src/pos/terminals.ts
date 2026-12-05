@@ -8,6 +8,7 @@ import type { AppRequest } from '../common/request.js';
 import { type TenantCtx, TenantScope } from '../common/tenant-scope.js';
 import { ZodPipe } from '../common/zod.pipe.js';
 import { iso, POS } from './common.js';
+import { cancelUnused } from './blocks.js';
 
 type CreateTerminal = z.infer<typeof createTerminalRequest>;
 type UpdateTerminal = z.infer<typeof updateTerminalRequest>;
@@ -46,9 +47,10 @@ export class TerminalsService {
         await this.checkWarehouse(tx, ctx, input.branchId, input.warehouseId);
         const rows = await tx.execute<{ id: string }>(sql`
           insert into pos_terminals (tenant_id, branch_id, warehouse_id, code, name, machine_id, serial_number,
-            ptu_number, ptu_date)
+            ptu_number, ptu_date, offline_enabled)
           values (${ctx.tenantId}::uuid, ${input.branchId}::uuid, ${input.warehouseId}::uuid, ${input.code},
-            ${input.name}, ${input.machineId}, ${input.serialNumber}, ${input.ptuNumber}, ${input.ptuDate}::date)
+            ${input.name}, ${input.machineId}, ${input.serialNumber}, ${input.ptuNumber}, ${input.ptuDate}::date,
+            ${input.offlineEnabled})
           returning id`);
         const id = rows[0]!.id;
         await appendAudit(tx, {
@@ -75,10 +77,19 @@ export class TerminalsService {
         await this.checkWarehouse(tx, ctx, current.branchId, input.warehouseId);
         if (input.status === 'retired' && current.openSessionId)
           throw new AppError('session_open', 'Close the open cash session first.');
+        if (current.offlineEnabled && !input.offlineEnabled) {
+          if (current.openSessionId)
+            throw new AppError(
+              'session_open',
+              'Close the open cash session before turning offline selling off.',
+            );
+          await cancelUnused(tx, ctx, id, 'Offline selling turned off');
+        }
         await tx.execute(sql`
           update pos_terminals set name = ${input.name}, warehouse_id = ${input.warehouseId}::uuid,
             machine_id = ${input.machineId}, serial_number = ${input.serialNumber}, ptu_number = ${input.ptuNumber},
-            ptu_date = ${input.ptuDate}::date, status = ${input.status}
+            ptu_date = ${input.ptuDate}::date, status = ${input.status},
+            offline_enabled = ${input.offlineEnabled}
           where tenant_id = ${ctx.tenantId}::uuid and id = ${id}::uuid`);
         await appendAudit(tx, {
           tenantId: ctx.tenantId,
@@ -105,7 +116,7 @@ export class TerminalsService {
       throw new AppError('validation_failed', "Choose an active warehouse of the terminal's branch.");
   }
 
-  private async load(tx: Tx, ctx: TenantCtx, id: string): Promise<Terminal> {
+  async load(tx: Tx, ctx: TenantCtx, id: string): Promise<Terminal> {
     const rows = await tx.execute<Row>(sql`${select}
       where t.tenant_id = ${ctx.tenantId}::uuid and t.id = ${id}::uuid and app_pos_visible(t.branch_id)`);
     if (!rows[0]) throw new AppError('not_found');
@@ -126,6 +137,7 @@ interface Row extends Record<string, unknown> {
   ptu_number: string | null;
   ptu_date: string | null;
   status: Terminal['status'];
+  offline_enabled: boolean;
   last_invoice: string | null;
   last_return: string | null;
   last_z: string | null;
@@ -135,7 +147,7 @@ interface Row extends Record<string, unknown> {
 
 const select = sql`
   select t.id, t.code, t.name, t.branch_id, b.name as branch_name, t.warehouse_id, w.code as warehouse_code,
-         t.machine_id, t.serial_number, t.ptu_number, t.ptu_date::text as ptu_date, t.status, t.created_at,
+         t.machine_id, t.serial_number, t.ptu_number, t.ptu_date::text as ptu_date, t.status, t.offline_enabled, t.created_at,
          (select last_value from pos_terminal_sequences q where q.terminal_id = t.id and q.kind = 'invoice') as last_invoice,
          (select last_value from pos_terminal_sequences q where q.terminal_id = t.id and q.kind = 'return') as last_return,
          (select last_value from pos_terminal_sequences q where q.terminal_id = t.id and q.kind = 'z') as last_z,
@@ -162,6 +174,7 @@ function toTerminal(r: Row): Terminal {
     lastReturnNo: Number(r.last_return ?? 0),
     lastZNo: Number(r.last_z ?? 0),
     openSessionId: r.open_session_id,
+    offlineEnabled: r.offline_enabled,
     createdAt: iso(r.created_at)!,
   };
 }

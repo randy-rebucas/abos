@@ -1648,6 +1648,7 @@ export const posTerminals = pgTable(
     serialNumber: text('serial_number'),
     ptuNumber: text('ptu_number'),
     ptuDate: date('ptu_date'),
+    offlineEnabled: boolean('offline_enabled').notNull().default(false),
     status: text('status').notNull().default('active'),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
@@ -1831,11 +1832,16 @@ export const sales = pgTable(
     voidedAt: timestamp('voided_at', { withTimezone: true }),
     voidedBy: userRef('voided_by'),
     voidReason: text('void_reason'),
+    soldAt: timestamp('sold_at', { withTimezone: true }).notNull().defaultNow(),
+    offline: boolean('offline').notNull().default(false),
+    clientUuid: uuid('client_uuid'),
+    syncedBy: userRef('synced_by'),
     createdBy: userRef('created_by'),
     createdAt: createdAt(),
   },
   (t) => [
     unique('sales_tenant_id_key').on(t.tenantId, t.id),
+    unique('sales_client_uuid_key').on(t.tenantId, t.clientUuid),
     unique('sales_invoice_key').on(t.terminalId, t.invoiceNo),
     index('sales_session_idx').on(t.sessionId),
     index('sales_branch_idx').on(t.tenantId, t.branchId, t.id),
@@ -2086,5 +2092,170 @@ export const zReadings = pgTable(
       'z_readings_grand_total_check',
       sql`${t.closingGrandTotal} = ${t.openingGrandTotal} + ${t.netSales}`,
     ),
+  ],
+);
+
+// POS offline (Milestone 4b, ADR-023) ------------------------------------------------------------
+
+/** Invoice numbers issued to a terminal in advance. Insert-only; written by app_pos_allocate_block(). */
+export const posInvoiceBlocks = pgTable(
+  'pos_invoice_blocks',
+  {
+    id: id(),
+    tenantId: tenantRef(),
+    terminalId: uuid('terminal_id').notNull(),
+    startNo: bigint('start_no', { mode: 'number' }).notNull(),
+    endNo: bigint('end_no', { mode: 'number' }).notNull(),
+    issuedBy: userRef('issued_by'),
+    issuedAt: timestamp('issued_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    unique('pos_invoice_blocks_tenant_id_key').on(t.tenantId, t.id),
+    unique('pos_invoice_blocks_start_key').on(t.terminalId, t.startNo),
+    foreignKey({
+      name: 'pos_invoice_blocks_terminal_fk',
+      columns: [t.tenantId, t.terminalId],
+      foreignColumns: [posTerminals.tenantId, posTerminals.id],
+    }),
+    check('pos_invoice_blocks_range_check', sql`${t.startNo} > 0 and ${t.endNo} >= ${t.startNo}`),
+  ],
+);
+
+/** Issued invoice numbers that will never be used (a lost till, a sale that could not be recorded). */
+export const posNumberCancellations = pgTable(
+  'pos_number_cancellations',
+  {
+    id: id(),
+    tenantId: tenantRef(),
+    terminalId: uuid('terminal_id').notNull(),
+    fromNo: bigint('from_no', { mode: 'number' }).notNull(),
+    toNo: bigint('to_no', { mode: 'number' }).notNull(),
+    reason: text('reason').notNull(),
+    createdBy: userRef('created_by'),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    unique('pos_number_cancellations_tenant_id_key').on(t.tenantId, t.id),
+    index('pos_number_cancellations_terminal_idx').on(t.terminalId, t.fromNo),
+    foreignKey({
+      name: 'pos_number_cancellations_terminal_fk',
+      columns: [t.tenantId, t.terminalId],
+      foreignColumns: [posTerminals.tenantId, posTerminals.id],
+    }),
+    check('pos_number_cancellations_range_check', sql`${t.fromNo} > 0 and ${t.toNo} >= ${t.fromNo}`),
+  ],
+);
+
+/** The branch manager's reconciliation queue for offline sales (overview §7). */
+export const posExceptions = pgTable(
+  'pos_exceptions',
+  {
+    id: id(),
+    tenantId: tenantRef(),
+    kind: text('kind').notNull(),
+    status: text('status').notNull().default('open'),
+    saleId: uuid('sale_id').notNull(),
+    saleLineId: uuid('sale_line_id'),
+    terminalId: uuid('terminal_id').notNull(),
+    branchId: uuid('branch_id').notNull(),
+    variantId: uuid('variant_id'),
+    warehouseId: uuid('warehouse_id'),
+    quantity: qty('quantity'),
+    amount: money('amount'),
+    expectedAmount: money('expected_amount'),
+    resolution: text('resolution'),
+    note: text('note'),
+    resolvedBy: userRef('resolved_by'),
+    resolvedAt: timestamp('resolved_at', { withTimezone: true }),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    unique('pos_exceptions_tenant_id_key').on(t.tenantId, t.id),
+    index('pos_exceptions_status_idx').on(t.tenantId, t.status, t.id),
+    foreignKey({
+      name: 'pos_exceptions_sale_fk',
+      columns: [t.tenantId, t.saleId],
+      foreignColumns: [sales.tenantId, sales.id],
+    }),
+    foreignKey({
+      name: 'pos_exceptions_sale_line_fk',
+      columns: [t.tenantId, t.saleLineId],
+      foreignColumns: [saleLines.tenantId, saleLines.id],
+    }),
+    foreignKey({
+      name: 'pos_exceptions_terminal_fk',
+      columns: [t.tenantId, t.terminalId],
+      foreignColumns: [posTerminals.tenantId, posTerminals.id],
+    }),
+    foreignKey({
+      name: 'pos_exceptions_branch_fk',
+      columns: [t.tenantId, t.branchId],
+      foreignColumns: [branches.tenantId, branches.id],
+    }),
+    foreignKey({
+      name: 'pos_exceptions_variant_fk',
+      columns: [t.tenantId, t.variantId],
+      foreignColumns: [productVariants.tenantId, productVariants.id],
+    }),
+    foreignKey({
+      name: 'pos_exceptions_warehouse_fk',
+      columns: [t.tenantId, t.warehouseId],
+      foreignColumns: [warehouses.tenantId, warehouses.id],
+    }),
+    check('pos_exceptions_kind_check', sql`${t.kind} in ('stock_shortfall','late_sale','price_difference')`),
+    check('pos_exceptions_status_check', sql`${t.status} in ('open','resolved')`),
+    check(
+      'pos_exceptions_resolution_check',
+      sql`(${t.status} = 'open' and ${t.resolution} is null and ${t.resolvedAt} is null)
+        or (${t.status} = 'resolved' and ${t.resolvedAt} is not null
+            and ${t.resolution} in ('posted_from_stock','stock_found','acknowledged')
+            and (${t.kind} = 'stock_shortfall') = (${t.resolution} <> 'acknowledged'))`,
+    ),
+    check(
+      'pos_exceptions_shortfall_check',
+      sql`${t.kind} <> 'stock_shortfall' or (${t.saleLineId} is not null and ${t.variantId} is not null
+        and ${t.warehouseId} is not null and ${t.quantity} > 0)`,
+    ),
+  ],
+);
+
+/** Electronic journal files archived in object storage, one per terminal, business date and format. */
+export const eJournalFiles = pgTable(
+  'e_journal_files',
+  {
+    id: id(),
+    tenantId: tenantRef(),
+    terminalId: uuid('terminal_id').notNull(),
+    branchId: uuid('branch_id').notNull(),
+    /** The Z reading that archived the day: each Z stores the day's journal as it stood. */
+    zReadingId: uuid('z_reading_id').notNull(),
+    businessDate: date('business_date').notNull(),
+    format: text('format').notNull(),
+    storageKey: text('storage_key').notNull(),
+    bytes: integer('bytes').notNull(),
+    sha256: text('sha256').notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    unique('e_journal_files_tenant_id_key').on(t.tenantId, t.id),
+    unique('e_journal_files_z_key').on(t.zReadingId, t.format),
+    index('e_journal_files_day_idx').on(t.terminalId, t.businessDate),
+    foreignKey({
+      name: 'e_journal_files_z_reading_fk',
+      columns: [t.tenantId, t.zReadingId],
+      foreignColumns: [zReadings.tenantId, zReadings.id],
+    }),
+    foreignKey({
+      name: 'e_journal_files_terminal_fk',
+      columns: [t.tenantId, t.terminalId],
+      foreignColumns: [posTerminals.tenantId, posTerminals.id],
+    }),
+    foreignKey({
+      name: 'e_journal_files_branch_fk',
+      columns: [t.tenantId, t.branchId],
+      foreignColumns: [branches.tenantId, branches.id],
+    }),
+    check('e_journal_files_format_check', sql`${t.format} in ('txt','csv')`),
+    check('e_journal_files_key_check', sql`${t.storageKey} like 'tenants/' || ${t.tenantId} || '/%'`),
   ],
 );

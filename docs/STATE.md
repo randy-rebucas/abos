@@ -4,7 +4,7 @@ Where the build stands, so work can resume in any session. Update this file at t
 
 - **Spec:** [spec/abos-spec.md](spec/abos-spec.md) (verbatim from the owner). Interpretations and gaps: [spec/spec-notes.md](spec/spec-notes.md).
 - **Plan:** [architecture/roadmap.md](architecture/roadmap.md), milestone by milestone.
-- **Last updated:** 2026-12-05, after Milestone 2 (subscriptions and catalog).
+- **Last updated:** 2026-12-05, after Milestone 4b (POS offline and hardware) and first-run setup.
 
 ## Milestone status
 
@@ -15,7 +15,8 @@ Where the build stands, so work can resume in any session. Update this file at t
 | 2 | Subscriptions and catalog | Done (2026-12-05) |
 | 3 | Inventory and procurement | Done (2026-12-05) |
 | 4a | POS: sales, payments, BIR readings | Done (2026-12-05) |
-| 4b–13 | See roadmap | Not started |
+| 4b | POS offline and hardware | Done (2026-12-05) |
+| 5–13 | See roadmap | Not started |
 
 ## Decisions confirmed
 
@@ -32,6 +33,7 @@ Where the build stands, so work can resume in any session. Update this file at t
 | 2026-12-05 | D-3 (sales part): the POS records payments only: cash with change, card on the shop's own terminal, GCash, Maya, QR Ph and bank transfer with a reference number. A gateway interface exists and answers `provider_not_configured` until a gateway is chosen. |
 | 2026-12-05 | D-4: each tenant registers its own terminals with BIR (PTU per machine). ABOS provides the features: per-terminal invoice numbers that never reset, VAT breakdown, senior citizen and PWD discounts, X and Z readings, accumulated grand total. Tax settings are data. **The owner confirms the details with a tax adviser before the first live tenant.** |
 | 2026-12-05 | Milestone 4 is split: 4a terminals, cash sessions, sales, payments, voids, refunds, discounts and promotions, BIR invoices and X/Z readings, receipt printing; 4b offline sales with pre-allocated invoice blocks and the hardware bridge. Receipts print both ways: browser print by default, and ESC/POS over WebUSB (with the cash-drawer kick) when Chrome has a paired printer. |
+| 2026-12-05 | M4b: offline sales are always accepted; stock a till could not cover becomes a shortfall in a reconciliation queue for the branch manager (the ledger stays non-negative). A till holds a block of 500 pre-issued invoice numbers and stops selling after 72 hours offline. The hardware bridge is a Node service on 127.0.0.1 with a tray. The electronic journal is a text file per terminal and business date (as printed) plus a CSV, downloadable and kept in S3. |
 
 ## Open decisions
 
@@ -166,13 +168,45 @@ Checked:
 Known limits:
 
 - **For a tax adviser before the first live tenant:** which goods qualify for the senior/PWD discount (the cashier marks them), the definition of the accumulated grand total (net sales after discounts, the VAT exemption and returns), the receipt wording, e-invoicing.
-- No offline selling, invoice blocks or electronic journal export yet (Milestone 4b). Online sales refuse to oversell.
+- Offline selling, invoice blocks and the electronic journal came with Milestone 4b. Online sales still refuse to oversell.
 - No gateway payments (D-3); `POST /pos/payment-intents` answers `provider_not_configured`.
 - No list of returns (`GET /sale-returns`); returns are reached from their sale. The X reading is computed, not stored.
 - Z readings print through the browser only, not ESC/POS. On Windows, WebUSB printing usually needs the printer switched to the WinUSB driver (for example with Zadig); otherwise the app falls back to browser print.
 - Customers on a sale are text (name, TIN, address); loyalty, customer accounts and wholesale price lists come with Milestone 5. Livestock lines come with Milestone 6.
 - Sale list date filters use UTC days, not the branch's time zone.
 - Carried over: no ESLint, no end-to-end suite in the repo, no clean-up jobs.
+
+## Milestone 4b: POS offline and hardware (2026-12-05)
+
+Built (ADR-023):
+
+- **Invoice blocks:** terminals marked "sells offline" number every sale from blocks of 500 issued by `app_pos_allocate_block()` from the same counter as online numbers; a new block when fewer than 100 are free. Unused numbers are cancelled by a manager (`pos_number_cancellations`) and automatically when offline selling is turned off. The sale trigger accepts only numbers in a block and not cancelled.
+- **Sync:** `POST /pos/offline-sales` (≤50, each sale its own transaction; created, duplicate by `clientUuid`, or rejected with the reason). The till's prices and discount amounts are kept; VAT and senior/PWD are recomputed by the same pricing code (moved to `packages/contracts/src/pos-pricing.ts`), and the sale is refused if the totals differ. The cashier who sold must hold `pos.sell` (and `pos.discount` for manual discounts).
+- **Reconciliation queue** (`/pos/exceptions`, `pos.reconcile`, new for admins and branch managers): stock shortfalls (stock taken up to on hand; the ledger never goes negative), late sales into closed sessions, price differences. Settled from stock, as found stock (adjustment, needs `inventory.adjust`), or acknowledged. Open shortfalls block voids and returns. Outbox events `pos_exception.opened` / `pos_exception.resolved` (with cost).
+- **Z reading:** an offline terminal's Z ends at the highest synced number and answers `sync_pending` while any number since the last Z is neither on a sale nor cancelled.
+- **Electronic journal:** `GET /pos/terminals/:id/e-journal?date=&format=txt|csv` (as printed, 48 columns; CSV per line), archived to S3 after every Z (`e_journal_files`, SHA-256); downloads serve the archive while the day is unchanged.
+- **Hardware bridge:** `apps/hardware-bridge` (no dependencies), 127.0.0.1:57700, Host check, allowed origins with Private Network Access, six-digit pairing code (5 min, 5 tries), HMAC-signed print and drawer jobs (60 s window, nonce once), printers on TCP 9100, Windows shares (`copy /b`) or device paths, Windows tray via PowerShell.
+- **Web-admin:** offline till on the sell screen (offline pack and queue in IndexedDB, local number claiming that never reuses a number, sync every 30 s offline and 5 min online, 72-hour limit, refused sales with retry or discard, a service worker for `/pos/sell`); reconciliation page; terminals with the offline switch, blocks and cancellations; e-journal downloads on Z readings; receipt printing by browser, WebUSB or bridge, with pairing and test print in Settings › POS.
+- **Database:** migrations 0009–0011; 72 tables.
+
+Checked:
+
+- `pnpm test`: 194 tests pass (contracts 7, security 4, database 30, API 143, worker 5, bridge 5). New: API pos-offline 8 (blocks, online numbers from blocks, sync with shortfall, duplicate and refused sales, cashier discount permission, void blocked by a shortfall, late sale, Z `sync_pending` and cancellations, journal and archive, all resolutions, turning offline off), pricing +1, database pos (blocks), bridge 5 (CORS, pairing, signed jobs to a real TCP printer, tampered, stale and replayed jobs, unreachable printer).
+- `pnpm typecheck` clean, `pnpm depcheck` clean, web build passes, Prettier clean, `docs/api/openapi.json` regenerated. The bridge binary was started and answered `/status` and refused a foreign Host.
+- The web agent checked offline totals against the server's pricing and the WebCrypto signature against the bridge's; it did not run the screens in a browser.
+
+Known limits:
+
+- Not tried in a browser: the offline till, the service worker, reconciliation, e-journal downloads and bridge pairing. Not tried with real hardware: network or shared printers and the drawer through the bridge, the Windows tray.
+- The till must open `/pos/sell` online once per device (service worker in production builds only); offline, open it at `/pos/sell?terminal=…`. No session opening, pay-ins, pay-outs or closing offline; no reprint of a queued receipt.
+- Offline promotions use the device's date and the last pack. A till that loses unsynced sales holds the next Z until a manager cancels those numbers.
+- The stored-journal download button gets the live journal (which serves the archive only while the day is unchanged).
+- Paired-till secrets sit in the bridge's configuration file in the Windows user profile.
+- The journal format needs the tax adviser too.
+
+## First-run setup (2026-12-05)
+
+Asked by the owner with a database reset. `pnpm db:reset --yes` wipes and migrates the local development database (refuses production, non-local hosts and runs without `--yes`); the dev database was reset on 2026-12-05. `/setup` (web) and `GET|POST /api/v1/setup` create the first super admin (`platform_admin`) with a setup code: `SETUP_TOKEN` in production, otherwise printed in the API log at start-up or when setup is first checked. The account gets the confirmation email; setup stays open until a platform admin has confirmed their email, and a later attempt replaces an unconfirmed one (audited). Platform routes now also require a confirmed email (`email_not_verified`). Migration 0012 (`app_setup_needed`, `app_setup_platform_admin`). Tests: API setup 3. "Admin" is read as the platform super admin; a shop's admin is still whoever creates the shop.
 
 ## Environment facts (checked 2026-12-04)
 
@@ -189,3 +223,4 @@ Known limits:
 | 2026-12-05 | Milestone 2 subscriptions and catalog (D-3 billing part and D-10 confirmed with the recommended defaults) | Code above, 121 tests pass; commit "Milestone 2: subscriptions, entitlements, control plane and catalog" |
 | 2026-12-05 | Milestone 3 inventory and procurement (scope confirmed: core plus counts, returns, landed costs, supplier invoices) | Code above, 154 tests pass; commit "Milestone 3: inventory and procurement" |
 | 2026-12-05 | Milestone 4a POS (D-3 sales part and D-4 confirmed; Milestone 4 split; hybrid receipt printing) | Code above, 177 tests pass; commit "Milestone 4a: point of sale" |
+| 2026-12-05 | Milestone 4b POS offline and hardware (reconciliation queue, 72 h and 500-number blocks, Node bridge with tray, text and CSV journal); first-run setup and dev database reset, as asked by the owner | Code above, 194 tests pass; commit "Milestone 4b: POS offline and hardware; first-run setup" |

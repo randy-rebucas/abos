@@ -63,6 +63,18 @@ export class StorageService {
     );
   }
 
+  /** The object's bytes, or null when it does not exist. */
+  async get(key: string): Promise<Buffer | null> {
+    const client = this.require();
+    try {
+      const out = await client.send(new GetObjectCommand({ Bucket: this.config.S3_BUCKET, Key: key }));
+      return out.Body ? Buffer.from(await out.Body.transformToByteArray()) : null;
+    } catch (e) {
+      if ((e as { name?: string }).name === 'NoSuchKey') return null;
+      throw e;
+    }
+  }
+
   /** Best effort: a leftover file is harmless, a failed request after commit is not worth an error. */
   async remove(key: string): Promise<void> {
     if (!this.client) return;

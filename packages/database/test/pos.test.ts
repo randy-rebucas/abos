@@ -79,5 +79,33 @@ describe('POS numbering', () => {
     await expect(next({ userId: plain, tenantId: tenant })).rejects.toSatisfy(
       (e) => errorText(e) === 'forbidden',
     );
+
+    // Offline blocks (ADR-023): only for a terminal that sells offline, from the same counter,
+    // and never written directly.
+    const block = (who: typeof as) =>
+      withTenant(app.db, who, async (tx) => {
+        await tx.execute(sql`select app_pos_allocate_block(${terminal}::uuid, 10)`);
+        const r = await tx.execute<{ s: string; e: string }>(
+          sql`select start_no as s, end_no as e from pos_invoice_blocks order by start_no desc limit 1`,
+        );
+        return [Number(r[0]!.s), Number(r[0]!.e)];
+      });
+    await expect(block(as)).rejects.toSatisfy((e) => errorText(e) === 'validation_failed');
+    await owner.db.execute(sql`update pos_terminals set offline_enabled = true where id = ${terminal}`);
+    expect(await block(as)).toEqual([4, 13]);
+    expect(await next(as)).toBe(14);
+    await expect(block({ userId: plain, tenantId: tenant })).rejects.toSatisfy(
+      (e) => errorText(e) === 'forbidden',
+    );
+    await expect(
+      withTenant(app.db, as, (tx) =>
+        tx.execute(sql`
+          insert into pos_invoice_blocks (tenant_id, terminal_id, start_no, end_no)
+          values (${tenant}, ${terminal}, 100, 200)`),
+      ),
+    ).rejects.toThrow();
+    await expect(
+      withTenant(app.db, as, (tx) => tx.execute(sql`delete from pos_invoice_blocks`)),
+    ).rejects.toThrow();
   });
 });

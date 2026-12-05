@@ -97,11 +97,14 @@ export const terminal = z.object({
   lastZNo: z.number().int(),
   /** The open cash session, if any. */
   openSessionId: uuid.nullable(),
+  /** Sells offline with pre-issued invoice number blocks (Milestone 4b). */
+  offlineEnabled: z.boolean(),
   createdAt: isoDateTime,
 });
 export type Terminal = z.infer<typeof terminal>;
 
 const terminalFields = {
+  offlineEnabled: z.boolean().default(false),
   name: text(80),
   warehouseId: uuid,
   machineId: optionalText(40),
@@ -261,6 +264,10 @@ export const quoteRequest = z.object({
 });
 
 export const createSaleRequest = quoteRequest.extend({
+  /** Required on a terminal that sells offline: the next number from its block. */
+  invoiceNo: z.number().int().positive().optional(),
+  /** The till's id for the sale; a repeat is answered with the same sale. */
+  clientUuid: uuid.optional(),
   customer: customerInput.nullable().default(null),
   /** Empty only when the total is zero. */
   payments: z.array(paymentInput).max(10).default([]),
@@ -331,6 +338,10 @@ export const saleSummary = saleTotals.extend({
   change: z.number().int(),
   /** Refunded so far. */
   returnedTotal: z.number().int(),
+  /** When the till made the sale; createdAt is when the server recorded it. */
+  soldAt: isoDateTime,
+  /** Made while the till was offline and synced later. */
+  offline: z.boolean(),
   createdAt: isoDateTime,
   createdByName: z.string().nullable(),
 });
@@ -603,3 +614,187 @@ export const paymentIntentRequest = z.object({
   method: z.enum(['card', 'gcash', 'maya', 'qrph']),
   amount: minorAmount.refine((v) => v > 0, 'Must be more than zero'),
 });
+
+// Offline selling (Milestone 4b, ADR-023) ---------------------------------------------------------
+
+/** A till holds this many pre-issued invoice numbers at a time, and tops up below the threshold. */
+export const OFFLINE_BLOCK_SIZE = 500;
+export const OFFLINE_BLOCK_THRESHOLD = 100;
+/** A till stops selling after this long without reaching the server. */
+export const OFFLINE_MAX_HOURS = 72;
+
+export const invoiceBlock = z.object({
+  id: uuid,
+  terminalId: uuid,
+  startNo: z.number().int(),
+  endNo: z.number().int(),
+  /** Numbers recorded on synced sales. */
+  usedCount: z.number().int(),
+  cancelledCount: z.number().int(),
+  issuedAt: isoDateTime,
+});
+
+export const invoiceBlocks = z.object({
+  blocks: z.array(invoiceBlock),
+  /** The highest invoice number spent: on a synced sale or cancelled (0 if none). */
+  highestUsed: z.number().int(),
+  /** Numbers above every used or cancelled one, still free to use. */
+  available: z.number().int(),
+});
+export type InvoiceBlocks = z.infer<typeof invoiceBlocks>;
+
+export const cancelNumbersRequest = z
+  .object({
+    fromNo: z.number().int().positive(),
+    toNo: z.number().int().positive(),
+    reason: z.string().trim().min(1).max(300),
+  })
+  .refine((v) => v.fromNo <= v.toNo, { path: ['toNo'], message: 'Ends before it starts' });
+
+export const numberCancellation = z.object({
+  id: uuid,
+  terminalId: uuid,
+  fromNo: z.number().int(),
+  toNo: z.number().int(),
+  reason: z.string(),
+  createdAt: isoDateTime,
+  createdByName: z.string().nullable(),
+});
+
+/** Everything a till needs to keep selling offline, fetched while online. */
+export const offlinePack = z.object({
+  issuedAt: isoDateTime,
+  settings: posSettings,
+  terminal,
+  /** For receipts printed offline: the name printed when no registered name is set, and the branch address. */
+  tenantName: z.string(),
+  branchAddress: z.string().nullable(),
+  items: z.array(
+    posItem.omit({ exact: true }).extend({
+      categoryId: uuid.nullable(),
+      barcodes: z.array(z.string()),
+    }),
+  ),
+  promotions: z.array(promotion),
+  blocks: invoiceBlocks,
+  /** The cashier's permissions, so the till enforces discounts offline. */
+  permissions: z.array(z.string()),
+});
+export type OfflinePack = z.infer<typeof offlinePack>;
+
+export const offlineSaleLine = z.object({
+  variantId: uuid,
+  quantity,
+  lotId: uuid.nullable().default(null),
+  /** The price the till charged, VAT included. */
+  unitPrice: minorAmount,
+  discountKind: z.enum(['none', 'promotion', 'manual', 'sc_pwd']),
+  promotionId: uuid.nullable().default(null),
+  /** For promotion and manual lines, the amount the till took off; recomputed for sc_pwd. */
+  discount: minorAmount.default(0),
+});
+
+export const offlineSale = z.object({
+  clientUuid: uuid,
+  terminalId: uuid,
+  sessionId: uuid,
+  invoiceNo: z.number().int().positive(),
+  soldAt: isoDateTime,
+  cashierUserId: uuid,
+  customer: customerInput.nullable().default(null),
+  scPwd: scPwdInput.nullable().default(null),
+  lines: z.array(offlineSaleLine).min(1).max(200),
+  payments: z.array(paymentInput).max(10).default([]),
+  /** The total the till showed; the sale is refused if the server's figure differs. */
+  total: minorAmount,
+});
+
+export const syncSalesRequest = z.object({ sales: z.array(offlineSale).min(1).max(50) });
+
+export const syncResult = z.object({
+  clientUuid: uuid,
+  status: z.enum(['created', 'duplicate', 'rejected']),
+  saleId: uuid.nullable(),
+  invoiceNumber: z.string().nullable(),
+  /** Exceptions opened for the branch manager (stock shortfall, late sale, price difference). */
+  exceptions: z.number().int(),
+  error: z.object({ code: z.string(), message: z.string() }).nullable(),
+});
+export const syncSalesResponse = z.object({ results: z.array(syncResult) });
+export type SyncResult = z.infer<typeof syncResult>;
+
+// Reconciliation ----------------------------------------------------------------------------------
+
+export const exceptionKind = z.enum(['stock_shortfall', 'late_sale', 'price_difference']);
+export const exceptionStatus = z.enum(['open', 'resolved']);
+export const exceptionResolution = z.enum(['posted_from_stock', 'stock_found', 'acknowledged']);
+
+export const posException = z.object({
+  id: uuid,
+  kind: exceptionKind,
+  status: exceptionStatus,
+  saleId: uuid,
+  invoiceNumber: z.string(),
+  terminalId: uuid,
+  terminalCode: z.string(),
+  branchId: uuid,
+  saleLineId: uuid.nullable(),
+  variantId: uuid.nullable(),
+  sku: z.string().nullable(),
+  description: z.string().nullable(),
+  warehouseId: uuid.nullable(),
+  /** Stock shortfall: the quantity sold that stock did not cover. */
+  quantity: z.number().nullable(),
+  /** Price difference: the till's and the server's unit prices. Late sale: the cash amount. */
+  amount: z.number().int().nullable(),
+  expectedAmount: z.number().int().nullable(),
+  /** Stock on hand now in the warehouse, for shortfalls. */
+  onHandNow: z.number().nullable(),
+  resolution: exceptionResolution.nullable(),
+  note: z.string().nullable(),
+  createdAt: isoDateTime,
+  resolvedAt: isoDateTime.nullable(),
+  resolvedByName: z.string().nullable(),
+});
+export type PosException = z.infer<typeof posException>;
+
+export const exceptionQuery = z.object({
+  status: exceptionStatus.optional(),
+  kind: exceptionKind.optional(),
+  terminalId: uuid.optional(),
+  cursor: z.string().max(200).optional(),
+  limit: z.coerce.number().int().min(1).max(100).default(50),
+});
+
+export const resolveExceptionRequest = z.object({
+  /**
+   * posted_from_stock: take the shortfall from stock now (after a transfer or receipt);
+   * stock_found: the stock was there but not recorded: add it as found, then take it;
+   * acknowledged: for late sales and price differences, which change no stock.
+   */
+  resolution: exceptionResolution,
+  note: z.string().trim().max(500).nullable().default(null),
+  /** For stock_found on a product that tracks expiry. */
+  lot: z
+    .object({ code: z.string().trim().min(1).max(40), expiryDate: isoDate })
+    .nullable()
+    .default(null),
+});
+
+// Electronic journal ------------------------------------------------------------------------------
+
+export const eJournalQuery = z.object({
+  date: isoDate,
+  format: z.enum(['txt', 'csv']).default('txt'),
+});
+
+export const eJournalFile = z.object({
+  businessDate: isoDate,
+  format: z.enum(['txt', 'csv']),
+  bytes: z.number().int(),
+  sha256: z.string(),
+  /** The Z reading that archived it. */
+  zNumber: z.number().int(),
+  createdAt: isoDateTime,
+});
+export const eJournalFiles = z.object({ items: z.array(eJournalFile) });

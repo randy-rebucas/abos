@@ -17,6 +17,7 @@ import { type TenantCtx, TenantScope } from '../common/tenant-scope.js';
 import { ZodPipe } from '../common/zod.pipe.js';
 import { LedgerService, qtyText, toMilli } from '../inventory/ledger.js';
 import { iso, loadSettings, loadTerminal, lockKey, nextPosNumber, openSessionOf, POS } from './common.js';
+import { openShortfalls } from './exceptions.js';
 import { mulDiv, refundShare } from './pricing.js';
 import { receiptHeader } from './sales.js';
 
@@ -59,6 +60,8 @@ export class ReturnsService {
         if (!sale) throw new AppError('not_found', 'Sale not found.');
         if (sale.status !== 'completed')
           throw new AppError('validation_failed', 'A voided sale cannot be returned.');
+        if ((await openShortfalls(tx, ctx, input.saleId)) > 0)
+          throw new AppError('validation_failed', 'Settle the stock shortfall on this sale first.');
 
         const lines = await tx.execute<LineRow>(sql`
           select l.id, l.variant_id, l.quantity, l.net, l.vatable, l.vat, l.vat_exempt, l.zero_rated, p.kind,
@@ -241,59 +244,57 @@ export class ReturnsService {
   }
 
   receipt(req: AppRequest, id: string): Promise<Receipt> {
-    return this.scope.run(
-      req,
-      READ,
-      async (tx, ctx) => {
-        const r = await this.load(tx, ctx, id);
-        const settings = await loadSettings(tx, ctx);
-        const header = await receiptHeader(tx, ctx, r.terminalId, settings);
-        const extra = await tx.execute<{
-          customer_name: string | null;
-          customer_tin: string | null;
-          customer_address: string | null;
-        }>(sql`select customer_name, customer_tin, customer_address from sales where id = ${r.saleId}::uuid`);
-        const s = extra[0]!;
-        return {
-          kind: 'return',
-          ...header,
-          number: r.returnNumber,
-          originalInvoiceNumber: r.saleInvoiceNumber,
-          issuedAt: r.createdAt,
-          cashierName: r.createdByName,
-          customerName: s.customer_name,
-          customerTin: s.customer_tin,
-          customerAddress: s.customer_address,
-          scPwd: null,
-          lines: r.lines.map((l) => ({
-            description: l.description,
-            quantity: l.quantity,
-            unitPrice: l.unitPrice,
-            amount: l.amount,
-            discount: 0,
-            taxClass: l.taxClass,
-          })),
-          totals: {
-            currency: r.currency,
-            subtotal: r.refundTotal,
-            discountTotal: 0,
-            scPwdDiscount: 0,
-            vatExemption: 0,
-            vatableSales: r.vatableSales,
-            vatAmount: r.vatAmount,
-            vatExemptSales: r.vatExemptSales,
-            zeroRatedSales: r.zeroRatedSales,
-            total: r.refundTotal,
-          },
-          payments: [{ method: r.refundMethod, amount: r.refundTotal, reference: r.refundReference }],
-          tendered: r.refundTotal,
-          change: 0,
-          voided: false,
-          footer: settings.receiptFooter,
-        };
+    return this.scope.run(req, READ, (tx, ctx) => this.receiptOf(tx, ctx, id), POS);
+  }
+
+  /** The slip as printed, also used by the electronic journal. */
+  async receiptOf(tx: Tx, ctx: TenantCtx, id: string): Promise<Receipt> {
+    const r = await this.load(tx, ctx, id);
+    const settings = await loadSettings(tx, ctx);
+    const header = await receiptHeader(tx, ctx, r.terminalId, settings);
+    const extra = await tx.execute<{
+      customer_name: string | null;
+      customer_tin: string | null;
+      customer_address: string | null;
+    }>(sql`select customer_name, customer_tin, customer_address from sales where id = ${r.saleId}::uuid`);
+    const s = extra[0]!;
+    return {
+      kind: 'return',
+      ...header,
+      number: r.returnNumber,
+      originalInvoiceNumber: r.saleInvoiceNumber,
+      issuedAt: r.createdAt,
+      cashierName: r.createdByName,
+      customerName: s.customer_name,
+      customerTin: s.customer_tin,
+      customerAddress: s.customer_address,
+      scPwd: null,
+      lines: r.lines.map((l) => ({
+        description: l.description,
+        quantity: l.quantity,
+        unitPrice: l.unitPrice,
+        amount: l.amount,
+        discount: 0,
+        taxClass: l.taxClass,
+      })),
+      totals: {
+        currency: r.currency,
+        subtotal: r.refundTotal,
+        discountTotal: 0,
+        scPwdDiscount: 0,
+        vatExemption: 0,
+        vatableSales: r.vatableSales,
+        vatAmount: r.vatAmount,
+        vatExemptSales: r.vatExemptSales,
+        zeroRatedSales: r.zeroRatedSales,
+        total: r.refundTotal,
       },
-      POS,
-    );
+      payments: [{ method: r.refundMethod, amount: r.refundTotal, reference: r.refundReference }],
+      tendered: r.refundTotal,
+      change: 0,
+      voided: false,
+      footer: settings.receiptFooter,
+    };
   }
 
   private async load(tx: Tx, ctx: TenantCtx, id: string): Promise<SaleReturn> {

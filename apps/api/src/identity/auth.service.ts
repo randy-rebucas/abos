@@ -79,24 +79,39 @@ export class AuthService {
         });
         return;
       }
-      const inserted = await tx
-        .insert(users)
-        .values({ email: input.email, name: input.name, passwordHash })
-        .onConflictDoNothing()
-        .returning({ id: users.id });
-      const userId = inserted[0]?.id;
-      if (!userId) return; // lost a race with an identical sign-up
-      const tokenId = await this.createUserToken(tx, userId, 'email_verification', EMAIL_TOKEN_HOURS * 60);
-      await emitEvent(tx, null, 'user.registered', { userId, email: input.email, name: input.name, tokenId });
-      await appendAudit(tx, {
-        tenantId: null,
-        actorUserId: userId,
-        action: 'user.registered',
-        entityType: 'user',
-        entityId: userId,
-        ip: meta.ip,
-      });
+      await this.createAccount(tx, input.email, input.name, passwordHash, meta);
     });
+  }
+
+  /**
+   * Inserts an unverified account and queues the confirmation email. Null when the email is taken
+   * (including a race with an identical sign-up). Also used by first-run setup.
+   */
+  async createAccount(
+    tx: Tx,
+    email: string,
+    name: string,
+    passwordHash: string,
+    meta: ClientMeta,
+  ): Promise<string | null> {
+    const inserted = await tx
+      .insert(users)
+      .values({ email, name, passwordHash })
+      .onConflictDoNothing()
+      .returning({ id: users.id });
+    const userId = inserted[0]?.id;
+    if (!userId) return null;
+    const tokenId = await this.createUserToken(tx, userId, 'email_verification', EMAIL_TOKEN_HOURS * 60);
+    await emitEvent(tx, null, 'user.registered', { userId, email, name, tokenId });
+    await appendAudit(tx, {
+      tenantId: null,
+      actorUserId: userId,
+      action: 'user.registered',
+      entityType: 'user',
+      entityId: userId,
+      ip: meta.ip,
+    });
+    return userId;
   }
 
   async verifyEmail(token: string): Promise<void> {

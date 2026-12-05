@@ -6,7 +6,8 @@ import { createPortal } from 'react-dom';
 import { api, failureMessage } from '@/lib/api';
 import { DRAWER_KICK, encodeReceipt } from '@/lib/escpos';
 import { formatDateTime, formatMoney, formatQty } from '@/lib/format';
-import { loadPrinterPrefs, PAYMENT_LABELS } from '@/lib/pos';
+import { loadPrinterPrefs, PAYMENT_LABELS, type PrinterPrefs } from '@/lib/pos';
+import { bridgeDrawer, bridgePrint } from '@/lib/bridge';
 import { writeToPrinter } from '@/lib/usb-printer';
 
 const TAX_MARK = { vat: 'V', vat_exempt: 'E', zero_rated: 'Z' } as const;
@@ -142,10 +143,30 @@ export function receiptPath(kind: ReceiptKind, id: string) {
   return kind === 'sale' ? `/sales/${id}/receipt` : `/sale-returns/${id}/receipt`;
 }
 
+/** Sends ESC/POS bytes to the printer this device is set to use (USB or the hardware bridge). */
+export async function sendToDevicePrinter(
+  prefs: PrinterPrefs,
+  bytes: Uint8Array,
+  drawer: boolean,
+): Promise<void> {
+  if (prefs.target === 'usb') {
+    await writeToPrinter(bytes);
+    if (drawer) await writeToPrinter(DRAWER_KICK);
+    return;
+  }
+  if (prefs.target === 'bridge') {
+    if (!prefs.bridgePrinter) throw new Error('Choose the bridge printer in Settings → POS.');
+    await bridgePrint(prefs.bridgeUrl, prefs.bridgePrinter, bytes);
+    if (drawer) await bridgeDrawer(prefs.bridgeUrl, prefs.bridgePrinter);
+    return;
+  }
+  throw new Error('No receipt printer is set up on this device.');
+}
+
 /**
- * Prints a receipt: through the paired USB printer when this device is set to use one, otherwise
- * with the browser's print dialog. Render `area` somewhere on the page. Printing never throws:
- * a failure is reported in `error` so the caller can offer Print again.
+ * Prints a receipt: through the paired USB printer or the hardware bridge when this device is set
+ * to use one, otherwise with the browser's print dialog. Render `area` somewhere on the page.
+ * Printing never throws: a failure is reported in `error` so the caller can offer Print again.
  */
 export function useReceiptPrinter() {
   const [receipt, setReceipt] = useState<Receipt | null>(null);
@@ -172,14 +193,13 @@ export function useReceiptPrinter() {
       setPrinting(true);
       try {
         const r = opts.receipt ?? (await api<Receipt>(receiptPath(kind, id)));
-        if (prefs.useUsb) {
+        if (prefs.target !== 'browser') {
           try {
-            const bytes = encodeReceipt(r, prefs.paper);
-            await writeToPrinter(bytes);
-            if (opts.cash && prefs.openDrawer) await writeToPrinter(DRAWER_KICK);
+            await sendToDevicePrinter(prefs, encodeReceipt(r, prefs.paper), !!opts.cash && prefs.openDrawer);
             return;
           } catch (e) {
-            setError(`USB printer: ${failureMessage(e)} Printing from the browser instead.`);
+            const which = prefs.target === 'usb' ? 'USB printer' : 'Hardware bridge';
+            setError(`${which}: ${failureMessage(e)} Printing from the browser instead.`);
           }
         }
         setReceipt(r);

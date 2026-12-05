@@ -17,6 +17,7 @@
     "generate": "drizzle-kit generate",
     "migrate": "tsc -p tsconfig.build.json && node --env-file-if-exists=../../.env dist/cli/migrate.js",
     "test": "vitest run",
+    "db:reset": "tsc -p tsconfig.build.json && node --env-file-if-exists=../../.env dist/cli/reset.js",
     "platform:grant": "tsc -p tsconfig.build.json && node --env-file-if-exists=../../.env dist/cli/platform-grant.js"
   },
   "dependencies": {

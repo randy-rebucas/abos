@@ -16,6 +16,7 @@
     "db:up": "docker compose -f infrastructure/docker/docker-compose.dev.yml up -d --wait",
     "db:down": "docker compose -f infrastructure/docker/docker-compose.dev.yml down",
     "db:generate": "pnpm --filter @abos/database run generate",
+    "db:reset": "pnpm --filter @abos/database db:reset",
     "db:migrate": "pnpm --filter @abos/database run migrate",
     "dev:api": "pnpm --filter @abos/api dev",
     "dev:worker": "pnpm --filter @abos/worker dev",

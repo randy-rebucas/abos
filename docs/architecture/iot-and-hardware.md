@@ -56,7 +56,7 @@ A threshold alert needs a breach confirmed by N consecutive readings, or by a se
 | Label printer | Hardware bridge (vendor drivers) |
 | Weighing scale | WebSerial, or the hardware bridge |
 
-The **hardware bridge** (`apps/hardware-bridge`) is a small local agent installed at the till. It listens only on `127.0.0.1`, pairs with the POS once through a code shown on screen, and accepts signed print and drawer jobs (spec §12, ADR-011). Its packaging (Node with a tray app, or Tauri) is decided in Phase 2.
+The **hardware bridge** (`apps/hardware-bridge`) is a small local agent installed at the till. It listens only on `127.0.0.1`, pairs with the POS once through a code shown on screen, and accepts signed print and drawer jobs (spec §12, ADR-011). It is a Node service with no dependencies and a Windows tray icon (D-4b, built in Milestone 4b, ADR-023): it listens on port 57700, answers only configured web origins, pairs with a six-digit code shown in the tray, and accepts HMAC-signed print and drawer jobs for printers on a raw TCP port, Windows shared printers or a device path. Its configuration is `%APPDATA%abos-hardware-bridgeconfig.json` (allowed origins and printers). Label printers that need vendor drivers print through a Windows share in raw mode; scales stay on WebSerial.
 
 ## 3. Philippine receipt requirements
 

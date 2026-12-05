@@ -106,9 +106,9 @@ AI features use read-only tools. Any change the AI suggests (a purchase order dr
 
 ## ADR-011: Browser hardware APIs first, local bridge where needed
 
-**Status:** Proposed
+**Status:** Accepted (owner, 2026-12-05; built in Milestones 4a and 4b, see ADR-023 for the bridge)
 
-The POS uses keyboard-wedge scanners, WebUSB, WebSerial and WebHID where Chrome supports them. A small local `hardware-bridge` agent on `127.0.0.1`, paired once with the POS, handles what the browser cannot reach (spec §12).
+The POS uses keyboard-wedge scanners, WebUSB, WebSerial and WebHID where Chrome supports them. A small local `hardware-bridge` agent on `127.0.0.1`, paired once with the POS, handles what the browser cannot reach (spec §12): network printers, Windows shared printers and the cash drawer behind them. It is a Node service with a Windows tray icon, with no dependencies (D-4b, 2026-12-05).
 
 ---
 
@@ -235,7 +235,7 @@ Choices that follow from it:
 
 A sale is completed in one API call and one transaction: the API prices the cart, checks the payments, takes the terminal's next invoice number, writes the sale, its lines and payments, and takes stock out through the inventory ledger (ADR-021). Nothing the client computes is trusted; it shows totals from `POST /sales/quote`, which runs the same pricing without writing.
 
-- **Pricing** (`apps/api/src/pos/pricing.ts`, pure functions): prices include VAT. The unit price is the branch price, else the variant price. A line gets the manual discount if the cashier has `pos.discount`, else the best promotion it qualifies for (percent or amount off each unit, by scope, minimum quantity, dates and branch). VAT is the VAT inside the line's net amount, for VAT-registered tenants and VAT-class products. All rounding is half up on integers.
+- **Pricing** (pure functions, now in `packages/contracts/src/pos-pricing.ts` so the offline till shares them; ADR-023): prices include VAT. The unit price is the branch price, else the variant price. A line gets the manual discount if the cashier has `pos.discount`, else the best promotion it qualifies for (percent or amount off each unit, by scope, minimum quantity, dates and branch). VAT is the VAT inside the line's net amount, for VAT-registered tenants and VAT-class products. All rounding is half up on integers.
 - **Senior citizen and PWD** (RA 9994, RA 10754): on lines the cashier marks, for a VAT-registered seller and a VAT item, the VAT is removed first and the discount (20% by default) is taken from the VAT-exclusive price; the line becomes a VAT-exempt sale. It does not stack with promotions or manual discounts. The holder's ID number and name are stored on the sale. Which goods qualify is left to the tenant and its tax adviser.
 - **Payments** are recorded, not taken (D-3): cash, card on the shop's own terminal, GCash, Maya, QR Ph, bank transfer and other, each non-cash one with a reference. Only cash may exceed the amount due; the excess is change. A gateway interface exists and answers `provider_not_configured`.
 - **Numbers (BIR, ADR-012, D-4):** each terminal has its own invoice, return and Z-reading counters in `pos_terminal_sequences`, written only by `app_pos_next()` (a definer function that checks the tenant, the permission for the kind and the `pos` plan feature). Insert triggers make each sale, return and Z reading carry the number just issued in the same transaction, so numbers are unique, gap-free (a failed sale rolls its number back) and never reset.
@@ -247,3 +247,25 @@ A sale is completed in one API call and one transaction: the API prices the cart
 **Why:** server-side pricing keeps discounts, VAT and the senior/PWD rules consistent and auditable; per-terminal numbering in the database is what BIR's sequential, non-resetting invoices need, and holds even for code paths not written yet.
 
 **Consequences:** online sales refuse to oversell (`insufficient_stock`). Offline sales (Milestone 4b) need invoice numbers allocated to the terminal in advance and a reconciliation queue for stock that sold out elsewhere. The definition of the accumulated grand total and of which goods qualify for the senior/PWD discount must be confirmed with a tax adviser before the first live tenant.
+
+---
+
+## ADR-023: Offline sales take numbers from pre-issued blocks and settle through a reconciliation queue
+
+**Status:** Accepted (Milestone 4b; owner decisions 2026-12-05: reconciliation queue, 72 hours and 500-number blocks, Node bridge with a tray, a text and CSV journal per terminal and day)
+
+A terminal can be set to sell offline (`pos_terminals.offline_enabled`). Such a terminal numbers every sale itself, online or not, from blocks of its invoice numbers issued in advance; when the till is back online it sends its queued sales, each recorded on its own.
+
+- **Blocks:** `app_pos_allocate_block(terminal, size)` (a definer function: tenant, `pos.sell`, the `pos` feature, an active offline terminal) advances the terminal's invoice counter by the block size and records the range in `pos_invoice_blocks`. Online and offline numbers come from the same counter, so they stay unique and ascending. The till keeps at least 100 numbers: `POST /pos/terminals/:id/invoice-blocks` issues another 500 below that.
+- **Sale numbers:** on an offline terminal the sale insert trigger accepts a number only if it is inside one of the terminal's blocks and not cancelled; `sales_invoice_key` keeps it unique (`number_unavailable`). Other terminals keep ADR-022's rule (the number just issued). `clientUuid` makes a repeated sale return the first one.
+- **Cancelled numbers:** a number that will never be used (a lost till, a sale refused at sync) is cancelled in `pos_number_cancellations` (`pos.manage`; the trigger refuses ranges outside the blocks, on a sale or already cancelled). Turning offline selling off cancels every number above the highest one used or cancelled.
+- **Sync** (`POST /pos/offline-sales`, up to 50 sales, each in its own transaction, answered created, duplicate or rejected): the till's unit prices and its promotion and manual discount amounts are taken as given (capped at the line), because the sale already happened; VAT and the senior/PWD discount are recomputed with the shared pricing code; the sale is refused if the server's total differs from the till's. The cashier who rang it up (`cashierUserId`) must hold `pos.sell`, and `pos.discount` for manual discounts. The sale's time must fall within its cash session (5 minutes' clock skew allowed); the 72-hour offline limit is enforced by the till.
+- **Reconciliation queue** (`pos_exceptions`, `pos.reconcile`): offline sales are always accepted, and the stock ledger never goes negative. Stock is taken up to what is on hand and the rest becomes a `stock_shortfall`; a sale into a closed session is a `late_sale`; a till price different from today's server price is a `price_difference`. A shortfall is settled by taking the stock now (`posted_from_stock`, after a transfer or receipt) or by recording it as found and taking it (`stock_found`, an adjustment with reason found, which also needs `inventory.adjust`); `app_post_movement` lets `pos.reconcile` post a sale movement for this. The others are acknowledged. A sale with an open shortfall cannot be voided or returned. `pos_exception.opened` and `pos_exception.resolved` (with the cost taken) are outbox events for finance.
+- **Z reading:** an offline terminal's Z ends at the highest invoice number on a synced sale. Every number since the previous Z must be on a sale or cancelled, else `sync_pending`; the Z covers numbers, so a sale synced late lands in the next Z.
+- **Electronic journal:** `GET /pos/terminals/:id/e-journal?date=&format=txt|csv` gives every invoice, return slip and Z reading of one terminal on one business date (branch time zone) as printed (48 columns), in issue order, or as CSV with one row per document line. After each Z reading the day's journal is stored in both formats in file storage (`e_journal_files`, one row per Z and format, with SHA-256); a download serves the stored copy while nothing on that day has changed since, else builds it afresh.
+- **Hardware bridge** (`apps/hardware-bridge`, ADR-011): listens on 127.0.0.1:57700 only and refuses other Host headers; answers browsers only from configured origins (CORS with Private Network Access). A till pairs by entering a six-digit code shown on the computer (5 minutes, 5 tries) and gets a secret. Print and drawer jobs are signed with HMAC-SHA256 over timestamp, nonce and the body's hash, within 60 seconds, each nonce once. Printers are a raw TCP port, a Windows shared printer (`copy /b`) or a device path. Scales stay on WebSerial in the browser.
+
+**Why:** the owner chose to accept every offline sale and settle stock afterwards rather than block the till; pre-issued blocks keep BIR numbering sequential without a server round trip; shared pricing code makes the server's check of the till's total exact.
+
+**Consequences:** a till that loses unsynced sales leaves a gap that holds the next Z until a manager cancels those numbers. Prices and promotions offline are as of the last pack. Secrets of paired tills sit in the bridge's configuration file in the user profile, readable by that Windows user.
+

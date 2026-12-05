@@ -236,3 +236,18 @@ export class PromotionsController {
     return this.svc.update(req, id, body);
   }
 }
+
+/** Promotions a till at the branch may apply on the date, for the offline pack. */
+export async function activePromotions(
+  tx: Tx,
+  ctx: TenantCtx,
+  branchId: string,
+  date: string,
+): Promise<Promotion[]> {
+  const rows = await tx.execute<Row>(sql`${select}
+    where pr.tenant_id = ${ctx.tenantId}::uuid and pr.status = 'active'
+      and (pr.branch_id is null or pr.branch_id = ${branchId}::uuid)
+      and (pr.ends_on is null or pr.ends_on >= ${date}::date)
+    order by pr.id`);
+  return rows.map(toPromotion);
+}

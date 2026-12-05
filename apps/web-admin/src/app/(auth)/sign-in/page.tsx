@@ -4,6 +4,7 @@ import type { LoginResponse } from '@abos/contracts';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { type FormEvent, Suspense, useEffect, useState } from 'react';
+import { SetupNotice } from '@/components/setup-notice';
 import { Alert, Button, Field, Input } from '@/components/ui';
 import { api, errorMessage } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
@@ -112,6 +113,7 @@ function SignInForm() {
   return (
     <form onSubmit={submitPassword} className="space-y-4">
       <h1 className="text-lg font-semibold">Sign in</h1>
+      <SetupNotice />
       {error && <Alert>{error}</Alert>}
       <Field label="Email">
         <Input

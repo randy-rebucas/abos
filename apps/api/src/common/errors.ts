@@ -57,6 +57,10 @@ export const STATUS: Record<ErrorCode, number> = {
   payment_invalid: 422,
   sale_not_voidable: 409,
   return_exceeds_sale: 422,
+  number_unavailable: 409,
+  sync_pending: 409,
+  setup_complete: 409,
+  setup_code_invalid: 403,
   internal_error: 500,
 };
 
@@ -106,6 +110,10 @@ const DEFAULT_MESSAGES: Partial<Record<ErrorCode, string>> = {
   payment_invalid: 'A payment is not valid for this sale.',
   sale_not_voidable: 'This sale can no longer be voided.',
   return_exceeds_sale: 'That is more than was sold and not yet returned.',
+  number_unavailable: 'That invoice number is not free on this terminal.',
+  sync_pending: 'Some invoice numbers have not reached the server yet. Sync the till first.',
+  setup_complete: 'This installation is already set up. Sign in instead.',
+  setup_code_invalid: 'That setup code is not right. Use the code the API printed when it started.',
   not_found: 'Not found.',
   internal_error: 'Something went wrong.',
 };
@@ -141,6 +149,7 @@ const UNIQUE_CODES: Record<string, ErrorCode> = {
   subscription_plans_code_key: 'code_taken',
   suppliers_tenant_code_key: 'code_taken',
   supplier_invoices_number_key: 'invoice_number_taken',
+  sales_invoice_key: 'number_unavailable',
 };
 
 interface PgLike {

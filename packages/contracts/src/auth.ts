@@ -86,6 +86,18 @@ export const sessionItem = z.object({
 });
 export const sessionList = z.object({ items: z.array(sessionItem) });
 
+/**
+ * First-run setup: the first super admin (platform_admin). The setup code is printed by the API at
+ * start-up in development, or set as SETUP_TOKEN in production.
+ */
+export const setupStatus = z.object({ needed: z.boolean() });
+export const setupRequest = z.object({
+  code: z.string().trim().min(6).max(200),
+  email,
+  password,
+  name: personName,
+});
+
 export type RegisterRequest = z.infer<typeof registerRequest>;
 export type LoginRequest = z.infer<typeof loginRequest>;
 export type LoginResponse = z.infer<typeof loginResponse>;

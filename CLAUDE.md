@@ -20,6 +20,7 @@ cp .env.example .env    # first time only (development defaults)
 pnpm install
 pnpm build:packages     # required before apps or tests use workspace packages
 pnpm db:migrate         # migrations + sync of permissions and system roles from @abos/contracts
+pnpm db:reset --yes     # development only: wipe the local database and migrate again (then run first-run setup)
 pnpm db:generate        # drizzle-kit, after editing packages/database/src/schema.ts
 pnpm test               # all suites; resets the abos_test database and Redis db 1
 pnpm typecheck
@@ -28,10 +29,15 @@ pnpm dev:api            # http://127.0.0.1:4200/api/v1  (OpenAPI: /api/v1/openap
 pnpm dev:worker         # outbox relay + email delivery (to Mailpit in development)
 pnpm dev:web            # http://localhost:3210 (proxies /api/v1 to the API)
 pnpm --filter @abos/api openapi   # regenerate docs/api/openapi.json (a test checks it is current)
+# First-run setup: web /setup creates the first super admin (platform_admin) with the setup code the API
+# prints at start-up (SETUP_TOKEN in production); it must confirm its email and turn on MFA for /platform.
 pnpm platform:grant <email> <platform_admin|support|billing|revoke>   # control plane staff (web: /platform, needs MFA)
+pnpm --filter @abos/hardware-bridge build && node apps/hardware-bridge/dist/main.js [--no-tray] [--pair]   # till hardware bridge, 127.0.0.1:57700
 ```
 
 Product images go to S3 (RustFS in development); the `S3_*` variables are in `.env.example`, and the bucket is created on first use outside production.
+
+POS pricing is pure code in `packages/contracts/src/pos-pricing.ts` (namespace `pricing`), shared by the API and the offline till; change it there only (ADR-023).
 
 Entitlements: a tenant route that belongs to a plan feature passes `{ feature: '…' }` to `TenantScope.run`; limits are checked by database triggers (ADR-019). Platform routes use `PlatformScope.run` (ADR-020).
 
@@ -71,5 +77,5 @@ Entitlements: a tenant route that belongs to a plan feature passes `{ feature: '
 
 - API, worker and database tests need Postgres, Redis and Mailpit running (`pnpm db:up`). If Docker fails with a pipe error, Docker Desktop is not running.
 
-- Windows reserves TCP 50000–50059 on this machine. Ports 3000, 3100, 3110, 4100, 5433, 55432, 56380, 56432, 56900, 51125 and 51126 belong to other projects. ABOS uses 57432 (Postgres), 57380 (Redis), 57900 (S3), 57125/57126 (Mailpit), 4200 (API), 3210 (web-admin).
+- Windows reserves TCP 50000–50059 on this machine. Ports 3000, 3100, 3110, 4100, 5433, 55432, 56380, 56432, 56900, 51125 and 51126 belong to other projects. ABOS uses 57432 (Postgres), 57380 (Redis), 57900 (S3), 57125/57126 (Mailpit), 4200 (API), 3210 (web-admin), 57700 (hardware bridge).
 - `python` is a Store stub on this machine; use `node -e` for scripts.

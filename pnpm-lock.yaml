@@ -110,6 +110,8 @@ importers:
         specifier: ^7.3.2
         version: 7.3.2
 
+  apps/hardware-bridge: {}
+
   apps/web-admin:
     dependencies:
       '@abos/contracts':

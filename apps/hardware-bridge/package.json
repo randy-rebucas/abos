@@ -1,0 +1,14 @@
+{
+  "name": "@abos/hardware-bridge",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Local bridge from the ABOS till to receipt printers and cash drawers (ADR-023).",
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "start": "node dist/main.js",
+    "dev": "tsc -p tsconfig.build.json && node dist/main.js --no-tray",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "vitest run"
+  }
+}

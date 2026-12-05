@@ -96,3 +96,20 @@ Decisions confirmed with the owner on 2026-12-05: payments are recorded, not tak
 - Returns have no list of their own yet; X readings are computed, not stored.
 - Spec §9 paths are used where the spec names them (`/sales`, `/sales/:id/refund`, `/cash-sessions`, `/cash-sessions/:id/close`); the rest sit under `/pos/`.
 
+## Milestone 4b: POS offline and hardware (done 2026-12-05)
+
+Decisions confirmed with the owner on 2026-12-05: offline sales are always accepted and settled through a reconciliation queue; tills hold blocks of 500 invoice numbers and stop selling after 72 hours offline; the hardware bridge is a Node service with a tray; the electronic journal is a text file per terminal and business date (as printed) plus a CSV, kept in file storage.
+
+1. **Invoice blocks (ADR-023):** terminals marked "sells offline" number every sale from blocks issued by the database from the same counter as online numbers; unused numbers are cancelled explicitly (and automatically when offline selling is turned off).
+2. **Offline till:** an offline pack (prices, promotions, blocks, the cashier's permissions) kept in the browser; sales queued in IndexedDB with the shared pricing code; sync in batches of up to 50, each sale recorded on its own (created, duplicate or rejected).
+3. **Reconciliation queue:** stock shortfalls, late sales and price differences, settled from stock, as found stock, or acknowledged, by `pos.reconcile`.
+4. **Z reading:** waits until every invoice number since the last Z is on a sale or cancelled (`sync_pending`).
+5. **Electronic journal:** text as printed and CSV per terminal and business date; archived to file storage after each Z reading with a SHA-256.
+6. **Hardware bridge:** `apps/hardware-bridge`, 127.0.0.1:57700, pairing code, signed print and drawer jobs to network printers, Windows shared printers or device paths; a Windows tray icon.
+7. **Tests:** blocks and number rules, sync with shortfall, duplicates and refused sales, permissions of the cashier who sold offline, late sales, the Z gap check and cancellations, the journal and its archive, every resolution, turning offline off; the bridge's pairing, signatures, replay and a real TCP printer.
+
+### What changed from this plan
+
+- Scales stay on WebSerial in the browser; the bridge does printers and the drawer only.
+- Label printers print through a Windows share in raw mode or a network port; there is no label designer yet.
+- POS pricing moved to `packages/contracts` so the till and the API share it.

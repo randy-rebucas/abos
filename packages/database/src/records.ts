@@ -115,6 +115,23 @@ export interface EventPayloads {
     expectedCash: number;
     countedCash: number;
   };
+  /** Offline sales (Milestone 4b, ADR-023): the reconciliation queue. */
+  'pos_exception.opened': {
+    exceptionId: string;
+    kind: 'stock_shortfall' | 'late_sale' | 'price_difference';
+    saleId: string;
+    terminalId: string;
+    branchId: string;
+  };
+  /** cost: the stock value taken out when a shortfall is settled (cost of goods sold for finance). */
+  'pos_exception.resolved': {
+    exceptionId: string;
+    kind: 'stock_shortfall' | 'late_sale' | 'price_difference';
+    resolution: 'posted_from_stock' | 'stock_found' | 'acknowledged';
+    saleId: string;
+    terminalId: string;
+    cost: number;
+  };
   'z_reading.posted': { zReadingId: string; terminalId: string; businessDate: string; netSales: number };
   /** A movement took a variant to or below its reorder level in a warehouse. */
   'inventory.low_stock': { variantId: string; warehouseId: string; onHand: number; reorderLevel: number };

@@ -34,7 +34,15 @@ import {
   POS,
   type TerminalRow,
 } from './common.js';
-import { applyPayments, type LineResult, priceLine, type TaxClass, totals } from './pricing.js';
+import {
+  applyPayments,
+  type LineResult,
+  type PaymentsResult,
+  priceLine,
+  type TaxClass,
+  totals,
+} from './pricing.js';
+import { openShortfalls } from './exceptions.js';
 import { promotionsFor } from './promotions.js';
 
 type QuoteInput = z.infer<typeof quoteRequest>;
@@ -43,7 +51,7 @@ type SaleQuery = z.infer<typeof saleQuery>;
 
 const READ = ['pos.read', 'pos.sell'] as const;
 
-interface SellableVariant {
+export interface SellableVariant {
   id: string;
   sku: string;
   description: string;
@@ -90,104 +98,155 @@ export class SalesService {
       req,
       'pos.sell',
       async (tx, ctx) => {
+        if (input.clientUuid) {
+          const seen = await this.byClientUuid(tx, ctx, input.clientUuid);
+          if (seen) return this.load(tx, ctx, seen);
+        }
         const priced = await this.price(tx, ctx, input);
         const { settings, terminal } = priced;
         const session = await openSessionOf(tx, ctx, terminal.id);
         const sum = totals(priced.lines.map((l) => l.result));
+        const paid = checkPayments(settings, sum.total, input.payments);
 
-        for (const p of input.payments) {
-          if (!settings.paymentMethods.includes(p.method))
-            throw new AppError('payment_invalid', `${p.method} is not accepted here.`, { method: p.method });
-          if (REFERENCE_REQUIRED.includes(p.method) && !p.reference)
-            throw new AppError('payment_invalid', 'Enter the reference number for this payment.', {
-              method: p.method,
-            });
-        }
-        const paid = applyPayments(sum.total, input.payments);
-        if (!paid.ok)
-          throw paid.reason === 'short'
-            ? new AppError('payment_short', undefined, { total: sum.total })
-            : new AppError('payment_invalid', 'Card and e-wallet payments cannot exceed the amount due.');
-
-        const invoiceNo = await nextPosNumber(tx, terminal.id, 'invoice');
-        const sc = input.scPwd;
-        const rows = await tx.execute<{ id: string }>(sql`
-          insert into sales (tenant_id, terminal_id, session_id, branch_id, warehouse_id, invoice_no, currency,
-            customer_name, customer_tin, customer_address, sc_pwd_kind, sc_pwd_id_number, sc_pwd_name, sc_pwd_tin,
-            subtotal, discount_total, sc_pwd_discount, vat_exemption, vatable_sales, vat_amount, vat_exempt_sales,
-            zero_rated_sales, total, tendered, change, created_by)
-          values (${ctx.tenantId}::uuid, ${terminal.id}::uuid, ${session.id}::uuid, ${terminal.branch_id}::uuid,
-            ${terminal.warehouse_id}::uuid, ${invoiceNo}, ${settings.currency},
-            ${input.customer?.name ?? null}, ${input.customer?.tin ?? null}, ${input.customer?.address ?? null},
-            ${sc?.kind ?? null}, ${sc?.idNumber ?? null}, ${sc?.name ?? null}, ${sc?.tin ?? null},
-            ${sum.subtotal}, ${sum.discountTotal}, ${sum.scPwdDiscount}, ${sum.vatExemption}, ${sum.vatableSales},
-            ${sum.vatAmount}, ${sum.vatExemptSales}, ${sum.zeroRatedSales}, ${sum.total},
-            ${paid.result.tendered}, ${paid.result.change}, ${ctx.userId}::uuid)
-          returning id`);
-        const saleId = rows[0]!.id;
-
-        let cost = 0;
-        for (const [i, l] of priced.lines.entries()) {
-          const r = l.result;
-          const lineRows = await tx.execute<{ id: string }>(sql`
-            insert into sale_lines (tenant_id, sale_id, line_no, variant_id, sku, description, quantity, unit_price,
-              gross, discount_kind, promotion_id, discount, vat_exemption, net, tax_class, vatable, vat, vat_exempt,
-              zero_rated)
-            values (${ctx.tenantId}::uuid, ${saleId}::uuid, ${i + 1}, ${l.variant.id}::uuid, ${l.variant.sku},
-              ${l.variant.description}, ${qtyText(toMilli(l.input.quantity))}::numeric, ${l.variant.price}, ${r.gross},
-              ${r.discountKind}, ${r.promotionId}::uuid, ${r.discount}, ${r.vatExemption}, ${r.net}, ${r.taxClass},
-              ${r.vatable}, ${r.vat}, ${r.vatExempt}, ${r.zeroRated})
-            returning id`);
-          if (l.variant.kind !== 'product') continue;
-          const moved = await this.ledger.remove(tx, ctx, {
-            variantId: l.variant.id,
-            warehouseId: terminal.warehouse_id,
-            lotId: l.variant.trackExpiry ? l.input.lotId : null,
-            trackExpiry: l.variant.trackExpiry,
-            type: 'sale',
+        // An offline terminal numbers every sale from its blocks, online or not (ADR-023).
+        const offlineTerminal = await isOfflineTerminal(tx, terminal.id);
+        if (offlineTerminal !== (input.invoiceNo !== undefined))
+          throw new AppError(
+            'validation_failed',
+            offlineTerminal
+              ? 'This terminal numbers its own sales: send invoiceNo from its block.'
+              : 'This terminal does not take invoice numbers from the till.',
+          );
+        if (offlineTerminal) await lockKey(tx, terminal.id);
+        const invoiceNo = input.invoiceNo ?? (await nextPosNumber(tx, terminal.id, 'invoice'));
+        const recorded = await this.record(tx, ctx, {
+          terminal,
+          sessionId: session.id,
+          invoiceNo,
+          currency: settings.currency,
+          customer: input.customer,
+          scPwd: input.scPwd,
+          lines: priced.lines.map((l) => ({
+            variant: l.variant,
             milli: toMilli(l.input.quantity),
-            sourceType: 'sale',
-            sourceId: saleId,
-            sourceLineId: lineRows[0]!.id,
-          });
-          cost -= moved.reduce((a, m) => a + m.value, 0);
-        }
-        for (const p of paid.result.applied) {
-          await tx.execute(sql`
-            insert into sale_payments (tenant_id, sale_id, method, amount, tendered, reference)
-            values (${ctx.tenantId}::uuid, ${saleId}::uuid, ${p.method}, ${p.amount}, ${p.tendered}, ${p.reference})`);
-        }
+            lotId: l.input.lotId,
+            unitPrice: l.variant.price,
+            result: l.result,
+          })),
+          sum,
+          paid,
+          offline: false,
+          soldAt: null,
+          clientUuid: input.clientUuid ?? null,
+          createdBy: ctx.userId,
+          allowShortfall: false,
+        });
 
         await appendAudit(tx, {
           tenantId: ctx.tenantId,
           actorUserId: ctx.userId,
           action: 'sale.completed',
           entityType: 'sale',
-          entityId: saleId,
+          entityId: recorded.saleId,
           metadata: {
             invoiceNo,
             terminalId: terminal.id,
             total: sum.total,
             lines: priced.lines.length,
             manualDiscounts: priced.lines.filter((l) => l.result.discountKind === 'manual').length,
-            scPwd: sc?.kind ?? null,
+            scPwd: input.scPwd?.kind ?? null,
           },
           ip: ctx.ip,
         });
         await emitEvent(tx, ctx.tenantId, 'sale.completed', {
-          saleId,
+          saleId: recorded.saleId,
           terminalId: terminal.id,
           branchId: terminal.branch_id,
           total: sum.total,
           vatAmount: sum.vatAmount,
           discountTotal: sum.discountTotal,
-          cost,
-          payments: paid.result.applied.map((p) => ({ method: p.method, amount: p.amount })),
+          cost: recorded.cost,
+          payments: paid.applied.map((p) => ({ method: p.method, amount: p.amount })),
         });
-        return this.load(tx, ctx, saleId);
+        return this.load(tx, ctx, recorded.saleId);
       },
       POS,
     );
+  }
+
+  /** The sale a till already sent with this id, if any. */
+  async byClientUuid(tx: Tx, ctx: TenantCtx, clientUuid: string): Promise<string | null> {
+    const rows = await tx.execute<{ id: string }>(sql`
+      select id from sales where tenant_id = ${ctx.tenantId}::uuid and client_uuid = ${clientUuid}::uuid`);
+    return rows[0]?.id ?? null;
+  }
+
+  /**
+   * Writes a priced sale: header, lines, stock out through the ledger, payments. With
+   * allowShortfall (offline sales), stock the warehouse cannot cover is left unposted and returned
+   * as shortfalls for the reconciliation queue, because the sale already happened.
+   */
+  async record(tx: Tx, ctx: TenantCtx, r: RecordInput): Promise<Recorded> {
+    const sc = r.scPwd;
+    const { sum, paid } = r;
+    const rows = await tx.execute<{ id: string }>(sql`
+      insert into sales (tenant_id, terminal_id, session_id, branch_id, warehouse_id, invoice_no, currency,
+        customer_name, customer_tin, customer_address, sc_pwd_kind, sc_pwd_id_number, sc_pwd_name, sc_pwd_tin,
+        subtotal, discount_total, sc_pwd_discount, vat_exemption, vatable_sales, vat_amount, vat_exempt_sales,
+        zero_rated_sales, total, tendered, change, offline, sold_at, client_uuid, synced_by, created_by)
+      values (${ctx.tenantId}::uuid, ${r.terminal.id}::uuid, ${r.sessionId}::uuid, ${r.terminal.branch_id}::uuid,
+        ${r.terminal.warehouse_id}::uuid, ${r.invoiceNo}, ${r.currency},
+        ${r.customer?.name ?? null}, ${r.customer?.tin ?? null}, ${r.customer?.address ?? null},
+        ${sc?.kind ?? null}, ${sc?.idNumber ?? null}, ${sc?.name ?? null}, ${sc?.tin ?? null},
+        ${sum.subtotal}, ${sum.discountTotal}, ${sum.scPwdDiscount}, ${sum.vatExemption}, ${sum.vatableSales},
+        ${sum.vatAmount}, ${sum.vatExemptSales}, ${sum.zeroRatedSales}, ${sum.total},
+        ${paid.tendered}, ${paid.change}, ${r.offline}, coalesce(${r.soldAt}::timestamptz, now()),
+        ${r.clientUuid}::uuid, ${r.offline ? ctx.userId : null}::uuid, ${r.createdBy}::uuid)
+      returning id`);
+    const saleId = rows[0]!.id;
+
+    let cost = 0;
+    const shortfalls: Recorded['shortfalls'] = [];
+    for (const [i, l] of r.lines.entries()) {
+      const x = l.result;
+      const lineRows = await tx.execute<{ id: string }>(sql`
+        insert into sale_lines (tenant_id, sale_id, line_no, variant_id, sku, description, quantity, unit_price,
+          gross, discount_kind, promotion_id, discount, vat_exemption, net, tax_class, vatable, vat, vat_exempt,
+          zero_rated)
+        values (${ctx.tenantId}::uuid, ${saleId}::uuid, ${i + 1}, ${l.variant.id}::uuid, ${l.variant.sku},
+          ${l.variant.description}, ${qtyText(l.milli)}::numeric, ${l.unitPrice}, ${x.gross},
+          ${x.discountKind}, ${x.promotionId}::uuid, ${x.discount}, ${x.vatExemption}, ${x.net}, ${x.taxClass},
+          ${x.vatable}, ${x.vat}, ${x.vatExempt}, ${x.zeroRated})
+        returning id`);
+      const saleLineId = lineRows[0]!.id;
+      if (l.variant.kind !== 'product') continue;
+      const lotId = l.variant.trackExpiry ? l.lotId : null;
+      let take = l.milli;
+      if (r.allowShortfall) {
+        const onHand = await this.ledger.onHand(tx, ctx, l.variant.id, r.terminal.warehouse_id, lotId);
+        take = Math.max(0, Math.min(l.milli, onHand));
+        if (take < l.milli) shortfalls.push({ saleLineId, variantId: l.variant.id, milli: l.milli - take });
+      }
+      if (take === 0) continue;
+      const moved = await this.ledger.remove(tx, ctx, {
+        variantId: l.variant.id,
+        warehouseId: r.terminal.warehouse_id,
+        lotId,
+        trackExpiry: l.variant.trackExpiry,
+        type: 'sale',
+        milli: take,
+        sourceType: 'sale',
+        sourceId: saleId,
+        sourceLineId: saleLineId,
+      });
+      cost -= moved.reduce((a, m) => a + m.value, 0);
+    }
+    for (const p of paid.applied) {
+      await tx.execute(sql`
+        insert into sale_payments (tenant_id, sale_id, method, amount, tendered, reference)
+        values (${ctx.tenantId}::uuid, ${saleId}::uuid, ${p.method}, ${p.amount}, ${p.tendered}, ${p.reference})`);
+    }
+    return { saleId, cost, shortfalls };
   }
 
   /** Voids a sale while its cash session is still open (before the X and Z readings). */
@@ -220,6 +279,8 @@ export class SalesService {
         if (!s) throw new AppError('not_found');
         if (s.status !== 'completed' || s.session_status !== 'open' || Number(s.returns) > 0)
           throw new AppError('sale_not_voidable');
+        if ((await openShortfalls(tx, ctx, id)) > 0)
+          throw new AppError('sale_not_voidable', 'Settle the stock shortfall on this sale first.');
 
         const moves = await tx.execute<{
           variant_id: string;
@@ -290,8 +351,8 @@ export class SalesService {
             ${q.sessionId ? sql`and s.session_id = ${q.sessionId}::uuid` : sql``}
             ${q.branchId ? sql`and s.branch_id = ${q.branchId}::uuid` : sql``}
             ${q.status ? sql`and s.status = ${q.status}` : sql``}
-            ${q.from ? sql`and s.created_at >= ${q.from}::date` : sql``}
-            ${q.to ? sql`and s.created_at < ${q.to}::date + 1` : sql``}
+            ${q.from ? sql`and s.sold_at >= ${q.from}::date` : sql``}
+            ${q.to ? sql`and s.sold_at < ${q.to}::date + 1` : sql``}
             ${
               term
                 ? sql`and (s.customer_name ilike ${term} or ${digits}::bigint = s.invoice_no
@@ -311,42 +372,40 @@ export class SalesService {
   }
 
   receipt(req: AppRequest, id: string): Promise<Receipt> {
-    return this.scope.run(
-      req,
-      READ,
-      async (tx, ctx) => {
-        const s = await this.load(tx, ctx, id);
-        const settings = await loadSettings(tx, ctx);
-        const header = await receiptHeader(tx, ctx, s.terminalId, settings);
-        return {
-          kind: 'sale',
-          ...header,
-          number: s.invoiceNumber,
-          originalInvoiceNumber: null,
-          issuedAt: s.createdAt,
-          cashierName: s.createdByName,
-          customerName: s.customerName,
-          customerTin: s.customerTin,
-          customerAddress: s.customerAddress,
-          scPwd: s.scPwd,
-          lines: s.lines.map((l) => ({
-            description: l.description,
-            quantity: l.quantity,
-            unitPrice: l.unitPrice,
-            amount: l.gross,
-            discount: l.discount + l.vatExemption,
-            taxClass: l.taxClass,
-          })),
-          totals: totalsOf(s),
-          payments: s.payments.map((p) => ({ method: p.method, amount: p.amount, reference: p.reference })),
-          tendered: s.payments.reduce((a, p) => a + p.tendered, 0),
-          change: s.change,
-          voided: s.status === 'voided',
-          footer: settings.receiptFooter,
-        };
-      },
-      POS,
-    );
+    return this.scope.run(req, READ, (tx, ctx) => this.receiptOf(tx, ctx, id), POS);
+  }
+
+  /** The slip as printed, also used by the electronic journal. */
+  async receiptOf(tx: Tx, ctx: TenantCtx, id: string): Promise<Receipt> {
+    const s = await this.load(tx, ctx, id);
+    const settings = await loadSettings(tx, ctx);
+    const header = await receiptHeader(tx, ctx, s.terminalId, settings);
+    return {
+      kind: 'sale',
+      ...header,
+      number: s.invoiceNumber,
+      originalInvoiceNumber: null,
+      issuedAt: s.soldAt,
+      cashierName: s.createdByName,
+      customerName: s.customerName,
+      customerTin: s.customerTin,
+      customerAddress: s.customerAddress,
+      scPwd: s.scPwd,
+      lines: s.lines.map((l) => ({
+        description: l.description,
+        quantity: l.quantity,
+        unitPrice: l.unitPrice,
+        amount: l.gross,
+        discount: l.discount + l.vatExemption,
+        taxClass: l.taxClass,
+      })),
+      totals: totalsOf(s),
+      payments: s.payments.map((p) => ({ method: p.method, amount: p.amount, reference: p.reference })),
+      tendered: s.payments.reduce((a, p) => a + p.tendered, 0),
+      change: s.change,
+      voided: s.status === 'voided',
+      footer: settings.receiptFooter,
+    };
   }
 
   /** Items for the sell screen: exact barcode or SKU first, then name matches, with stock on hand. */
@@ -587,6 +646,66 @@ export class SalesService {
   }
 }
 
+export interface RecordLine {
+  variant: SellableVariant;
+  milli: number;
+  lotId: string | null;
+  unitPrice: number;
+  result: LineResult;
+}
+
+export interface RecordInput {
+  terminal: TerminalRow;
+  sessionId: string;
+  invoiceNo: number;
+  currency: string;
+  customer: CreateSale['customer'];
+  scPwd: CreateSale['scPwd'];
+  lines: RecordLine[];
+  sum: ReturnType<typeof totals>;
+  paid: PaymentsResult;
+  offline: boolean;
+  soldAt: string | null;
+  clientUuid: string | null;
+  createdBy: string;
+  allowShortfall: boolean;
+}
+
+export interface Recorded {
+  saleId: string;
+  cost: number;
+  shortfalls: { saleLineId: string; variantId: string; milli: number }[];
+}
+
+/** Checks payment methods and references, then applies the payments to the total. */
+export function checkPayments(
+  settings: PosSettings,
+  total: number,
+  payments: CreateSale['payments'],
+): PaymentsResult {
+  for (const p of payments) {
+    if (!settings.paymentMethods.includes(p.method))
+      throw new AppError('payment_invalid', `${p.method} is not accepted here.`, { method: p.method });
+    if (REFERENCE_REQUIRED.includes(p.method) && !p.reference)
+      throw new AppError('payment_invalid', 'Enter the reference number for this payment.', {
+        method: p.method,
+      });
+  }
+  const paid = applyPayments(total, payments);
+  if (!paid.ok)
+    throw paid.reason === 'short'
+      ? new AppError('payment_short', undefined, { total })
+      : new AppError('payment_invalid', 'Card and e-wallet payments cannot exceed the amount due.');
+  return paid.result;
+}
+
+export async function isOfflineTerminal(tx: Tx, terminalId: string): Promise<boolean> {
+  const rows = await tx.execute<{ o: boolean }>(
+    sql`select offline_enabled as o from pos_terminals where id = ${terminalId}::uuid`,
+  );
+  return rows[0]?.o ?? false;
+}
+
 /** Business name, TIN, branch and BIR machine details printed at the top of every slip. */
 export async function receiptHeader(tx: Tx, ctx: TenantCtx, terminalId: string, settings: PosSettings) {
   const rows = await tx.execute<{
@@ -670,6 +789,8 @@ interface HeadRow extends Record<string, unknown> {
   total: string;
   change: string;
   returned_total: string;
+  sold_at: string;
+  offline: boolean;
   created_at: string;
   created_by_name: string | null;
 }
@@ -690,7 +811,7 @@ interface DetailRow {
 const headSelect = sql`
   select s.id, s.invoice_no, s.terminal_id, t.code as terminal_code, s.branch_id, s.session_id, s.status, s.currency,
          s.customer_name, s.subtotal, s.discount_total, s.sc_pwd_discount, s.vat_exemption, s.vatable_sales,
-         s.vat_amount, s.vat_exempt_sales, s.zero_rated_sales, s.total, s.change, s.created_at,
+         s.vat_amount, s.vat_exempt_sales, s.zero_rated_sales, s.total, s.change, s.created_at, s.sold_at, s.offline,
          u.name as created_by_name, s.warehouse_id, s.customer_tin, s.customer_address, s.sc_pwd_kind,
          s.sc_pwd_id_number, s.sc_pwd_name, s.sc_pwd_tin, s.voided_at, vu.name as voided_by_name, s.void_reason,
          (select coalesce(sum(r.refund_total), 0) from sale_returns r where r.sale_id = s.id) as returned_total
@@ -721,6 +842,8 @@ function head(r: HeadRow) {
     total: Number(r.total),
     change: Number(r.change),
     returnedTotal: Number(r.returned_total),
+    soldAt: iso(r.sold_at)!,
+    offline: r.offline,
     createdAt: iso(r.created_at)!,
     createdByName: r.created_by_name,
   };

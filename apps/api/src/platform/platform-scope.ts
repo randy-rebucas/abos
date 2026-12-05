@@ -14,7 +14,7 @@ export interface PlatformCtx {
 
 /**
  * The single way control-plane routes reach the database (ADR-006). The caller must be platform
- * staff with the permission, signed in with two-step verification. Tenant administrators never
+ * staff with the permission and a confirmed email, signed in with two-step verification. Tenant administrators never
  * pass: tenant roles and platform roles are separate tables. RLS checks the permission again.
  */
 @Injectable()
@@ -28,12 +28,18 @@ export class PlatformScope {
   ): Promise<T> {
     const auth = requireAuth(req);
     return withUser(this.db, auth.userId, async (tx) => {
-      const rows = await tx.execute<{ role: string | null; allowed: boolean }>(sql`
+      const rows = await tx.execute<{ role: string | null; verified: boolean; allowed: boolean }>(sql`
         select (select s.role from platform_staff s join users u on u.id = s.user_id and u.status = 'active'
                 where s.user_id = app_user_id()) as role,
+               exists (select 1 from users u where u.id = app_user_id() and u.email_verified_at is not null) as verified,
                ${permission === null ? sql`true` : sql`app_platform_has(${permission})`} as allowed`);
       const row = rows[0]!;
       if (!row.role) throw new AppError('forbidden');
+      if (!row.verified)
+        throw new AppError(
+          'email_not_verified',
+          'Confirm your email address before using the control plane.',
+        );
       if (!auth.mfaVerified)
         throw new AppError('mfa_required', 'Sign in with two-step verification to use the control plane.');
       if (!row.allowed) throw new AppError('forbidden');

@@ -18,7 +18,6 @@ export class ApiError extends Error {
 let accessToken: string | null = null;
 let tenantId: string | null = null;
 let branchId: string | null = null;
-let refreshing: Promise<boolean> | null = null;
 let onSignedOut: (() => void) | null = null;
 
 export const session = {
@@ -43,28 +42,50 @@ export const session = {
   },
 };
 
-/** Exchanges the refresh cookie for a new access token. Concurrent callers share one request. */
-export function refreshSession(): Promise<boolean> {
+export type RefreshResult = 'ok' | 'denied' | 'offline';
+let refreshing: Promise<RefreshResult> | null = null;
+
+/**
+ * Exchanges the refresh cookie for a new access token. Concurrent callers share one request.
+ * 'offline' means the server could not be reached (the session may still be valid).
+ */
+export function refreshSessionResult(): Promise<RefreshResult> {
   refreshing ??= fetch('/api/v1/auth/refresh', {
     method: 'POST',
     credentials: 'same-origin',
     headers: { 'Content-Type': 'application/json' },
     body: '{}',
   })
-    .then(async (res) => {
+    .then(async (res): Promise<RefreshResult> => {
+      // A proxy that cannot reach the API answers 502-504: that is not a refused session.
+      if (res.status >= 502 && res.status <= 504) return 'offline';
       if (!res.ok) {
         accessToken = null;
-        return false;
+        return 'denied';
       }
       const body = (await res.json()) as { accessToken: string };
       accessToken = body.accessToken;
-      return true;
+      return 'ok';
     })
-    .catch(() => false)
+    .catch((): RefreshResult => 'offline')
     .finally(() => {
       refreshing = null;
     });
   return refreshing;
+}
+
+export async function refreshSession(): Promise<boolean> {
+  return (await refreshSessionResult()) === 'ok';
+}
+
+/** After a 401: refresh and retry, or report the network error, or sign out. */
+async function afterUnauthorized(): Promise<'retry' | 'signed_out'> {
+  const r = await refreshSessionResult();
+  if (r === 'ok') return 'retry';
+  if (r === 'offline')
+    throw new ApiError(0, 'network_error', 'Cannot reach the server. Check your connection.');
+  onSignedOut?.();
+  return 'signed_out';
 }
 
 interface Options {
@@ -114,8 +135,7 @@ export async function api<T>(path: string, options: Options = {}, retried = fals
     !path.startsWith('/auth/login') &&
     !path.startsWith('/auth/refresh')
   ) {
-    if (await refreshSession()) return api<T>(path, options, true);
-    onSignedOut?.();
+    if ((await afterUnauthorized()) === 'retry') return api<T>(path, options, true);
   }
   if (res.status === 204) return undefined as T;
   const body = (await res.json().catch(() => null)) as {
@@ -166,8 +186,7 @@ export async function upload<T>(
     throw new ApiError(0, 'network_error', 'Cannot reach the server. Check your connection.');
   }
   if (res.status === 401 && !retried) {
-    if (await refreshSession()) return upload<T>(path, file, options, true);
-    onSignedOut?.();
+    if ((await afterUnauthorized()) === 'retry') return upload<T>(path, file, options, true);
   }
   const body = (await res.json().catch(() => null)) as {
     error?: { code: ErrorCode; message: string; details?: { path: string; message: string }[] };
@@ -183,20 +202,43 @@ export async function upload<T>(
   return body as T;
 }
 
-/** Fetches a file the API serves behind sign-in (e.g. a CSV template) and saves it in the browser. */
-export async function download(path: string, fileName: string, retried = false): Promise<void> {
+/** The file name in a Content-Disposition header, if any. */
+function dispositionName(header: string | null): string | null {
+  if (!header) return null;
+  const star = /filename\*=UTF-8''([^;]+)/i.exec(header);
+  if (star?.[1]) {
+    try {
+      return decodeURIComponent(star[1]);
+    } catch {
+      // fall through to the plain name
+    }
+  }
+  const plain = /filename="?([^";]+)"?/i.exec(header);
+  return plain?.[1]?.trim() || null;
+}
+
+/**
+ * Fetches a file the API serves behind sign-in (a CSV template, an electronic journal) and saves
+ * it in the browser. The name comes from the server's Content-Disposition, else fileName.
+ */
+export async function download(
+  path: string,
+  fileName: string,
+  query?: Record<string, string | number | undefined>,
+  retried = false,
+): Promise<void> {
   const headers: Record<string, string> = {};
   if (accessToken) headers.Authorization = `Bearer ${accessToken}`;
   if (tenantId) headers['X-Tenant-Id'] = tenantId;
+  if (tenantId && branchId) headers['X-Branch-Id'] = branchId;
   let res: Response;
   try {
-    res = await fetch(`/api/v1${path}`, { headers, credentials: 'same-origin' });
+    res = await fetch(`/api/v1${path}${queryString(query)}`, { headers, credentials: 'same-origin' });
   } catch {
     throw new ApiError(0, 'network_error', 'Cannot reach the server. Check your connection.');
   }
   if (res.status === 401 && !retried) {
-    if (await refreshSession()) return download(path, fileName, true);
-    onSignedOut?.();
+    if ((await afterUnauthorized()) === 'retry') return download(path, fileName, query, true);
   }
   if (!res.ok) {
     const body = (await res.json().catch(() => null)) as {
@@ -208,10 +250,11 @@ export async function download(path: string, fileName: string, retried = false):
       body?.error?.message ?? 'Download failed.',
     );
   }
+  const name = dispositionName(res.headers.get('Content-Disposition')) ?? fileName;
   const url = URL.createObjectURL(await res.blob());
   const a = document.createElement('a');
   a.href = url;
-  a.download = fileName;
+  a.download = name;
   document.body.appendChild(a);
   a.click();
   a.remove();

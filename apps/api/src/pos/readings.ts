@@ -192,8 +192,15 @@ export class ReadingsService {
     );
   }
 
-  z(req: AppRequest, terminalId: string): Promise<ZReading> {
-    return this.scope.run(
+  private readonly afterZ: ((req: AppRequest, z: ZReading) => Promise<void>)[] = [];
+
+  /** Runs after a Z reading commits (the electronic journal archive); must not throw. */
+  onZPosted(fn: (req: AppRequest, z: ZReading) => Promise<void>): void {
+    this.afterZ.push(fn);
+  }
+
+  async z(req: AppRequest, terminalId: string): Promise<ZReading> {
+    const posted = await this.scope.run(
       req,
       'pos.z_reading',
       async (tx, ctx) => {
@@ -216,7 +223,25 @@ export class ReadingsService {
         const last = (k: string) => Number(seq.find((q) => q.kind === k)?.last_value ?? 0);
         const fromInvoice = Number(prev[0]?.last_invoice_no ?? 0);
         const fromReturn = Number(prev[0]?.last_return_no ?? 0);
-        const toInvoice = last('invoice');
+        // A terminal that sells offline holds numbers issued in blocks but not yet used, so its Z
+        // reading ends at the highest number on a synced sale. Every number up to there must be on a
+        // sale or cancelled; a gap is a sale still in a till (ADR-023).
+        const offline = await tx.execute<{ offline_enabled: boolean; top: string | null }>(sql`
+          select t.offline_enabled,
+                 (select max(s.invoice_no) from sales s where s.terminal_id = t.id and s.invoice_no > ${fromInvoice}) as top
+          from pos_terminals t where t.id = ${terminalId}::uuid`);
+        const toInvoice = offline[0]!.offline_enabled
+          ? Number(offline[0]!.top ?? fromInvoice)
+          : last('invoice');
+        if (toInvoice > fromInvoice) {
+          const covered = await tx.execute<{ n: string }>(sql`
+            select (select count(*) from sales s where s.terminal_id = ${terminalId}::uuid
+                      and s.invoice_no > ${fromInvoice} and s.invoice_no <= ${toInvoice})
+                 + (select coalesce(sum(least(c.to_no, ${toInvoice}) - greatest(c.from_no, ${fromInvoice + 1}) + 1), 0)
+                      from pos_number_cancellations c where c.terminal_id = ${terminalId}::uuid
+                      and c.to_no > ${fromInvoice} and c.from_no <= ${toInvoice}) as n`);
+          if (Number(covered[0]!.n) !== toInvoice - fromInvoice) throw new AppError('sync_pending');
+        }
         const toReturn = last('return');
         const opening = Number(prev[0]?.closing ?? 0);
 
@@ -260,6 +285,8 @@ export class ReadingsService {
       },
       POS,
     );
+    for (const fn of this.afterZ) await fn(req, posted);
+    return posted;
   }
 
   list(req: AppRequest, q: z.infer<typeof zReadingQuery>) {
@@ -287,7 +314,7 @@ export class ReadingsService {
     return this.scope.run(req, 'pos.read', (tx, ctx) => this.load(tx, ctx, id), POS);
   }
 
-  private async load(tx: Tx, ctx: TenantCtx, id: string): Promise<ZReading> {
+  async load(tx: Tx, ctx: TenantCtx, id: string): Promise<ZReading> {
     const rows = await tx.execute<ZRow>(sql`${zSelect}
       where z.tenant_id = ${ctx.tenantId}::uuid and z.id = ${id}::uuid and app_pos_visible(z.branch_id)`);
     if (!rows[0]) throw new AppError('not_found');
