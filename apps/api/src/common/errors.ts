@@ -81,6 +81,7 @@ export const STATUS: Record<ErrorCode, number> = {
   ai_output_invalid: 502,
   ai_provider_error: 502,
   proposal_not_pending: 409,
+  photo_unavailable: 409,
   internal_error: 500,
 };
 
@@ -159,6 +160,7 @@ const DEFAULT_MESSAGES: Partial<Record<ErrorCode, string>> = {
   ai_output_invalid: 'The AI answer could not be used. Nothing was saved; try again.',
   ai_provider_error: 'The AI service is not answering right now. Try again shortly.',
   proposal_not_pending: 'This proposal has already been confirmed, rejected or has expired.',
+  photo_unavailable: 'This photo has been used already or has expired. Upload it again.',
   not_found: 'Not found.',
   internal_error: 'Something went wrong.',
 };

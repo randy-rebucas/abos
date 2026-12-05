@@ -2381,6 +2381,77 @@ ROUTES.push(
       status: 200,
     },
   ),
+  ls(
+    'post',
+    '/livestock/compatibility/explain',
+    'The same check with the verdict worded by a language model (uses AI credits; the rules decide the verdict)',
+    {
+      permission: ['livestock.read', 'livestock.manage', 'tanks.read'],
+      body: c.compatibilityExplanationRequest,
+      response: c.compatibilityExplanation,
+      status: 200,
+    },
+  ),
+  aiRoute(
+    'post',
+    '/identification-photos',
+    'Upload a photo for identification (the body is the file: JPEG, PNG or WebP, at most 10 MB); it is re-encoded without metadata and deleted after 24 hours unless used',
+    {
+      permission: 'ai.identify',
+      feature: 'ai.identification',
+      upload: c.AI_PHOTO_TYPES,
+      response: c.aiPhoto,
+    },
+  ),
+  aiRoute(
+    'post',
+    '/species/identify',
+    'Identify the species in up to four uploaded photos: ranked candidates with look-alikes, published knowledge and limitations (uses AI credits)',
+    {
+      permission: 'ai.identify',
+      feature: 'ai.identification',
+      body: c.identifyRequest,
+      response: c.identification,
+    },
+  ),
+  aiRoute('get', '/identifications', 'Identifications: your own, or the whole business with ai.usage.read', {
+    permission: ['ai.identify', 'ai.usage.read'],
+    query: c.identificationQuery,
+    response: c.identificationPage,
+  }),
+  aiRoute('get', '/identifications/{id}', 'An identification with its photos (until they expire)', {
+    permission: ['ai.identify', 'ai.usage.read'],
+    response: c.identification,
+  }),
+  ls('get', '/livestock/batches/{id}/photos', "A batch's photo history", {
+    permission: L_READ,
+    response: c.livestockPhotoList,
+  }),
+  ls(
+    'post',
+    '/livestock/batches/{id}/photos',
+    'Add a photo to a batch (the body is the file: JPEG, PNG or WebP, at most 10 MB; re-encoded without metadata)',
+    {
+      permission: 'livestock.manage',
+      query: c.livestockPhotoUploadQuery,
+      upload: c.AI_PHOTO_TYPES,
+      response: c.livestockPhoto,
+    },
+  ),
+  ls(
+    'post',
+    '/livestock/batches/{id}/photos/from-identification',
+    "Keep a photo from an identification in a batch's photo history (a copy that does not expire)",
+    {
+      permission: 'livestock.manage',
+      body: c.attachIdentificationPhotoRequest,
+      response: c.livestockPhoto,
+    },
+  ),
+  ls('delete', '/livestock-photos/{id}', 'Delete a batch photo', {
+    permission: 'livestock.manage',
+    status: 204,
+  }),
   plat(
     'get',
     '/platform/ai',

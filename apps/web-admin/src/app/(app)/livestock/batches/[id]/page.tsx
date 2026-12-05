@@ -15,6 +15,7 @@ import Link from 'next/link';
 import { useParams } from 'next/navigation';
 import { useState } from 'react';
 import { BatchHealth } from '@/components/batch-health';
+import { BatchPhotos } from '@/components/batch-photos';
 import { BatchStatusBadge } from '@/components/batch-status';
 import { FormShell } from '@/components/customer-form';
 import { StatusBadge } from '@/components/status-badge';
@@ -52,6 +53,7 @@ type Target = 'quarantine' | 'saleable' | 'on_hold' | 'sick' | 'broodstock';
 export default function BatchPage() {
   const { id } = useParams<{ id: string }>();
   const auth = useAuth();
+  const access = useLivestockAccess();
   const tenantId = auth.tenant?.tenant.id;
   const qc = useQueryClient();
   const doc = useQuery({
@@ -159,6 +161,8 @@ export default function BatchPage() {
         </Card>
 
         <BatchHealth batch={b} />
+
+        <BatchPhotos batchId={b.id} label={`Batch ${b.number}`} canManage={access.manage} />
 
         <MortalityForm batch={b} onRecorded={refresh} />
 

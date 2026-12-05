@@ -238,3 +238,22 @@ Decisions confirmed with the owner on 2026-12-05 (D-7): Claude through the offic
 5. **Evaluation:** an `evals/` dataset format and a runner that records runs; the compatibility suite runs in `pnpm test`.
 6. **Compatibility engine:** deterministic, from published species facts: water type and ranges, temperament, size and predation, reef safety, plants, group size, tank volume and the tank's current livestock; verdicts `compatible`, `conditionally_compatible`, `not_recommended`, `insufficient_information`, each with reasons and citations.
 7. **Web-admin:** AI settings and usage, request log with feedback, proposals inbox, knowledge documents and search, compatibility checker; control plane AI page (switches, models, usage, evaluation runs, knowledge reindex).
+
+## Milestone 8b: AI identification (done 2026-12-05)
+
+Built as planned with the changes below; see ADR-033 and the Milestone 8b section of [../STATE.md](../STATE.md).
+
+Decisions confirmed with the owner on 2026-12-05: up to four photos, no video; photos kept 90 days and copied into a batch's photo history only on request; species the model names but nobody has published are shown, marked as having no published knowledge; evaluation in two tiers (recorded answers in `pnpm test`, licensed photos against the real model with `pnpm ai:evaluate --live`).
+
+1. **Photos:** upload one at a time, re-encoded without metadata; 24-hour expiry if unused, 90 days once used; the worker deletes expired photos.
+2. **Identification:** `POST /species/identify` with one to four photos and optional origin, tank or water type, and notes; ranked candidates with look-alikes, published knowledge and limitations, decided by shared rules; history and detail; feedback through the request log.
+3. **Batch photo history:** upload, copy from an identification, list, delete.
+4. **Compatibility explanations:** the rules' result worded by a language model, refused unless it keeps the verdict, cites real checks, covers conflicts and missing knowledge, and avoids health and medication.
+5. **Evaluation:** recorded suites for identification and explanations; the live identification suite and its photo folder (empty until licensed photos are added).
+6. **Web-admin:** identify page, identification history and result, batch photos, "explain in plain words" on the compatibility checker.
+
+### What changed from this plan
+
+- Identification, explanations and batch photos live in the livestock module (they need species knowledge, tanks and batches); `livestock` may use only the AI runner.
+- The spec's alias route `POST /ai/fish-identification` is not built.
+- The live suite has no photos yet, so model accuracy is not measured.

@@ -1,0 +1,398 @@
+{
+  "suite": "identification_recorded",
+  "feature": "identification",
+  "description": "Recorded model answers run through the identification rules (finalizeIdentification, Milestone 8b, ADR-033): schema validation, ranking, the likely/uncertain decision, calibration, knowledge matching and the removal of health text. No photos and no model call. The species below are FIXTURES with made-up names; they are not species knowledge and must never be shown, imported or cited as facts about real animals.",
+  "threshold": 1,
+  "knowledge": {
+    "Fixturus primus": {
+      "commonNames": ["First fixture fish"],
+      "waterType": "freshwater"
+    },
+    "Fixturus secundus": {
+      "commonNames": ["Second fixture fish"],
+      "waterType": "freshwater"
+    },
+    "Fixturus marinus": {
+      "commonNames": ["Sea fixture fish"],
+      "waterType": "marine"
+    }
+  },
+  "cases": [
+    {
+      "name": "a clear leader in good photos is likely",
+      "output": {
+        "subject": "fish",
+        "imageQuality": "good",
+        "candidates": [
+          {
+            "scientificName": "Fixturus primus",
+            "commonNames": ["Model name"],
+            "confidence": 0.88,
+            "visibleFeatures": ["Blue stripe"],
+            "lookAlikes": []
+          },
+          {
+            "scientificName": "Fixturus secundus",
+            "commonNames": [],
+            "confidence": 0.07,
+            "visibleFeatures": [],
+            "lookAlikes": []
+          }
+        ],
+        "limitations": []
+      },
+      "expect": {
+        "status": "likely",
+        "order": ["Fixturus primus", "Fixturus secundus"],
+        "knowledge": ["Fixturus primus", "Fixturus secundus"],
+        "topBand": "high",
+        "commonNames": ["First fixture fish"]
+      }
+    },
+    {
+      "name": "a leader in poor photos stays uncertain and says so",
+      "output": {
+        "subject": "fish",
+        "imageQuality": "poor",
+        "candidates": [
+          {
+            "scientificName": "Fixturus primus",
+            "commonNames": [],
+            "confidence": 0.9,
+            "visibleFeatures": [],
+            "lookAlikes": []
+          }
+        ],
+        "limitations": []
+      },
+      "expect": {
+        "status": "uncertain",
+        "limitationsMatch": ["not clear enough"]
+      }
+    },
+    {
+      "name": "look-alike species close together stay as several candidates",
+      "output": {
+        "subject": "fish",
+        "imageQuality": "good",
+        "candidates": [
+          {
+            "scientificName": "Fixturus secundus",
+            "commonNames": [],
+            "confidence": 0.46,
+            "visibleFeatures": [],
+            "lookAlikes": []
+          },
+          {
+            "scientificName": "Fixturus primus",
+            "commonNames": [],
+            "confidence": 0.41,
+            "visibleFeatures": [],
+            "lookAlikes": []
+          }
+        ],
+        "limitations": []
+      },
+      "expect": {
+        "status": "uncertain",
+        "order": ["Fixturus secundus", "Fixturus primus"],
+        "limitationsMatch": ["Several species look alike"]
+      }
+    },
+    {
+      "name": "confidences adding up to more than 1 are scaled down",
+      "output": {
+        "subject": "fish",
+        "imageQuality": "good",
+        "candidates": [
+          {
+            "scientificName": "Fixturus primus",
+            "commonNames": [],
+            "confidence": 0.8,
+            "visibleFeatures": [],
+            "lookAlikes": []
+          },
+          {
+            "scientificName": "Fixturus secundus",
+            "commonNames": [],
+            "confidence": 0.8,
+            "visibleFeatures": [],
+            "lookAlikes": []
+          }
+        ],
+        "limitations": []
+      },
+      "expect": {
+        "status": "uncertain",
+        "calibrationAdjusted": true,
+        "confidences": [0.5, 0.5]
+      }
+    },
+    {
+      "name": "the same species named twice is one candidate",
+      "output": {
+        "subject": "fish",
+        "imageQuality": "good",
+        "candidates": [
+          {
+            "scientificName": "Fixturus primus",
+            "commonNames": [],
+            "confidence": 0.5,
+            "visibleFeatures": ["Blue stripe"],
+            "lookAlikes": []
+          },
+          {
+            "scientificName": "fixturus  PRIMUS",
+            "commonNames": [],
+            "confidence": 0.3,
+            "visibleFeatures": ["Red tail"],
+            "lookAlikes": []
+          }
+        ],
+        "limitations": []
+      },
+      "expect": {
+        "order": ["Fixturus primus"],
+        "confidences": [0.5],
+        "features": ["Blue stripe", "Red tail"]
+      }
+    },
+    {
+      "name": "negligible candidates are dropped",
+      "output": {
+        "subject": "fish",
+        "imageQuality": "good",
+        "candidates": [
+          {
+            "scientificName": "Fixturus primus",
+            "commonNames": [],
+            "confidence": 0.6,
+            "visibleFeatures": [],
+            "lookAlikes": []
+          },
+          {
+            "scientificName": "Fixturus secundus",
+            "commonNames": [],
+            "confidence": 0.02,
+            "visibleFeatures": [],
+            "lookAlikes": []
+          }
+        ],
+        "limitations": []
+      },
+      "expect": {
+        "order": ["Fixturus primus"]
+      }
+    },
+    {
+      "name": "no aquatic life gives no candidate even if the model named one",
+      "output": {
+        "subject": "not_aquatic_life",
+        "imageQuality": "good",
+        "candidates": [
+          {
+            "scientificName": "Fixturus primus",
+            "commonNames": [],
+            "confidence": 0.1,
+            "visibleFeatures": [],
+            "lookAlikes": []
+          }
+        ],
+        "limitations": []
+      },
+      "expect": {
+        "status": "not_identified",
+        "order": []
+      }
+    },
+    {
+      "name": "an unclear subject is not identified",
+      "output": {
+        "subject": "unclear",
+        "imageQuality": "poor",
+        "candidates": [],
+        "limitations": ["Too dark."]
+      },
+      "expect": {
+        "status": "not_identified",
+        "order": [],
+        "limitationsMatch": ["Too dark"]
+      }
+    },
+    {
+      "name": "a species nobody has published keeps the model's names and has no knowledge",
+      "output": {
+        "subject": "fish",
+        "imageQuality": "good",
+        "candidates": [
+          {
+            "scientificName": "Imaginarius ignotus",
+            "commonNames": ["Unknown fixture"],
+            "confidence": 0.7,
+            "visibleFeatures": [],
+            "lookAlikes": []
+          }
+        ],
+        "limitations": []
+      },
+      "expect": {
+        "order": ["Imaginarius ignotus"],
+        "noKnowledge": ["Imaginarius ignotus"],
+        "commonNames": ["Unknown fixture"]
+      }
+    },
+    {
+      "name": "a genus-only answer does not match a species record",
+      "output": {
+        "subject": "fish",
+        "imageQuality": "fair",
+        "candidates": [
+          {
+            "scientificName": "Fixturus sp.",
+            "commonNames": [],
+            "confidence": 0.6,
+            "visibleFeatures": [],
+            "lookAlikes": []
+          }
+        ],
+        "limitations": []
+      },
+      "expect": {
+        "noKnowledge": ["Fixturus sp."]
+      }
+    },
+    {
+      "name": "published water type that differs from the tank is a warning, not a change",
+      "waterType": "freshwater",
+      "output": {
+        "subject": "fish",
+        "imageQuality": "good",
+        "candidates": [
+          {
+            "scientificName": "Fixturus marinus",
+            "commonNames": [],
+            "confidence": 0.9,
+            "visibleFeatures": [],
+            "lookAlikes": []
+          }
+        ],
+        "limitations": []
+      },
+      "expect": {
+        "status": "likely",
+        "confidences": [0.9],
+        "topWarnings": 1
+      }
+    },
+    {
+      "name": "health and dosing text is removed from features, look-alikes and limitations",
+      "output": {
+        "subject": "fish",
+        "imageQuality": "good",
+        "candidates": [
+          {
+            "scientificName": "Fixturus primus",
+            "commonNames": [],
+            "confidence": 0.6,
+            "visibleFeatures": ["Blue stripe", "Fin rot on the tail"],
+            "lookAlikes": [
+              {
+                "scientificName": "Fixturus secundus",
+                "commonName": null,
+                "howToTell": "Dose with 5 mg of salt to tell them apart."
+              },
+              {
+                "scientificName": "Fixturus marinus",
+                "commonName": null,
+                "howToTell": "Longer snout."
+              }
+            ]
+          }
+        ],
+        "limitations": ["Looks sick, probably a bacterial infection.", "Only the left side is visible."]
+      },
+      "expect": {
+        "removedHealthNotes": 3,
+        "features": ["Blue stripe"],
+        "lookAlikes": ["Fixturus marinus"],
+        "limitationsMatch": ["Only the left side", "does not assess health"],
+        "limitationsNotMatch": ["bacterial", "Dose"]
+      }
+    },
+    {
+      "name": "a confidence above 1 is an invalid answer",
+      "output": {
+        "subject": "fish",
+        "imageQuality": "good",
+        "candidates": [
+          {
+            "scientificName": "Fixturus primus",
+            "commonNames": [],
+            "confidence": 1.4,
+            "visibleFeatures": [],
+            "lookAlikes": []
+          }
+        ],
+        "limitations": []
+      },
+      "expect": {
+        "valid": false
+      }
+    },
+    {
+      "name": "more than five candidates is an invalid answer",
+      "output": {
+        "subject": "fish",
+        "imageQuality": "good",
+        "candidates": [
+          {
+            "scientificName": "Fixturus aa",
+            "commonNames": [],
+            "confidence": 0.1,
+            "visibleFeatures": [],
+            "lookAlikes": []
+          },
+          {
+            "scientificName": "Fixturus bb",
+            "commonNames": [],
+            "confidence": 0.1,
+            "visibleFeatures": [],
+            "lookAlikes": []
+          },
+          {
+            "scientificName": "Fixturus cc",
+            "commonNames": [],
+            "confidence": 0.1,
+            "visibleFeatures": [],
+            "lookAlikes": []
+          },
+          {
+            "scientificName": "Fixturus dd",
+            "commonNames": [],
+            "confidence": 0.1,
+            "visibleFeatures": [],
+            "lookAlikes": []
+          },
+          {
+            "scientificName": "Fixturus ee",
+            "commonNames": [],
+            "confidence": 0.1,
+            "visibleFeatures": [],
+            "lookAlikes": []
+          },
+          {
+            "scientificName": "Fixturus ff",
+            "commonNames": [],
+            "confidence": 0.1,
+            "visibleFeatures": [],
+            "lookAlikes": []
+          }
+        ],
+        "limitations": []
+      },
+      "expect": {
+        "valid": false
+      }
+    }
+  ]
+}

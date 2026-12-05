@@ -29,7 +29,8 @@
 | §12 hardware integration through a local bridge | `apps/hardware-bridge`: a Node service on 127.0.0.1 with a Windows tray icon for network and shared printers and the cash drawer; scales stay on WebSerial | ADR-011, ADR-023 |
 | §3.1 "Customer loyalty", §1 B "Wholesale pricing" and "B2B customer accounts" | Points earned per amount spent and redeemed as a tender, with optional expiry; credit sales to customers with a limit and terms, collections and aging; price lists with volume tiers per wholesale customer | ADR-024 |
 | §3.1 "Accounting" (finance) | Accrual books with a Philippine SME chart per tenant: automatic journals from every document, manual journals, a monthly lock, expenses, supplier payments and aging, trial balance (Milestone 5b); P&L, balance sheet, cash flow (direct), branch profitability, sales and VAT summaries (Milestone 5c). Livestock profitability waits for Milestone 6; BIR forms wait for the tax adviser | ADR-025, ADR-026 |
-| §9 `POST /species/identify` and `POST /ai/fish-identification` | Same capability; one route is kept, the other becomes an alias or is dropped when Phase 4 is designed | Phase 4 |
+| §9 `POST /species/identify` and `POST /ai/fish-identification` | Same capability. `POST /species/identify` is built (Milestone 8b, ADR-033); photos are uploaded first to `POST /identification-photos`, because the API takes files as raw bodies. The alias is not built | Done (8b) |
+| §4.1 identification input "optional video" | Not built: up to four photos instead (owner decision 2026-12-05). Video needs frame extraction on the server | Later |
 
 ## Gaps the spec does not cover
 

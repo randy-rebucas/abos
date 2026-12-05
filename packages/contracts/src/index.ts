@@ -27,4 +27,5 @@ export * from './care.js';
 export * from './breeding.js';
 export * from './ai.js';
 export * from './compatibility.js';
+export * from './identification.js';
 export * as pricing from './pos-pricing.js';

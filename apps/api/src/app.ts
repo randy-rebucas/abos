@@ -52,6 +52,8 @@ import { AI_GATEWAY, AiRunner } from './ai/runner.js';
 import { AiUsageController, AiUsageService } from './ai/usage.js';
 import { KnowledgeDocumentsController, KnowledgeDocumentsService } from './knowledge/documents.js';
 import { CompatibilityController, CompatibilityService } from './livestock/compatibility.js';
+import { IdentificationController, IdentificationService } from './livestock/identification.js';
+import { LivestockPhotosController, LivestockPhotosService } from './livestock/photos.js';
 import { PlatformAiController, PlatformAiService } from './platform/ai.js';
 import { AdjustmentsController, AdjustmentsService } from './inventory/adjustments.js';
 import { CountsController, CountsService } from './inventory/counts.js';
@@ -84,6 +86,8 @@ import { SupportAccessController, SupportAccessService } from './platform/suppor
 import {
   IMPORT_MAX_BYTES,
   IMPORT_TYPES,
+  AI_PHOTO_MAX_BYTES,
+  AI_PHOTO_TYPES,
   PRODUCT_IMAGE_TYPES,
   SHIPMENT_DOCUMENT_MAX_BYTES,
   SHIPMENT_DOCUMENT_TYPES,
@@ -184,6 +188,8 @@ class AppModule {
         ProposalsController,
         KnowledgeDocumentsController,
         CompatibilityController,
+        IdentificationController,
+        LivestockPhotosController,
         PlatformAiController,
       ],
       providers: [
@@ -268,6 +274,8 @@ class AppModule {
         ProposalsService,
         KnowledgeDocumentsService,
         CompatibilityService,
+        IdentificationService,
+        LivestockPhotosService,
         PlatformAiService,
         // Order matters: authentication first, then rate limits (which key on the user).
         { provide: APP_GUARD, useClass: AuthGuard },
@@ -302,8 +310,8 @@ export async function createApp(
   // Uploads send the file itself as the body (no multipart). Each route checks the type from the
   // bytes and its own size limit; this parser only caps the largest allowed file.
   app.useBodyParser('raw', {
-    type: [...new Set([...PRODUCT_IMAGE_TYPES, ...SHIPMENT_DOCUMENT_TYPES])],
-    limit: SHIPMENT_DOCUMENT_MAX_BYTES,
+    type: [...new Set([...PRODUCT_IMAGE_TYPES, ...SHIPMENT_DOCUMENT_TYPES, ...AI_PHOTO_TYPES])],
+    limit: Math.max(SHIPMENT_DOCUMENT_MAX_BYTES, AI_PHOTO_MAX_BYTES),
   });
   app.useBodyParser('raw', { type: [...IMPORT_TYPES], limit: IMPORT_MAX_BYTES });
   app.set('trust proxy', 'loopback');

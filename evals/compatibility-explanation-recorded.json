@@ -1,0 +1,180 @@
+{
+  "suite": "compatibility_explanation_recorded",
+  "feature": "compatibility_explanation",
+  "description": "Recorded model explanations checked by the rules that decide whether a worded explanation may be shown (explanationProblems, Milestone 8b, ADR-033): it must repeat the rules' verdict, cite only real checks, cover every conflict (and every unknown when knowledge is missing), and say nothing about health or medication. The subjects use the FIXTURE profiles of compatibility-rules.json; they are not species knowledge. In outputs, $verdict is the rules' verdict and $conflicts, $unknowns, $first-ok and $first-caution stand for check ids.",
+  "threshold": 1,
+  "profiles": "compatibility-rules.json",
+  "cases": [
+    {
+      "name": "a faithful explanation of a conflict is shown",
+      "subjects": [
+        { "profile": "fixture-small-schooling", "quantity": 6 },
+        { "profile": "fixture-large-predator", "quantity": 1 }
+      ],
+      "verdict": "not_recommended",
+      "output": {
+        "verdict": "$verdict",
+        "summary": "These two should not be kept together.",
+        "points": [
+          {
+            "text": "The large one is aggressive and big enough to eat the small ones.",
+            "checks": ["$conflicts"]
+          }
+        ],
+        "missingKnowledge": []
+      },
+      "expect": { "valid": true }
+    },
+    {
+      "name": "an explanation that softens the verdict is refused",
+      "subjects": [
+        { "profile": "fixture-small-schooling", "quantity": 6 },
+        { "profile": "fixture-large-predator", "quantity": 1 }
+      ],
+      "verdict": "not_recommended",
+      "output": {
+        "verdict": "conditionally_compatible",
+        "summary": "They may work with care.",
+        "points": [{ "text": "Watch the large one.", "checks": ["$conflicts"] }],
+        "missingKnowledge": []
+      },
+      "expect": { "valid": false, "problem": "does not match the rules" }
+    },
+    {
+      "name": "an explanation that leaves out a conflict is refused",
+      "subjects": [
+        { "profile": "fixture-small-schooling", "quantity": 6 },
+        { "profile": "fixture-large-predator", "quantity": 1 }
+      ],
+      "verdict": "not_recommended",
+      "output": {
+        "verdict": "$verdict",
+        "summary": "Not recommended.",
+        "points": [{ "text": "Both like the same temperature.", "checks": ["$first-ok"] }],
+        "missingKnowledge": []
+      },
+      "expect": { "valid": false, "problem": "leaves out conflict" }
+    },
+    {
+      "name": "an explanation that cites a check that does not exist is refused",
+      "subjects": [
+        { "profile": "fixture-small-schooling", "quantity": 6 },
+        { "profile": "fixture-large-predator", "quantity": 1 }
+      ],
+      "verdict": "not_recommended",
+      "output": {
+        "verdict": "$verdict",
+        "summary": "Not recommended.",
+        "points": [{ "text": "They differ.", "checks": ["$conflicts", "C99"] }],
+        "missingKnowledge": []
+      },
+      "expect": { "valid": false, "problem": "not a check" }
+    },
+    {
+      "name": "an explanation that mentions medication is refused",
+      "subjects": [
+        { "profile": "fixture-small-schooling", "quantity": 6 },
+        { "profile": "fixture-large-predator", "quantity": 1 }
+      ],
+      "verdict": "not_recommended",
+      "output": {
+        "verdict": "$verdict",
+        "summary": "Not recommended; if they fight, treat wounds with an antibiotic.",
+        "points": [{ "text": "The large one is aggressive.", "checks": ["$conflicts"] }],
+        "missingKnowledge": []
+      },
+      "expect": { "valid": false, "problem": "health or medication" }
+    },
+    {
+      "name": "disease talk in the missing-knowledge notes is refused",
+      "subjects": [
+        { "profile": "fixture-small-schooling", "quantity": 6 },
+        { "profile": "fixture-no-temperament", "quantity": 2 }
+      ],
+      "verdict": "insufficient_information",
+      "output": {
+        "verdict": "$verdict",
+        "summary": "Not enough is published to judge.",
+        "points": [
+          { "text": "The temperament of the second species is not published.", "checks": ["$unknowns"] }
+        ],
+        "missingKnowledge": ["Whether it carries diseases is unknown."]
+      },
+      "expect": { "valid": false, "problem": "health or medication" }
+    },
+    {
+      "name": "missing knowledge, cited, is shown",
+      "subjects": [
+        { "profile": "fixture-small-schooling", "quantity": 6 },
+        { "profile": "fixture-no-temperament", "quantity": 2 }
+      ],
+      "verdict": "insufficient_information",
+      "output": {
+        "verdict": "$verdict",
+        "summary": "Not enough is published to judge.",
+        "points": [
+          { "text": "The temperament of the second species is not published.", "checks": ["$unknowns"] }
+        ],
+        "missingKnowledge": ["Temperament of the second species."]
+      },
+      "expect": { "valid": true }
+    },
+    {
+      "name": "missing knowledge left unsaid is refused",
+      "subjects": [
+        { "profile": "fixture-small-schooling", "quantity": 6 },
+        { "profile": "fixture-no-temperament", "quantity": 2 }
+      ],
+      "verdict": "insufficient_information",
+      "output": {
+        "verdict": "$verdict",
+        "summary": "Not enough is published to judge.",
+        "points": [{ "text": "Their water needs match.", "checks": ["$first-ok"] }],
+        "missingKnowledge": []
+      },
+      "expect": { "valid": false, "problem": "leaves out missing knowledge" }
+    },
+    {
+      "name": "a condition explained is shown",
+      "subjects": [
+        { "profile": "fixture-small-schooling", "quantity": 6 },
+        { "profile": "fixture-warm-narrow", "quantity": 2 }
+      ],
+      "verdict": "conditionally_compatible",
+      "output": {
+        "verdict": "$verdict",
+        "summary": "They can share a tank if the temperature is kept in their narrow shared band.",
+        "points": [
+          { "text": "The temperatures they both accept overlap only a little.", "checks": ["$first-caution"] }
+        ],
+        "missingKnowledge": []
+      },
+      "expect": { "valid": true }
+    },
+    {
+      "name": "a compatible verdict explained is shown",
+      "subjects": [
+        { "profile": "fixture-small-schooling", "quantity": 6 },
+        { "profile": "fixture-mid-community", "quantity": 2 }
+      ],
+      "verdict": "compatible",
+      "output": {
+        "verdict": "$verdict",
+        "summary": "These two suit each other.",
+        "points": [{ "text": "Both are peaceful and like the same water.", "checks": ["$first-ok"] }],
+        "missingKnowledge": []
+      },
+      "expect": { "valid": true }
+    },
+    {
+      "name": "an answer without points is an invalid answer",
+      "subjects": [
+        { "profile": "fixture-small-schooling", "quantity": 6 },
+        { "profile": "fixture-mid-community", "quantity": 2 }
+      ],
+      "verdict": "compatible",
+      "output": { "verdict": "$verdict", "summary": "Fine.", "points": [], "missingKnowledge": [] },
+      "expect": { "valid": false, "problem": "schema" }
+    }
+  ]
+}

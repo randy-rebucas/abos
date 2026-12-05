@@ -6,7 +6,10 @@ import {
   type EmbeddingInputType,
   type EmbeddingProvider,
   type EmbeddingResult,
+  type LanguageProvider,
   ModelGateway,
+  type StructuredRequest,
+  type StructuredResult,
 } from '@abos/ai-sdk';
 
 /**
@@ -54,6 +57,40 @@ export function vectorFor(text: string): number[] {
   return v.map((x) => x / norm);
 }
 
-export function fakeGateway(embeddings = new FakeEmbeddings()) {
-  return { gateway: new ModelGateway({ embeddings }), embeddings };
+/**
+ * A stand-in for Claude, for tests only: it answers with the next scripted output, which the
+ * caller's schema validates exactly as the real adapter does. An AiError in the script is thrown
+ * (with usage, as a billed failure). Usage is priced like the model asked for.
+ */
+export class FakeLanguage implements LanguageProvider {
+  readonly provider = 'anthropic';
+  calls: StructuredRequest<unknown>[] = [];
+  script: (unknown | AiError)[] = [];
+
+  next(...outputs: (unknown | AiError)[]) {
+    this.script.push(...outputs);
+  }
+
+  async generate<T>(req: StructuredRequest<T>): Promise<StructuredResult<T>> {
+    this.calls.push(req as StructuredRequest<unknown>);
+    const images = req.content.filter((c) => c.type === 'image').length;
+    const tokens = {
+      inputTokens: 1200 + images * 1600,
+      outputTokens: 400,
+      cacheReadTokens: 0,
+      cacheWriteTokens: 0,
+    };
+    const usage = { model: req.model, images, ...tokens, costMicros: costMicros(req.model, tokens) };
+    if (this.script.length === 0) throw new Error('FakeLanguage: no scripted answer left');
+    const out = this.script.shift();
+    if (out instanceof AiError) throw new AiError(out.code, out.message, usage);
+    const parsed = req.schema.safeParse(out);
+    if (!parsed.success)
+      throw new AiError('ai_output_invalid', 'The answer did not match the expected schema.', usage);
+    return { output: parsed.data, usage };
+  }
+}
+
+export function fakeGateway(embeddings = new FakeEmbeddings(), language: FakeLanguage | null = null) {
+  return { gateway: new ModelGateway({ embeddings, language }), embeddings, language };
 }

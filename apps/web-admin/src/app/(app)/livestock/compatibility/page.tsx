@@ -3,14 +3,17 @@
 import {
   COMPATIBILITY_CHECKS,
   COMPATIBILITY_VERDICTS,
+  type CompatibilityExplanation,
   type CompatibilityResult,
   type CompatibilityVerdict,
   SPECIES_FACTS,
+  type Species,
   type SpeciesSummary,
 } from '@abos/contracts';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { X } from 'lucide-react';
-import { useState } from 'react';
+import { useSearchParams } from 'next/navigation';
+import { Suspense, useEffect, useState } from 'react';
 import {
   Alert,
   Badge,
@@ -19,11 +22,13 @@ import {
   EmptyState,
   Field,
   Input,
+  Loading,
   PageHeader,
   Select,
   Table,
   Td,
 } from '@/components/ui';
+import { aiErrorMessage } from '@/lib/ai';
 import { api, failureMessage } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
 import { useListings, useTanks } from '@/lib/livestock';
@@ -55,6 +60,16 @@ interface Pick {
  * fact nobody has published stays unknown, and the answer says so; every fact used is cited.
  */
 export default function CompatibilityPage() {
+  return (
+    <Suspense fallback={<Loading />}>
+      <Compatibility />
+    </Suspense>
+  );
+}
+
+function Compatibility() {
+  const params = useSearchParams();
+  const presetSpecies = params.get('species');
   const tenantId = useAuth().tenant?.tenant.id;
   const [picks, setPicks] = useState<Pick[]>([]);
   const [tankId, setTankId] = useState('');
@@ -67,31 +82,62 @@ export default function CompatibilityPage() {
     enabled: q.trim().length >= 2,
   });
   const [error, setError] = useState<string | null>(null);
+  const body = () => ({
+    tankId: tankId || null,
+    items: picks.map((p) => {
+      const n = Number.parseInt(p.quantity, 10);
+      return {
+        speciesId: p.speciesId,
+        listingId: p.listingId,
+        quantity: Number.isInteger(n) && n > 0 ? n : null,
+      };
+    }),
+  });
   const check = useMutation({
-    mutationFn: () =>
-      api<CompatibilityResult>('/livestock/compatibility', {
-        method: 'POST',
-        body: {
-          tankId: tankId || null,
-          items: picks.map((p) => {
-            const n = Number.parseInt(p.quantity, 10);
-            return {
-              speciesId: p.speciesId,
-              listingId: p.listingId,
-              quantity: Number.isInteger(n) && n > 0 ? n : null,
-            };
-          }),
-        },
-      }),
-    onSuccess: () => setError(null),
+    mutationFn: () => api<CompatibilityResult>('/livestock/compatibility', { method: 'POST', body: body() }),
+    onSuccess: () => {
+      setError(null);
+      explain.reset();
+    },
     onError: (e) => setError(failureMessage(e)),
   });
+  const [explainError, setExplainError] = useState<string | null>(null);
+  const explain = useMutation({
+    mutationFn: () =>
+      api<CompatibilityExplanation>('/livestock/compatibility/explain', { method: 'POST', body: body() }),
+    onSuccess: () => setExplainError(null),
+    onError: (e) => setExplainError(aiErrorMessage(e)),
+  });
+  const resetResults = () => {
+    check.reset();
+    explain.reset();
+    setExplainError(null);
+  };
+  // A species chosen elsewhere (an identification result) starts the list.
+  const preset = useQuery({
+    queryKey: ['species-detail', tenantId, presetSpecies],
+    queryFn: () => api<Species>(`/species/${presetSpecies}`),
+    enabled: !!presetSpecies,
+  });
+  useEffect(() => {
+    const s = preset.data;
+    if (!s) return;
+    setPicks((list) =>
+      list.some((x) => x.key === `s:${s.id}`)
+        ? list
+        : [
+            { key: `s:${s.id}`, label: s.commonNames[0] ?? s.scientificName, speciesId: s.id, quantity: '' },
+            ...list,
+          ],
+    );
+  }, [preset.data]);
 
   const add = (p: Omit<Pick, 'quantity'>) => {
     if (!picks.some((x) => x.key === p.key)) setPicks([...picks, { ...p, quantity: '' }]);
-    check.reset();
+    resetResults();
   };
-  const r = check.data;
+  const r = explain.data?.result ?? check.data;
+  const x = explain.data?.explanation;
   const name = (key: string) => r?.subjects.find((s) => s.key === key)?.name ?? key;
   // Two kinds, or a tank (its own livestock counts).
   const canCheck = picks.length >= 2 || tankId !== '';
@@ -158,7 +204,7 @@ export default function CompatibilityPage() {
                 value={tankId}
                 onChange={(e) => {
                   setTankId(e.target.value);
-                  check.reset();
+                  resetResults();
                 }}
               >
                 <option value="">No tank</option>
@@ -190,7 +236,7 @@ export default function CompatibilityPage() {
                     aria-label={`Remove ${p.label}`}
                     onClick={() => {
                       setPicks(picks.filter((x) => x.key !== p.key));
-                      check.reset();
+                      resetResults();
                     }}
                   >
                     <X className="size-4" aria-hidden />
@@ -224,7 +270,63 @@ export default function CompatibilityPage() {
                     r.tank.volumeLiters ? `, ${r.tank.volumeLiters} L` : ', volume not recorded'
                   }.`}
               </p>
+              {!x && (
+                <div className="mt-4">
+                  <Button variant="secondary" busy={explain.isPending} onClick={() => explain.mutate()}>
+                    Explain in plain words
+                  </Button>
+                  <p className="mt-1 text-xs text-ink-muted">
+                    AI words the verdict; it uses AI credits and does not change the verdict.
+                  </p>
+                </div>
+              )}
+              {explainError && (
+                <div className="mt-4">
+                  <Alert>{explainError}</Alert>
+                </div>
+              )}
             </Card>
+
+            {x && (
+              <Card title="In plain words">
+                <p className="text-sm">{x.summary}</p>
+                {x.points.length > 0 && (
+                  <ul className="mt-4 space-y-3">
+                    {x.points.map((pt, i) => (
+                      <li key={i} className="text-sm">
+                        <p>{pt.text}</p>
+                        <div className="mt-1 flex flex-wrap gap-1.5">
+                          {pt.checks.map((c) => (
+                            <span
+                              key={c.id}
+                              title={c.message}
+                              className="inline-flex items-center gap-1 rounded-full border border-line bg-canvas px-2 py-0.5 text-xs text-ink-muted"
+                            >
+                              {COMPATIBILITY_CHECKS[c.check]}
+                              {c.subjects.length > 0 && ` · ${c.subjects.join(' + ')}`}
+                              <Badge tone={STATUS[c.status]!.tone}>{STATUS[c.status]!.label}</Badge>
+                            </span>
+                          ))}
+                        </div>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+                {x.missingKnowledge.length > 0 && (
+                  <div className="mt-4">
+                    <h3 className="text-sm font-medium">Knowledge not published yet</h3>
+                    <ul className="mt-1 list-disc space-y-0.5 pl-5 text-sm">
+                      {x.missingKnowledge.map((m, i) => (
+                        <li key={i}>{m}</li>
+                      ))}
+                    </ul>
+                  </div>
+                )}
+                <p className="mt-4 text-xs text-ink-muted">
+                  Worded by AI (model {x.model}). The verdict comes from the rules.
+                </p>
+              </Card>
+            )}
 
             {r.pairs.length > 0 && (
               <Card title="Pairs">

@@ -46,6 +46,18 @@ export const AI_FEATURES = {
     kind: 'embedding',
     entitlement: null,
   },
+  identification: {
+    name: 'Fish identification',
+    description: 'Suggests the species in photos, with look-alikes and limitations',
+    kind: 'vision',
+    entitlement: 'ai.identification',
+  },
+  compatibility_explanation: {
+    name: 'Compatibility explanations',
+    description: 'Words a compatibility verdict in plain language; the rules decide the verdict',
+    kind: 'language',
+    entitlement: null,
+  },
 } as const satisfies Record<string, AiFeatureDef>;
 export type AiFeature = keyof typeof AI_FEATURES;
 export const AI_FEATURE_KEYS = Object.keys(AI_FEATURES) as AiFeature[];

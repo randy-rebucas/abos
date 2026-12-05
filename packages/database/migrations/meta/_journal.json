@@ -211,6 +211,20 @@
       "when": 1796473331921,
       "tag": "0029_ai_security",
       "breakpoints": true
+    },
+    {
+      "idx": 30,
+      "version": "7",
+      "when": 1796476247064,
+      "tag": "0030_ai_identification",
+      "breakpoints": true
+    },
+    {
+      "idx": 31,
+      "version": "7",
+      "when": 1796476249862,
+      "tag": "0031_ai_identification_security",
+      "breakpoints": true
     }
   ]
 }

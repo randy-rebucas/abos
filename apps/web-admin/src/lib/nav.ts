@@ -14,6 +14,7 @@ import {
   type LucideIcon,
   Package,
   Printer,
+  ScanSearch,
   ReceiptText,
   ScrollText,
   Settings,
@@ -181,6 +182,14 @@ export const NAV: NavItem[] = [
     icon: Sparkles,
     anyPermission: ['ai.proposals.read'],
     summary: 'Actions AI suggested, waiting for a person to confirm or reject.',
+  },
+  {
+    label: 'Identify fish',
+    href: '/ai/identify',
+    icon: ScanSearch,
+    feature: 'ai.identification',
+    anyPermission: ['ai.identify'],
+    summary: 'Likely species from photos, with published care facts and their sources.',
   },
   {
     label: 'AI Assistant',

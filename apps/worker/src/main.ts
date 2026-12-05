@@ -6,6 +6,7 @@ import nodemailer from 'nodemailer';
 import { loadWorkerConfig } from './config.js';
 import { emailFor } from './emails.js';
 import { embedOnce } from './embeddings.js';
+import { photoStoreFromConfig, purgePhotosOnce } from './photos.js';
 import { type DomainEventJob, EVENTS_QUEUE, relayOnce } from './relay.js';
 
 const config = loadWorkerConfig();
@@ -54,6 +55,23 @@ async function embedLoop() {
   }
 }
 
+const photoStore = photoStoreFromConfig(config);
+async function purgeLoop() {
+  if (!photoStore) {
+    console.log('AI photo clean-up is off: object storage (S3_*) is not configured.');
+    return;
+  }
+  while (!stopping) {
+    try {
+      const n = await purgePhotosOnce(db, photoStore);
+      if (n === 0) await new Promise((r) => setTimeout(r, config.PHOTO_PURGE_INTERVAL_MS));
+    } catch (err) {
+      console.error('Photo clean-up error:', err instanceof Error ? err.message : err);
+      await new Promise((r) => setTimeout(r, config.PHOTO_PURGE_INTERVAL_MS));
+    }
+  }
+}
+
 async function shutdown() {
   stopping = true;
   await worker.close();
@@ -65,6 +83,9 @@ async function shutdown() {
 process.on('SIGINT', shutdown);
 process.on('SIGTERM', shutdown);
 
-console.log('ABOS worker started: outbox relay, domain-event consumers and knowledge embedder.');
+console.log(
+  'ABOS worker started: outbox relay, domain-event consumers, knowledge embedder and AI photo clean-up.',
+);
 void relayLoop();
 void embedLoop();
+void purgeLoop();

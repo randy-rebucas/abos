@@ -83,6 +83,7 @@ export const ERROR_CODES = [
   'ai_output_invalid',
   'ai_provider_error',
   'proposal_not_pending',
+  'photo_unavailable',
   'internal_error',
 ] as const;
 

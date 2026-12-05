@@ -163,6 +163,10 @@ export const PERMISSIONS = {
     description: "See the business's AI credits, usage and the log of AI requests",
   },
   'ai.settings.manage': { module: 'ai', description: 'Turn AI features on or off for the business' },
+  'ai.identify': {
+    module: 'ai',
+    description: 'Identify fish and other livestock from photos (uses AI credits)',
+  },
   'ai.proposals.read': {
     module: 'ai',
     description:
@@ -197,6 +201,7 @@ export const SYSTEM_ROLES = {
     permissions: [
       'ai.usage.read',
       'ai.settings.manage',
+      'ai.identify',
       'ai.proposals.read',
       'knowledge.documents.read',
       'knowledge.documents.manage',
@@ -260,6 +265,7 @@ export const SYSTEM_ROLES = {
     name: 'Branch manager',
     description: 'Runs one or more branches',
     permissions: [
+      'ai.identify',
       'members.read',
       'inventory.read',
       'inventory.adjust',
@@ -314,6 +320,7 @@ export const SYSTEM_ROLES = {
     name: 'Livestock specialist',
     description: 'Looks after livestock, tanks and health records',
     permissions: [
+      'ai.identify',
       'inventory.read',
       'livestock.read',
       'livestock.manage',
@@ -337,6 +344,7 @@ export const SYSTEM_ROLES = {
     name: 'Aquatic technician',
     description: 'Carries out aquarium services',
     permissions: [
+      'ai.identify',
       'tanks.read',
       'livestock.read',
       'livestock.transfer',
@@ -350,6 +358,7 @@ export const SYSTEM_ROLES = {
     name: 'Breeder',
     description: 'Manages breeding pairs and fry',
     permissions: [
+      'ai.identify',
       'inventory.read',
       'livestock.read',
       'livestock.status',

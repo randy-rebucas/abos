@@ -1,0 +1,8 @@
+{
+  "suite": "identification_live",
+  "feature": "identification",
+  "description": "Real, labelled photos sent to the configured vision model through the same request and rules as POST /species/identify (Milestone 8b, ADR-033). Runs only with `pnpm ai:evaluate --live` and ANTHROPIC_API_KEY; it is never part of pnpm test. A case passes when an acceptable species is among the top three candidates and the answer is not a confident wrong one (status likely with a wrong top candidate). Add photos to evals/photos/ with a licence entry for each; see evals/photos/README.md.",
+  "threshold": 0.8,
+  "minCases": 20,
+  "cases": []
+}

@@ -4,7 +4,7 @@ Where the build stands, so work can resume in any session. Update this file at t
 
 - **Spec:** [spec/abos-spec.md](spec/abos-spec.md) (verbatim from the owner). Interpretations and gaps: [spec/spec-notes.md](spec/spec-notes.md).
 - **Plan:** [architecture/roadmap.md](architecture/roadmap.md), milestone by milestone.
-- **Last updated:** 2026-12-05, Milestone 8a (AI foundation) done. Next: Milestone 8b (AI identification).
+- **Last updated:** 2026-12-05, Milestone 8b (AI identification) done. Next: Milestone 9 (AI assistants).
 
 ## Milestone status
 
@@ -24,7 +24,7 @@ Where the build stands, so work can resume in any session. Update this file at t
 | 7a | Aquatic care: water, maintenance, health | Done (2026-12-05) |
 | 7b | Breeding: broodstock, pairs, fry batches, cost pool, releases | Done (2026-12-05) |
 | 8a | AI foundation: gateway, credits, proposals, retrieval, evaluation, compatibility engine | Done (2026-12-05) |
-| 8b | AI identification | Not started |
+| 8b | AI identification: photos, identification, batch photo history, worded compatibility explanations, recorded and live evaluation | Done (2026-12-05) |
 | 9–13 | See roadmap | Not started |
 
 ## Decisions confirmed
@@ -51,6 +51,7 @@ Where the build stands, so work can resume in any session. Update this file at t
 | 2026-12-05 | Milestone 7 is split: 7a aquatic care (tank systems, water readings with effective safe ranges, maintenance schedules and logs, health records and treatments); 7b breeding (pairs, events, eggs and fry stages, growth and feeding, release into stock with a cost pool). Safe ranges: the intersection of curated species ranges, narrowed by aquarium-type profiles that platform knowledge staff publish with a citation per range, overridable per tank; nothing is seeded, and without data a reading shows "no reference range". A treatment may consume a stocked product (an inventory movement) whose cost goes into the batch cost pool; starting a treatment puts the batch in `sick`; ABOS gives no dosing advice. Bred offspring are released as saleable by default (a tenant setting can require quarantine); broodstock is never offered at the POS. |
 | 2026-12-05 | Milestone 7b breeding: parents are held as livestock with a new `broodstock` batch status (never offered at the POS, still counted and valued); a pair names tagged individuals (sire, dam) or whole broodstock batches (group spawners), and part of a batch can be set aside as a new broodstock batch. Eggs and fry are work in progress outside the livestock ledger: a fry batch has its own insert-only ledger of counts and cost, and its value sits in a "Livestock in breeding" asset account. Its cost pool takes feed and supplies from stock, manual direct costs (paid from cash or bank, or allocated from an expense already booked) and treatment doses given to its tank. Releases are partial (lots, for example graded sizes), each taking cost by head count; fry losses lower the count and stay in the pool; whatever is left when a fry batch closes is booked as a breeding loss. |
 | 2026-12-05 | D-7: Claude (Anthropic SDK) for language and vision, default model `claude-opus-5-5`, chosen per feature in the control plane; Voyage AI for embeddings (pgvector). AI usage is capped by monthly AI credits per plan (1 credit = US$0.01 of provider cost); add-on credits are a control-plane override. Milestone 8 is split: 8a foundation (gateway, credits, request log, proposals, knowledge retrieval, evaluation runner, rule-based compatibility engine); 8b fish identification and compatibility explanations worded by the model. |
+| 2026-12-05 | Milestone 8b: identification takes up to four photos and no video; photos are kept 90 days (24 hours if unused) and copied into a batch's photo history only on request; species the model names but nobody has published are shown, marked "no published knowledge"; evaluation in two tiers, recorded answers in `pnpm test` and licensed photos against the real model on request (ADR-033). |
 ## Open decisions
 
 Each lists the recommended default. Confirm or change it before the milestone that needs it.
@@ -598,6 +599,66 @@ Known limits:
 - One embedding model for the whole platform, set in the environment; changing it re-embeds everything.
 - The new screens were typechecked and built but not clicked through in a browser.
 
+## Milestone 8b: AI identification (2026-12-05)
+
+Built (ADR-033; migrations 0030 tables, 0031 triggers, grants, RLS and the purge function):
+
+- **Photos:**
+  - `POST /identification-photos` (raw body, JPEG, PNG or WebP, at most 10 MB): the type is checked from the bytes, then the photo is re-encoded with sharp (upright, at most 1568 px, JPEG, no metadata; under 200 px refused). The shared helper is `apps/api/src/common/photos.ts`.
+  - `ai_photos`: 24-hour expiry until used, 90 days from upload once used. A trigger allows only one link to an identification; rows are never deleted.
+  - The worker's new clean-up loop (`apps/worker/src/photos.ts`) claims expired photos with `app_ai_photos_claim` and removes their files. The worker now reads the `S3_*` settings.
+- **Identification:**
+  - `POST /species/identify`: new permission `ai.identify` (admin, branch manager, livestock specialist, technician, breeder; not cashier), plan feature `ai.identification`, AI feature `identification`, prompt `identify-v1`.
+  - One to four of the caller's own unused photos, optional origin, tank or water type, and notes.
+  - `finalizeIdentification` (`packages/contracts/src/identification.ts`) ranks the candidates and decides likely, uncertain or not identified. It attaches published knowledge with citations, warns on a water-type mismatch, and removes health and medication text.
+  - Stored insert-only in `ai_identifications`. `GET /identifications` (own; `scope=all` with `ai.usage.read`) and `GET /identifications/:id`. Feedback goes through the request log.
+- **Batch photos:** `livestock_photos`.
+  - `GET` and `POST /livestock/batches/:id/photos` (upload with an optional caption).
+  - `POST .../photos/from-identification` makes a copy that does not expire.
+  - `DELETE /livestock-photos/:id`.
+  - At most 50 per batch.
+- **Compatibility explanations:** `POST /livestock/compatibility/explain` (AI feature `compatibility_explanation`, prompt `explain-v1`). The rules run first. `explanationProblems` refuses an answer that changes the verdict, cites a check that does not exist, leaves out a conflict (or missing knowledge when the verdict is `insufficient_information`), or mentions health or medication.
+- **Evaluation:**
+  - `evals/identification-recorded.json` (14 cases) and `evals/compatibility-explanation-recorded.json` (11) run in `pnpm test` and `pnpm ai:evaluate`.
+  - `evals/identification-live.json` with `evals/photos/README.md` runs with `pnpm ai:evaluate --live` (`EVAL_MODEL`, default `claude-opus-5-5`). It reports top-1, top-3, confident errors, Brier score and cost, and needs 20 cases. It has none yet.
+- **Code layout:** these are livestock features (`apps/api/src/livestock/identification.ts`, `photos.ts`, `compatibility.ts`). A new dependency-cruiser rule lets `livestock` import only `ai/runner.ts`. New error `photo_unavailable`. New dependencies: `sharp` (API) and `@aws-sdk/client-s3` (worker).
+- **Web-admin:**
+  - "Identify fish" in the nav.
+  - `/ai/identify`: photos upload as they are chosen, with origin, tank or water type, and notes.
+  - `/ai/identifications`: mine or everyone's, a status filter, load more.
+  - `/ai/identifications/[id]`: candidates with confidence bars, look-alikes, published facts and sources or "no published knowledge", limitations, feedback, and keeping a photo in a batch.
+  - A Photos section on the batch page.
+  - "Explain in plain words" on Livestock › Compatibility, which also accepts `?species=<id>`.
+  - Plain-language AI errors in `lib/ai.ts`.
+
+Checked:
+
+- `pnpm test`: 374 tests pass (bridge 5, ai-sdk 11, contracts 12, security 4, database 32, API 299, worker 11).
+- New `apps/api/test/identification.test.ts` (17), using a scripted `FakeLanguage`. It covers:
+  - Metadata stripped from stored and model-bound photos, resizing, bad, tiny and mistyped files, permission and plan.
+  - Ranking, knowledge matching with citations, unknown species, look-alikes linked to published species, water-type warnings, scaled confidences.
+  - Removal of health text, no aquatic life.
+  - Invalid and refused answers logged with their cost, the photo still usable afterwards, and a photo used only once.
+  - Isolation between people and businesses, list paging, insert-only identifications, feedback.
+  - Batch photos (copy, upload, permissions, delete), expiry and the claim function, the photo guard trigger.
+  - Explanations: accepted; refused for a changed verdict, a missing conflict, an unknown check or medication; permission; the business switch.
+- `apps/api/test/evals.test.ts` (+2): the new suites can fail, and the live runner is scored with the fake model. New `apps/worker/test/photos.test.ts` (1). `ai.test.ts` lists the two new AI features.
+- `pnpm typecheck`, `pnpm depcheck` (no violations), `pnpm ai:evaluate` (21/21, 14/14, 11/11; `--live` skips without a key) and the web build pass. `docs/api/openapi.json` regenerated (9 new routes).
+- The web agent drove headless Chrome against the running dev stack:
+  - It loaded the nav entry, the identify page (photo upload and thumbnail; Identify shows the clean "no AI provider" message), the empty list, a not-found result, and batch photos (upload, show, delete), plus Explain on the compatibility page (the provider message, with the rules' result kept).
+  - Not checked, because there is no AI key and no published species in the dev database: a real result page, a worded explanation, the "from identification" badge, `?species=` with a real species.
+  - It left test data in the development database: users and businesses whose slugs start with `m8b-web-`.
+
+Known limits:
+
+- Model accuracy is unmeasured: the live suite has no photos. Add licensed, labelled photos to `evals/photos/` (see its README) and run `pnpm ai:evaluate identification_live --live`.
+- No real Anthropic call has been made from ABOS yet; the adapter and both prompts are tested only with fakes.
+- The health-text filter is a word list. It can drop a harmless sentence, and a reworded claim could pass it (the prompts forbid such claims too).
+- Knowledge is matched by exact scientific name; synonyms and genus-only answers find nothing.
+- No video, no HEIC, no alias `POST /ai/fish-identification`.
+- A file whose removal fails during clean-up stays orphaned in the bucket (its row is marked deleted and it is never shown); product images still have no clean-up job.
+- Refused and invalid model answers use credits, because the provider bills them.
+
 ## Environment facts (checked 2026-12-04)
 
 - To run: see "Commands" in [../CLAUDE.md](../CLAUDE.md). Docker Desktop must be running.
@@ -622,3 +683,4 @@ Known limits:
 | 2026-12-05 | Milestone 7a aquatic care (Milestone 7 split 7a/7b; type profiles plus per-tank overrides; doses from stock into the cost pool; bred stock saleable by default for 7b) | Code above, 287 tests pass; commit "Milestone 7a: aquatic care" |
 | 2026-12-05 | Milestone 7b breeding (broodstock status; fry as work in progress; pool of feed, direct costs and doses; partial releases) | Code above, 302 tests pass; commit "Milestone 7b: breeding" |
 | 2026-12-05 | Milestone 8a AI foundation (D-7: Claude with `claude-opus-5-5` by default, Voyage embeddings; monthly AI credits per plan; Milestone 8 split 8a/8b) | Code above, 352 tests pass; commit "Milestone 8a: AI foundation" |
+| 2026-12-05 | Milestone 8b AI identification (up to 4 photos, no video; 90-day photo retention, copy into batch on request; unpublished species marked; recorded plus live evaluation tiers) | Code above, 374 tests pass; commit "Milestone 8b: AI identification" |

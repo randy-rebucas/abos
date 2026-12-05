@@ -46,9 +46,17 @@ module.exports = {
       name: 'only-knowledge-and-platform-use-ai',
       severity: 'error',
       from: {
-        path: '^apps/api/src/(tenancy|access|audit|catalog|billing|inventory|procurement|imports|pos|crm|finance|tanks|livestock|aquatic-health|breeding)',
+        path: '^apps/api/src/(tenancy|access|audit|catalog|billing|inventory|procurement|imports|pos|crm|finance|tanks|aquatic-health|breeding)',
       },
       to: { path: '^apps/api/src/ai' },
+    },
+    {
+      name: 'livestock-uses-only-the-ai-runner',
+      comment:
+        'Identification and compatibility explanations (Milestone 8b, ADR-033) are livestock features that call a model, so they go through the runner (switches, plan, credits, request log). Nothing else in ai is theirs to use.',
+      severity: 'error',
+      from: { path: '^apps/api/src/livestock' },
+      to: { path: '^apps/api/src/ai', pathNot: '^apps/api/src/ai/runner\\.ts$' },
     },
     {
       name: 'identity-is-below-tenancy',

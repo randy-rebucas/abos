@@ -4884,3 +4884,142 @@ export const aiEvaluations = pgTable(
     check('ai_evaluations_counts_check', sql`${t.passed} between 0 and ${t.cases}`),
   ],
 );
+
+/**
+ * Fish identifications from photos (Milestone 8b, spec §4.1, ADR-033). Insert-only: the result is
+ * the outcome shown at the time, with the published knowledge version it matched.
+ */
+export const aiIdentifications = pgTable(
+  'ai_identifications',
+  {
+    id: id(),
+    tenantId: tenantRef(),
+    userId: userRef('user_id'),
+    aiRequestId: uuid('ai_request_id').notNull(),
+    status: text('status').notNull(),
+    topScientificName: text('top_scientific_name'),
+    topSpeciesId: uuid('top_species_id').references(() => species.id, { onDelete: 'set null' }),
+    topConfidence: numeric('top_confidence', { precision: 4, scale: 3 }),
+    candidateCount: integer('candidate_count').notNull(),
+    photoCount: integer('photo_count').notNull(),
+    origin: text('origin'),
+    waterType: text('water_type'),
+    tankId: uuid('tank_id'),
+    notes: text('notes'),
+    promptVersion: text('prompt_version').notNull(),
+    result: jsonb('result').notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    unique('ai_identifications_tenant_id_key').on(t.tenantId, t.id),
+    index('ai_identifications_created_idx').on(t.tenantId, t.createdAt),
+    index('ai_identifications_user_idx').on(t.tenantId, t.userId, t.createdAt),
+    foreignKey({
+      name: 'ai_identifications_request_fk',
+      columns: [t.tenantId, t.aiRequestId],
+      foreignColumns: [aiRequests.tenantId, aiRequests.id],
+    }),
+    foreignKey({
+      name: 'ai_identifications_tank_fk',
+      columns: [t.tenantId, t.tankId],
+      foreignColumns: [tanks.tenantId, tanks.id],
+    }),
+    check('ai_identifications_status_check', sql`${t.status} in ('likely','uncertain','not_identified')`),
+    check(
+      'ai_identifications_water_check',
+      sql`${t.waterType} is null or ${t.waterType} in ('freshwater','brackish','marine')`,
+    ),
+    check(
+      'ai_identifications_counts_check',
+      sql`${t.candidateCount} between 0 and 5 and ${t.photoCount} between 1 and 4`,
+    ),
+  ],
+);
+
+/**
+ * Photos uploaded for AI features. Re-encoded without metadata before storage; deleted by the
+ * worker after the retention period (90 days once used, 24 hours if never used).
+ */
+export const aiPhotos = pgTable(
+  'ai_photos',
+  {
+    id: id(),
+    tenantId: tenantRef(),
+    uploadedBy: userRef('uploaded_by'),
+    storageKey: text('storage_key').notNull(),
+    contentType: text('content_type').notNull(),
+    sizeBytes: integer('size_bytes').notNull(),
+    width: integer('width').notNull(),
+    height: integer('height').notNull(),
+    sha256: text('sha256').notNull(),
+    identificationId: uuid('identification_id'),
+    expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
+    deletedAt: timestamp('deleted_at', { withTimezone: true }),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    unique('ai_photos_tenant_id_key').on(t.tenantId, t.id),
+    unique('ai_photos_storage_key').on(t.storageKey),
+    index('ai_photos_identification_idx').on(t.tenantId, t.identificationId),
+    index('ai_photos_due_idx')
+      .on(t.expiresAt)
+      .where(sql`${t.deletedAt} is null`),
+    foreignKey({
+      name: 'ai_photos_identification_fk',
+      columns: [t.tenantId, t.identificationId],
+      foreignColumns: [aiIdentifications.tenantId, aiIdentifications.id],
+    }),
+    check('ai_photos_type_check', sql`${t.contentType} = 'image/jpeg'`),
+    check('ai_photos_size_check', sql`${t.sizeBytes} > 0 and ${t.width} > 0 and ${t.height} > 0`),
+    check(
+      'ai_photos_key_check',
+      sql`${t.storageKey} like 'tenants/' || ${t.tenantId}::text || '/ai-photos/%'`,
+    ),
+  ],
+);
+
+/** A livestock batch's photograph history (spec §3.3). Kept until someone deletes it. */
+export const livestockPhotos = pgTable(
+  'livestock_photos',
+  {
+    id: id(),
+    tenantId: tenantRef(),
+    batchId: uuid('batch_id').notNull(),
+    storageKey: text('storage_key').notNull(),
+    contentType: text('content_type').notNull(),
+    sizeBytes: integer('size_bytes').notNull(),
+    width: integer('width').notNull(),
+    height: integer('height').notNull(),
+    caption: text('caption'),
+    source: text('source').notNull(),
+    identificationId: uuid('identification_id'),
+    createdBy: userRef('created_by'),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    unique('livestock_photos_tenant_id_key').on(t.tenantId, t.id),
+    unique('livestock_photos_storage_key').on(t.storageKey),
+    index('livestock_photos_batch_idx').on(t.tenantId, t.batchId, t.createdAt),
+    foreignKey({
+      name: 'livestock_photos_batch_fk',
+      columns: [t.tenantId, t.batchId],
+      foreignColumns: [livestockBatches.tenantId, livestockBatches.id],
+    }).onDelete('cascade'),
+    foreignKey({
+      name: 'livestock_photos_identification_fk',
+      columns: [t.tenantId, t.identificationId],
+      foreignColumns: [aiIdentifications.tenantId, aiIdentifications.id],
+    }),
+    check('livestock_photos_type_check', sql`${t.contentType} = 'image/jpeg'`),
+    check('livestock_photos_source_check', sql`${t.source} in ('upload','identification')`),
+    check(
+      'livestock_photos_source_link_check',
+      sql`(${t.source} = 'identification') = (${t.identificationId} is not null)`,
+    ),
+    check('livestock_photos_size_check', sql`${t.sizeBytes} > 0 and ${t.width} > 0 and ${t.height} > 0`),
+    check(
+      'livestock_photos_key_check',
+      sql`${t.storageKey} like 'tenants/' || ${t.tenantId}::text || '/livestock/%'`,
+    ),
+  ],
+);

@@ -14,6 +14,18 @@ const schema = z.object({
   VOYAGE_MODEL: z.enum(['voyage-3.5', 'voyage-3.5-lite']).default('voyage-3.5'),
   /** How often the embedder looks for chunks to embed. */
   EMBED_INTERVAL_MS: z.coerce.number().int().positive().default(5000),
+  /** Object storage, for deleting AI photos past their retention (ADR-033). Unset: none are deleted. */
+  S3_ENDPOINT: z.string().url().optional(),
+  S3_REGION: z.string().default('us-east-1'),
+  S3_BUCKET: z.string().min(3).default('abos-dev'),
+  S3_ACCESS_KEY_ID: z.string().optional(),
+  S3_SECRET_ACCESS_KEY: z.string().optional(),
+  /** How often expired AI photos are deleted. */
+  PHOTO_PURGE_INTERVAL_MS: z.coerce
+    .number()
+    .int()
+    .positive()
+    .default(10 * 60 * 1000),
 });
 
 export type WorkerConfig = z.infer<typeof schema>;
