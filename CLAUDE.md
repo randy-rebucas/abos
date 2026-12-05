@@ -39,7 +39,7 @@ Product images go to S3 (RustFS in development); the `S3_*` variables are in `.e
 
 POS pricing is pure code in `packages/contracts/src/pos-pricing.ts` (namespace `pricing`), shared by the API and the offline till; change it there only (ADR-023).
 
-Livestock stock moves only through `app_post_livestock()` (via `LivestockLedger` in `apps/api/src/livestock/common.ts`); batch value is a cost pool and the mortality policy is per tenant (ADR-027). Species knowledge is published as versions by platform knowledge staff, with a citation per fact (ADR-028).
+Livestock stock moves only through `app_post_livestock()` (via `LivestockLedger` in `apps/api/src/livestock/common.ts`); batch value is a cost pool and the mortality policy is per tenant (ADR-027). Its ten arguments end with the source document line and the destination tank; every source type checks its document and permission there. Livestock is sold only from saleable batches (FIFO by default) and never restocked on return (ADR-029). Species knowledge is published as versions by platform knowledge staff, with a citation per fact (ADR-028).
 
 Entitlements: a tenant route that belongs to a plan feature passes `{ feature: '…' }` to `TenantScope.run`; limits are checked by database triggers (ADR-019). Platform routes use `PlatformScope.run` (ADR-020).
 

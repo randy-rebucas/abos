@@ -1,7 +1,7 @@
 'use client';
 
-import type { PosException } from '@abos/contracts';
-import { useInfiniteQuery, useMutation, useQueryClient } from '@tanstack/react-query';
+import type { BatchSummary, PosException } from '@abos/contracts';
+import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import Link from 'next/link';
 import { useState } from 'react';
 import { StatusBadge } from '@/components/status-badge';
@@ -21,6 +21,7 @@ import {
 import { api, ApiError, errorMessage } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
 import { formatDateTime, formatMoney, formatQty } from '@/lib/format';
+import { useLivestockAccess } from '@/lib/livestock';
 import { posErrorMessage, usePosAccess, usePosSettings, useTerminals } from '@/lib/pos';
 
 type Kind = PosException['kind'];
@@ -164,15 +165,35 @@ function ExceptionRow({ exception: e, canResolve }: { exception: PosException; c
   const [open, setOpen] = useState(false);
   const [note, setNote] = useState('');
   const [lot, setLot] = useState<{ code: string; expiryDate: string } | null>(null);
+  // Livestock shortfall: the batch to take the heads from (empty: the batch the till sold from).
+  const [batchId, setBatchId] = useState('');
   const [error, setError] = useState<string | null>(null);
+  const livestockAccess = useLivestockAccess();
+  const livestock = e.listingId !== null;
+  const batches = useQuery({
+    queryKey: ['livestock-batches', tenantId, 'exception', e.listingId, e.warehouseId],
+    queryFn: () =>
+      api<{ items: BatchSummary[] }>('/livestock/batches', {
+        query: {
+          listingId: e.listingId ?? undefined,
+          warehouseId: e.warehouseId ?? undefined,
+          status: 'live',
+          limit: 100,
+        },
+      }),
+    enabled: open && livestock && e.kind === 'stock_shortfall' && livestockAccess.read,
+  });
   // One key per distinct request, so a retry of the same one is safe and a changed one is new.
   const [keys] = useState(() => new Map<string, string>());
 
   const resolve = useMutation({
     mutationFn: (resolution: Resolution) => {
+      if (livestock && resolution === 'acknowledged' && e.kind === 'stock_shortfall' && !note.trim())
+        throw new Error('Say why the animals cannot be traced.');
       const body = {
         resolution,
         note: note.trim() || null,
+        batchId: livestock && resolution === 'posted_from_stock' ? batchId || null : null,
         lot:
           resolution === 'stock_found' && lot ? { code: lot.code.trim(), expiryDate: lot.expiryDate } : null,
       };
@@ -195,6 +216,10 @@ function ExceptionRow({ exception: e, canResolve }: { exception: PosException; c
       setError(null);
       void qc.invalidateQueries({ queryKey: ['pos-exceptions', tenantId] });
       void qc.invalidateQueries({ queryKey: ['inventory'] });
+      if (livestock) {
+        void qc.invalidateQueries({ queryKey: ['livestock-batches', tenantId] });
+        void qc.invalidateQueries({ queryKey: ['livestock-batch', tenantId] });
+      }
     },
     onError: (err) => {
       if (err instanceof ApiError && err.code === 'lot_required') {
@@ -228,6 +253,21 @@ function ExceptionRow({ exception: e, canResolve }: { exception: PosException; c
         <Td>
           {e.description ?? '—'}
           {e.sku && <span className="block font-mono text-xs text-ink-muted">{e.sku}</span>}
+          {e.batchId && (
+            <span className="block text-xs text-ink-muted">
+              Batch{' '}
+              {livestockAccess.read ? (
+                <Link
+                  href={`/livestock/batches/${e.batchId}`}
+                  className="font-mono text-brand-700 hover:underline"
+                >
+                  {e.batchNumber}
+                </Link>
+              ) : (
+                <span className="font-mono">{e.batchNumber}</span>
+              )}
+            </span>
+          )}
         </Td>
         <Td className="text-xs">
           {shortfall && (
@@ -268,11 +308,38 @@ function ExceptionRow({ exception: e, canResolve }: { exception: PosException; c
             <div className="space-y-3">
               <p className="text-sm text-ink-muted">{KIND_HELP[e.kind]}</p>
               <div className="max-w-xl">
-                <Field label="Note (optional)">
+                <Field
+                  label={
+                    livestock && shortfall ? 'Note (required to say it cannot be traced)' : 'Note (optional)'
+                  }
+                >
                   <Input value={note} onChange={(ev) => setNote(ev.target.value)} maxLength={500} />
                 </Field>
               </div>
-              {shortfall && lot && (
+              {shortfall && livestock && (
+                <div className="max-w-xl">
+                  <Field
+                    label="Take from batch"
+                    hint="The heads already left; any batch of this listing here can cover them."
+                  >
+                    <Select value={batchId} onChange={(ev) => setBatchId(ev.target.value)}>
+                      <option value="">
+                        {e.batchNumber
+                          ? `${e.batchNumber} (the batch the till sold from)`
+                          : 'The batch the till sold from'}
+                      </option>
+                      {batches.data?.items
+                        .filter((b) => b.id !== e.batchId)
+                        .map((b) => (
+                          <option key={b.id} value={b.id}>
+                            {b.number} · {b.onHand} on hand · {b.status.replace('_', ' ')}
+                          </option>
+                        ))}
+                    </Select>
+                  </Field>
+                </div>
+              )}
+              {shortfall && !livestock && lot && (
                 <div className="flex flex-wrap gap-3">
                   <Field label="Lot code">
                     <Input
@@ -292,7 +359,25 @@ function ExceptionRow({ exception: e, canResolve }: { exception: PosException; c
                 </div>
               )}
               <div className="flex flex-wrap gap-2">
-                {shortfall ? (
+                {shortfall && livestock ? (
+                  <>
+                    <Button
+                      busy={resolve.isPending && resolve.variables === 'posted_from_stock'}
+                      disabled={resolve.isPending}
+                      onClick={() => resolve.mutate('posted_from_stock')}
+                    >
+                      Take from batch
+                    </Button>
+                    <Button
+                      variant="secondary"
+                      busy={resolve.isPending && resolve.variables === 'acknowledged'}
+                      disabled={resolve.isPending}
+                      onClick={() => resolve.mutate('acknowledged')}
+                    >
+                      Cannot trace
+                    </Button>
+                  </>
+                ) : shortfall ? (
                   <>
                     <Button
                       busy={resolve.isPending && resolve.variables === 'posted_from_stock'}
@@ -316,7 +401,13 @@ function ExceptionRow({ exception: e, canResolve }: { exception: PosException; c
                   </Button>
                 )}
               </div>
-              {shortfall && (
+              {shortfall && livestock && (
+                <p className="text-xs text-ink-muted">
+                  Take from batch lowers that batch by the heads sold and books their cost. Cannot trace
+                  closes the item without stock; give the reason in the note.
+                </p>
+              )}
+              {shortfall && !livestock && (
                 <p className="text-xs text-ink-muted">
                   Take from stock once the goods have arrived (by transfer or receipt). Record as found when
                   the stock was there but not recorded: it is added with reason “found” (needs

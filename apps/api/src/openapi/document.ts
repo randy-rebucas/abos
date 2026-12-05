@@ -1224,6 +1224,11 @@ ROUTES.push(
     query: c.posItemQuery,
     response: z.object({ items: z.array(c.posItem) }),
   }),
+  pos('get', '/pos/livestock-batches', 'Saleable batches of a listing at the terminal, oldest first', {
+    permission: 'pos.sell',
+    query: c.saleableBatchQuery,
+    response: c.saleableBatchList,
+  }),
   pos('get', '/cash-sessions', 'Cash sessions, newest first', {
     permission: POS_READ,
     query: c.sessionQuery,
@@ -1891,6 +1896,37 @@ ROUTES.push(
     idempotent: true,
     body: c.voidMortalityRequest,
     response: c.mortality,
+  }),
+  // Milestone 6b: livestock trade
+  ls('get', '/livestock/transfers', 'Moves of animals between tanks, newest first', {
+    permission: [...L_READ, 'tanks.read'],
+    query: c.tankTransferQuery,
+    response: c.livestockTransferPage,
+  }),
+  ls('post', '/livestock/transfers', 'Move animals of a batch from one tank to another', {
+    permission: 'livestock.transfer',
+    idempotent: true,
+    body: c.createTankTransferRequest,
+    response: c.livestockTransfer,
+  }),
+  ls('get', '/livestock/transfers/{id}', 'A tank transfer', {
+    permission: [...L_READ, 'tanks.read'],
+    response: c.livestockTransfer,
+  }),
+  ls('get', '/livestock/write-downs', 'Write-downs of batch value, newest first', {
+    permission: L_READ,
+    query: c.writeDownQuery,
+    response: c.livestockWriteDownPage,
+  }),
+  ls('post', '/livestock/write-downs', 'Lower the value of a batch without changing its heads', {
+    permission: 'livestock.adjust',
+    idempotent: true,
+    body: c.createWriteDownRequest,
+    response: c.livestockWriteDown,
+  }),
+  ls('get', '/livestock/write-downs/{id}', 'A write-down', {
+    permission: L_READ,
+    response: c.livestockWriteDown,
   }),
   plat('get', '/platform/species', 'Species knowledge records, drafts included', {
     permission: 'platform.knowledge.manage',

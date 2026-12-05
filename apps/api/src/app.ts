@@ -26,6 +26,12 @@ import { LivestockLedger } from './livestock/common.js';
 import { ItemsController, ItemsService } from './livestock/items.js';
 import { ListingsController, ListingsService } from './livestock/listings.js';
 import { MortalityController, MortalityService } from './livestock/mortality.js';
+import {
+  TankTransfersController,
+  TankTransfersService,
+  WriteDownsController,
+  WriteDownsService,
+} from './livestock/moves.js';
 import { LivestockSettingsController, LivestockSettingsService } from './livestock/settings.js';
 import { TanksController, TanksService } from './tanks/tanks.js';
 import { PlatformKnowledgeController, PlatformKnowledgeService } from './platform/knowledge.js';
@@ -129,6 +135,8 @@ class AppModule {
         BatchesController,
         ItemsController,
         MortalityController,
+        TankTransfersController,
+        WriteDownsController,
         PosSettingsController,
         OfflineController,
         ExceptionsController,
@@ -190,6 +198,8 @@ class AppModule {
         BatchesService,
         ItemsService,
         MortalityService,
+        TankTransfersService,
+        WriteDownsService,
         ImportsService,
         PosSettingsService,
         TerminalsService,

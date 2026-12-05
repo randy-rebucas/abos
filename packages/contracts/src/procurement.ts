@@ -118,6 +118,11 @@ export const supplierPerformance = z.object({
   rejectRate: z.number().nullable(),
   /** Returned ÷ received. */
   returnRate: z.number().nullable(),
+  /** Livestock heads dead on arrival, and their share of heads delivered (live + rejected + dead). */
+  deadOnArrival: z.number().int(),
+  deadOnArrivalRate: z.number().nullable(),
+  /** Supplier claim value of the dead heads at the line cost. */
+  deadOnArrivalValue: z.number().int(),
   averageLeadTimeDays: z.number().nullable(),
   purchasedValue: z.number().int(),
   currency: z.string(),
@@ -137,12 +142,27 @@ export const PURCHASE_ORDER_STATUSES = [
 ] as const;
 export const purchaseOrderStatus = z.enum(PURCHASE_ORDER_STATUSES);
 
-const poLineInput = z.object({
-  variantId: uuid,
-  quantity,
-  /** Omit to use the supplier's price for the variant. */
-  unitCost: minorAmount.optional(),
-});
+/** Exactly one of a product variant or a livestock species listing (whole heads). */
+const poLineInput = z
+  .object({
+    variantId: uuid.nullable().default(null),
+    listingId: uuid.nullable().default(null),
+    quantity,
+    /** Omit to use the supplier's price for the variant (required for livestock). */
+    unitCost: minorAmount.optional(),
+  })
+  .refine((l) => (l.variantId === null) !== (l.listingId === null), {
+    message: 'Choose a product or a livestock listing.',
+    path: ['variantId'],
+  })
+  .refine((l) => l.listingId === null || Number.isInteger(l.quantity), {
+    message: 'Livestock is ordered in whole heads.',
+    path: ['quantity'],
+  })
+  .refine((l) => l.listingId === null || l.unitCost !== undefined, {
+    message: 'Enter the cost per head.',
+    path: ['unitCost'],
+  });
 
 export const createPurchaseOrderRequest = z.object({
   supplierId: uuid,
@@ -186,7 +206,9 @@ export const purchaseOrder = z.object({
   lines: z.array(
     z.object({
       id: uuid,
-      variantId: uuid,
+      /** Products have a variant; livestock lines have a species listing (sku is its code). */
+      variantId: uuid.nullable(),
+      listingId: uuid.nullable(),
       sku: z.string(),
       productName: z.string(),
       variantName: z.string().nullable(),
@@ -300,19 +322,40 @@ export const CHARGE_KINDS = ['freight', 'duties', 'brokerage', 'insurance', 'han
 export const chargeKind = z.enum(CHARGE_KINDS);
 export const chargeAllocation = z.enum(['value', 'quantity']);
 
-export const receiptLineInput = z.object({
-  purchaseOrderLineId: uuid.nullable().default(null),
-  variantId: uuid,
-  /** Accepted into stock. */
-  receivedQuantity: quantityOrZero,
-  /** Refused at inspection (damaged, wrong item); not stocked, counts against the supplier. */
-  rejectedQuantity: quantityOrZero.default(0),
-  condition: itemCondition.default('good'),
-  inspectionNotes: optText(1000).default(null),
-  unitCost: minorAmount,
-  /** Required for lot-tracked products when anything is accepted. */
-  lot: lotInput.nullable().default(null),
-});
+export const receiptLineInput = z
+  .object({
+    purchaseOrderLineId: uuid.nullable().default(null),
+    /** Exactly one of a product variant or a livestock species listing. */
+    variantId: uuid.nullable().default(null),
+    listingId: uuid.nullable().default(null),
+    /** Accepted into stock (livestock: live heads accepted). */
+    receivedQuantity: quantityOrZero,
+    /** Refused at inspection (damaged, wrong item); not stocked, counts against the supplier. */
+    rejectedQuantity: quantityOrZero.default(0),
+    /** Livestock only: heads that arrived dead. Never stocked; a claim against the supplier. */
+    deadOnArrival: z.number().int().min(0).max(1_000_000).default(0),
+    /** Livestock only: the tank the accepted heads go into (null: not in a tank yet). */
+    tankId: uuid.nullable().default(null),
+    condition: itemCondition.default('good'),
+    inspectionNotes: optText(1000).default(null),
+    unitCost: minorAmount,
+    /** Required for lot-tracked products when anything is accepted. */
+    lot: lotInput.nullable().default(null),
+  })
+  .refine((l) => (l.variantId === null) !== (l.listingId === null), {
+    message: 'Choose a product or a livestock listing.',
+    path: ['variantId'],
+  })
+  .refine((l) => l.listingId !== null || (l.deadOnArrival === 0 && l.tankId === null), {
+    message: 'Dead on arrival and tanks are for livestock lines.',
+    path: ['deadOnArrival'],
+  })
+  .refine(
+    (l) =>
+      l.listingId === null ||
+      (Number.isInteger(l.receivedQuantity) && Number.isInteger(l.rejectedQuantity) && l.lot === null),
+    { message: 'Livestock is received in whole heads, without lots.', path: ['receivedQuantity'] },
+  );
 export const receiptChargeInput = z.object({
   kind: chargeKind,
   description: optText(200).default(null),
@@ -377,7 +420,8 @@ export const goodsReceipt = z.object({
     z.object({
       id: uuid,
       purchaseOrderLineId: uuid.nullable(),
-      variantId: uuid,
+      variantId: uuid.nullable(),
+      listingId: uuid.nullable(),
       sku: z.string(),
       productName: z.string(),
       variantName: z.string().nullable(),
@@ -399,6 +443,12 @@ export const goodsReceipt = z.object({
       totalCost: z.number().int(),
       /** Already returned to the supplier. */
       returnedQuantity: z.number(),
+      /** Livestock: heads dead on arrival (a supplier claim), the tank, and the batch made on posting. */
+      deadOnArrival: z.number().int(),
+      tankId: uuid.nullable(),
+      tankCode: z.string().nullable(),
+      batchId: uuid.nullable(),
+      batchNumber: z.string().nullable(),
     }),
   ),
   charges: z.array(

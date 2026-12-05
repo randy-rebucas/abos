@@ -11,6 +11,7 @@ import { StatusBadge } from '@/components/status-badge';
 import {
   Alert,
   BackLink,
+  Badge,
   Button,
   Card,
   EmptyState,
@@ -170,7 +171,9 @@ export default function PurchaseOrderPage() {
                 return (
                   <tr key={l.id}>
                     <Td>
-                      <div className="font-medium">{variantLabel(l)}</div>
+                      <div className="font-medium">
+                        {variantLabel(l)} {l.listingId && <Badge tone="brand">livestock</Badge>}
+                      </div>
                       <div className="font-mono text-xs text-ink-muted">
                         {l.sku}
                         {l.supplierSku && ` · supplier ${l.supplierSku}`}
@@ -215,6 +218,7 @@ function DraftEditor({
     po.lines.map((l) => ({
       key: l.id,
       variantId: l.variantId,
+      listingId: l.listingId,
       label: variantLabel(l),
       sku: l.sku,
       stockUnit: l.stockUnit,

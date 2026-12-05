@@ -28,6 +28,7 @@ import type { AppRequest } from '../common/request.js';
 import { type TenantCtx, TenantScope } from '../common/tenant-scope.js';
 import { ZodPipe } from '../common/zod.pipe.js';
 import { idCursor, LedgerService, lineValue, qtyText, toMilli } from '../inventory/ledger.js';
+import { loadListings } from '../livestock/common.js';
 import { assertSupplier, PROCUREMENT } from './suppliers.js';
 
 type LineInput = z.infer<typeof createPurchaseOrderRequest>['lines'][number];
@@ -217,7 +218,12 @@ export class PurchaseOrdersService {
     const variants = await this.ledger.variants(
       tx,
       ctx,
-      lines.map((l) => l.variantId),
+      lines.flatMap((l) => (l.variantId ? [l.variantId] : [])),
+    );
+    const listings = await loadListings(
+      tx,
+      ctx,
+      lines.flatMap((l) => (l.listingId ? [l.listingId] : [])),
     );
     const prices = await tx.execute<{ variant_id: string; unit_cost: string }>(sql`
       select variant_id, unit_cost from supplier_products
@@ -226,7 +232,18 @@ export class PurchaseOrdersService {
     let total = 0;
     let sort = 0;
     for (const l of lines) {
-      const v = variants.get(l.variantId)!;
+      if (l.listingId) {
+        // Livestock (ADR-029): whole heads at the cost per head entered on the order.
+        const listing = listings.get(l.listingId)!;
+        if (!listing.active) throw new AppError('validation_failed', `${listing.code} is archived.`);
+        const lt = l.quantity * l.unitCost!;
+        total += lt;
+        await tx.execute(sql`
+          insert into purchase_order_lines (tenant_id, purchase_order_id, listing_id, quantity, unit_cost, line_total, sort_order)
+          values (${ctx.tenantId}::uuid, ${id}::uuid, ${listing.id}::uuid, ${l.quantity}::numeric, ${l.unitCost!}, ${lt}, ${sort++})`);
+        continue;
+      }
+      const v = variants.get(l.variantId!)!;
       const cost = l.unitCost ?? priceOf.get(v.id);
       if (cost === undefined)
         throw new AppError(
@@ -276,7 +293,8 @@ export class PurchaseOrdersService {
     if (!r) throw new AppError('not_found');
     const lines = await tx.execute<{
       id: string;
-      variant_id: string;
+      variant_id: string | null;
+      listing_id: string | null;
       sku: string;
       product_name: string;
       variant_name: string | null;
@@ -289,12 +307,15 @@ export class PurchaseOrdersService {
       received_quantity: string;
       rejected_quantity: string;
     }>(sql`
-      select pl.id, pl.variant_id, v.sku, p.name as product_name, v.name as variant_name, p.stock_unit, p.track_expiry,
+      select pl.id, pl.variant_id, pl.listing_id, coalesce(v.sku, sl.code) as sku,
+             coalesce(p.name, sl.name) as product_name, v.name as variant_name,
+             coalesce(p.stock_unit, 'piece') as stock_unit, coalesce(p.track_expiry, false) as track_expiry,
              sp.supplier_sku, pl.quantity, pl.unit_cost, pl.line_total, pl.received_quantity, pl.rejected_quantity
       from purchase_order_lines pl
       join purchase_orders po on po.id = pl.purchase_order_id
-      join product_variants v on v.id = pl.variant_id
-      join products p on p.id = v.product_id
+      left join product_variants v on v.id = pl.variant_id
+      left join products p on p.id = v.product_id
+      left join species_listings sl on sl.id = pl.listing_id
       left join supplier_products sp on sp.supplier_id = po.supplier_id and sp.variant_id = pl.variant_id
       where pl.purchase_order_id = ${id}::uuid order by pl.sort_order, pl.id`);
     const { lineCount: _a, receivedShare: _b, ...rest } = head(r);
@@ -303,6 +324,7 @@ export class PurchaseOrdersService {
       lines: lines.map((l) => ({
         id: l.id,
         variantId: l.variant_id,
+        listingId: l.listing_id,
         sku: l.sku,
         productName: l.product_name,
         variantName: l.variant_name,

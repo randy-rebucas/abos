@@ -141,6 +141,27 @@
       "when": 1796447851687,
       "tag": "0019_livestock_security",
       "breakpoints": true
+    },
+    {
+      "idx": 20,
+      "version": "7",
+      "when": 1796450293684,
+      "tag": "0020_livestock_trade",
+      "breakpoints": true
+    },
+    {
+      "idx": 21,
+      "version": "7",
+      "when": 1796450324296,
+      "tag": "0021_livestock_trade_security",
+      "breakpoints": true
+    },
+    {
+      "idx": 22,
+      "version": "7",
+      "when": 1796451516336,
+      "tag": "0022_livestock_exceptions",
+      "breakpoints": true
     }
   ]
 }

@@ -4,7 +4,7 @@ Where the build stands, so work can resume in any session. Update this file at t
 
 - **Spec:** [spec/abos-spec.md](spec/abos-spec.md) (verbatim from the owner). Interpretations and gaps: [spec/spec-notes.md](spec/spec-notes.md).
 - **Plan:** [architecture/roadmap.md](architecture/roadmap.md), milestone by milestone.
-- **Last updated:** 2026-12-05, Milestone 6a (livestock core and species knowledge) done. Next: Milestone 6b (livestock trade: receiving on POs, POS, tank transfers, write-downs).
+- **Last updated:** 2026-12-05, Milestone 6b (livestock trade) done. Next: Milestone 7 (see the roadmap); confirm its open decisions first.
 
 ## Milestone status
 
@@ -20,7 +20,7 @@ Where the build stands, so work can resume in any session. Update this file at t
 | 5b | Finance: the books | Done (2026-12-05) |
 | 5c | Finance: reports | Done (2026-12-05) |
 | 6a | Livestock core and species knowledge | Done (2026-12-05) |
-| 6b | Livestock trade | Not started |
+| 6b | Livestock trade | Done (2026-12-05) |
 | 7–13 | See roadmap | Not started |
 
 ## Decisions confirmed
@@ -43,7 +43,7 @@ Where the build stands, so work can resume in any session. Update this file at t
 | 2026-12-05 | Milestone 5b is split: 5b the books (chart of accounts, automatic and manual journals, monthly lock, expenses, supplier payments, trial balance); 5c the reports (P&L, balance sheet, cash flow, branch profitability, sales and VAT summaries). Expenses are simple: category mapped to an account, branch, amount with input VAT, paid now (cash drawer, bank, e-wallet) or left as a bill, optional receipt photo, no approval; voids reverse. Payables: supplier payments (full or partial, cash or bank) against open supplier invoices, oldest first or chosen, payables aging, purchase returns become supplier credits; withholding tax (EWT) is a manual journal for now. An automatic journal for a locked month is dated the first day of the first open month, keeping the original date as a reference. |
 | 2026-12-05 | Milestone 5c reports: basic reports (every plan, `reports.basic`) are P&L, balance sheet, sales summary and VAT summary; advanced reports (Professional and up, `reports.advanced`) are cash flow, branch profitability and period comparisons. Cash flow uses the direct method (money in and out of cash, bank and e-wallet accounts grouped by cause). Branch profitability shows overheads without a branch in an "Unassigned" column, with an optional spread over branches by share of sales. Statements can compare with the previous period and the same period last year; every report downloads as CSV and has a print layout (browser Save as PDF). |
 | 2026-12-05 | D-5: both mortality policies, chosen per tenant; new tenants default to **expense as loss** (the owner confirms with an accountant). D-8: Milestone 6 builds the species knowledge structure and control-plane curation tools with a source on every fact; **nothing is seeded**, and shops can list species before they are curated. Milestone 6 is split: 6a species (global and tenant listings), tanks, batches and the livestock ledger, quarantine and status, mortality with costing and journals, individual animals; 6b receiving livestock on POs and goods receipts, livestock on the POS (online and offline), tank transfers and write-downs. Quarantine is required by default (14 days, per tenant and species group), waivable per species group; early release needs a permission and a reason. |
-
+| 2026-12-05 | Milestone 6b: dead-on-arrival heads never enter stock; they are recorded on the receipt line as a supplier claim (shown on supplier performance) and only live heads are valued. The POS takes the oldest saleable batch at the branch (FIFO) and the cashier may choose another batch or tank; quarantined, on-hold and sick batches are never offered. Offline tills sell livestock from their last-synced saleable batches; on sync, lines whose batch is no longer saleable or lacks heads go to the reconciliation queue. Livestock returns refund the customer but never restock saleable stock: the cost is booked as a loss, and a returned live animal may optionally go into a new quarantine batch. |
 ## Open decisions
 
 Each lists the recommended default. Confirm or change it before the milestone that needs it.
@@ -380,6 +380,61 @@ Known limits:
 - The new screens were typechecked and built but not clicked through in a browser.
 - `GET /livestock/items` has no paging; the sire and dam pickers load every animal of the business. Listing pickers load at most 100 (the new-batch form can search).
 
+## Milestone 6b: livestock trade (2026-12-05)
+
+Built (ADR-029; migrations 0020, 0021 and 0022):
+
+- **Purchase orders and receipts:**
+  - A PO or receipt line is a product variant or a species listing. Livestock lines take whole heads and a unit cost, and no lots.
+  - A receipt line records heads accepted, rejected and dead on arrival, plus a tank in the receipt's warehouse.
+  - Posting creates one batch per accepted line (`origin = 'purchase'`, in quarantine unless the group is waived), valued at goods plus landed cost. Tracked listings get tagged animals (`LB-…-NN`). The journal debits 1220.
+  - Dead-on-arrival heads never enter stock. They emit `livestock.dead_on_arrival`, and supplier performance shows their count, rate and value.
+  - Supplier returns refuse livestock lines.
+- **POS:**
+  - A sale line has exactly one stock source: a variant, or a listing with a batch (and an animal when tracked).
+  - Without a batch, the server takes the oldest saleable batches at the till's warehouse and splits the line per batch. The cashier may name a batch, a tank or an animal (`GET /pos/livestock-batches`).
+  - Non-saleable batches are refused (`batch_not_saleable`), also by `app_post_livestock`. Livestock lines take the shelf price, with no promotions or price lists.
+  - Cost of sales is the weighted-average cost; a void writes `sale_void` movements.
+  - **Offline:** the pack carries saleable batches. On sync, lines a batch can no longer cover open a `stock_shortfall` exception with the listing and batch. The manager takes the heads from any batch of the listing in that warehouse (`posted_from_stock` with `batchId`) or acknowledges with a note; `stock_found` is refused for livestock.
+  - **Returns:** refunded, never restocked. The optional `requarantine` (with a tank) puts the animal into a new quarantine batch (`origin = 'return'`) at its share of the sale cost, through `return_in`.
+- **Tank transfers** (`/livestock/transfers`, `LT-`, idempotent, new permission `livestock.transfer`): heads move between tanks of the batch's warehouse. Value and head count are unchanged.
+- **Write-downs** (`/livestock/write-downs`, `LW-`, idempotent, `livestock.adjust`): value comes off a batch, booked Dr 5040 Livestock write-downs (new account, seeded and backfilled) and Cr 1220.
+- **Ledger:** `app_post_livestock` takes 10 arguments (adds the source line and the destination tank) and checks each new source document and its permission.
+- **Reports:** sales by product and category include livestock lines (by listing, or a "Livestock" category).
+- **Web-admin** (built by a sub-agent, typechecked and built):
+  - Livestock lines on POs and receipts (DOA, tank, batch link), and DOA on supplier performance.
+  - The till: batch, tank and animal picker; FIFO; the offline till sells from pack batches.
+  - Refunds with "Put back into quarantine"; livestock shortfalls on the exceptions screen.
+  - Tank move and write-down lists, details and batch actions; finance labels.
+
+Checked:
+
+- `pnpm test`: 273 tests pass (contracts 7, security 4, database 32, API 220, worker 5, bridge 5).
+- New API tests (`apps/api/test/livestock-trade.test.ts`, 11):
+  - Receiving with DOA, rejected heads, landed cost and the journal; supplier performance.
+  - The batch picker; FIFO split and its cost journal.
+  - Refusing quarantined batches and carts the stock cannot cover; batch and tank override.
+  - Voids; tracked animals.
+  - Returns with and without requarantine, and their journals.
+  - Transfers, by permission and across tenants; write-downs and their journal.
+  - The offline shortfall settled from a quarantined batch.
+- Ledger totals and tank positions match their movements after every step.
+- `pnpm typecheck`, `pnpm depcheck` and the web build pass. Prettier is clean, and `docs/api/openapi.json` was regenerated.
+- Fixed along the way:
+  - An offline sync of a livestock-only sale built an empty `in ()`.
+  - The 0009 shortfall check required a variant; 0022 widens it.
+  - The circular import between POS sales and exceptions.
+
+Known limits:
+
+- Dead-on-arrival claims are recorded but produce no supplier debit note, and livestock cannot be returned to a supplier.
+- There are no shipments or acclimation times on livestock receipt lines.
+- The PO/receipt listing picker and the exceptions batch picker need `livestock.read`. A buyer with procurement permissions only sees existing livestock lines.
+- The offline pack has no tank per batch, so offline sales cannot name a tank.
+- A partial return of a multi-head line values a requarantined animal at the line's average sale cost.
+- The new screens were typechecked and built but not clicked through in a browser.
+- The dev database got the corrected `app_post_livestock` by hand, because 0021 was edited before commit. A fresh `pnpm db:reset` gives the same result.
+
 ## Environment facts (checked 2026-12-04)
 
 - To run: see "Commands" in [../CLAUDE.md](../CLAUDE.md). Docker Desktop must be running.
@@ -400,3 +455,4 @@ Known limits:
 | 2026-12-05 | Milestone 5b finance, the books (5b/5c split; simple expenses with receipt photo; supplier payments and aging; locked-month entries go to the first open day) | Code above, 230 tests pass; commit "Milestone 5b: finance, the books" |
 | 2026-12-05 | Milestone 5c finance reports (basic/advanced by plan; direct cash flow; unassigned overheads with optional spread; comparisons, CSV and print) | Code above, 242 tests pass; commit "Milestone 5c: finance reports" |
 | 2026-12-05 | Milestone 6a livestock core (D-5 both policies, default expense; D-8 curation tools, no seed; Milestone 6 split; quarantine required, waivable per group) | Code above, 262 tests pass; commit "Milestone 6a: livestock core and species knowledge" |
+| 2026-12-05 | Milestone 6b livestock trade (DOA as a supplier claim; FIFO with override; offline reconciliation; returns refunded, optional requarantine) | Code above, 273 tests pass; commit "Milestone 6b: livestock trade" |

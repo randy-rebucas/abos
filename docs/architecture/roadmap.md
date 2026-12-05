@@ -177,3 +177,17 @@ Decisions confirmed with the owner on 2026-12-05: both mortality policies, per t
 
 - Receiving with inspection and livestock on the POS moved to Milestone 6b, with tank transfers and write-downs.
 - Batches start as opening stock only until 6b; there is no 'received' status: new stock starts in quarantine (or saleable when the group is waived). A 'sick' status was added.
+
+## Milestone 6b: livestock trade (done 2026-12-05)
+
+Decisions confirmed with the owner on 2026-12-05: dead-on-arrival heads are a supplier claim and never enter stock; the POS takes the oldest saleable batch (FIFO) and the cashier may choose another batch or tank; offline tills sell from their last-synced saleable batches and shortfalls go to reconciliation; livestock returns are refunded, never restocked as saleable, with an optional new quarantine batch.
+
+1. **Receiving (ADR-029):** livestock lines on purchase orders and goods receipts, with dead-on-arrival, rejected heads and a tank; posting creates batches valued with landed cost; DOA on supplier performance.
+2. **POS:** livestock on the till (online and offline) with FIFO batch picking, batch, tank and animal override, voids, returns with optional requarantine, and livestock shortfall reconciliation.
+3. **Moves and value:** tank transfers and write-downs with journals.
+4. **Web-admin:** livestock lines on POs, receipts and the till; transfer and write-down screens; exception, return and supplier screens updated.
+
+### What changed from this plan
+
+- Livestock cannot be returned to suppliers yet; DOA claims are recorded but do not produce debit notes.
+- Shipments and acclimation times on the receipt line were not added; inspection notes and condition cover them for now.

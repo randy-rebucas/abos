@@ -616,19 +616,22 @@ export class ReportsService {
 
         if (q.groupBy === 'category' || q.groupBy === 'product') {
           const byCategory = q.groupBy === 'category';
-          const keyExpr = byCategory ? sql`p.category_id` : sql`l.variant_id`;
+          // Livestock lines have no product: they group under their listing, or one Livestock category.
+          const keyExpr = byCategory
+            ? sql`coalesce(p.category_id::text, case when l.listing_id is not null then 'livestock' end)`
+            : sql`coalesce(l.variant_id, l.listing_id)`;
           const labelExpr = byCategory
-            ? sql`coalesce(c.name, 'No category')`
+            ? sql`min(case when l.listing_id is not null and p.id is null then 'Livestock' else coalesce(c.name, 'No category') end)`
             : sql`min(l.sku) || ' ' || min(l.description)`;
           const sold = await tx.execute<Record<string, string | null>>(sql`
             select ${keyExpr}::text as key, ${labelExpr} as label, count(*) as transactions,
                    sum(l.quantity) as quantity, sum(l.gross) as gross, sum(l.discount) as discounts,
                    sum(l.vat_exemption) as vat_exemption, sum(l.net) as net, sum(l.vat) as vat
             from sale_lines l join sales s on s.id = l.sale_id
-            join product_variants v on v.id = l.variant_id join products p on p.id = v.product_id
+            left join product_variants v on v.id = l.variant_id left join products p on p.id = v.product_id
             left join product_categories c on c.id = p.category_id
             where s.status = 'completed' and ${saleScope}
-            group by ${keyExpr}${byCategory ? sql`, c.name` : sql``}`);
+            group by 1`);
           for (const s of sold) {
             const r = row(s.key ?? null, s.label ?? '');
             r.transactions += n(s.transactions);
@@ -644,10 +647,10 @@ export class ReportsService {
                    sum(rl.amount) as amount, sum(rl.vat) as vat
             from sale_return_lines rl join sale_returns r on r.id = rl.return_id
             join sale_lines l on l.id = rl.sale_line_id
-            join product_variants v on v.id = l.variant_id join products p on p.id = v.product_id
+            left join product_variants v on v.id = l.variant_id left join products p on p.id = v.product_id
             left join product_categories c on c.id = p.category_id
             where ${returnScope}
-            group by ${keyExpr}${byCategory ? sql`, c.name` : sql``}`);
+            group by 1`);
           for (const b of back) {
             const r = row(b.key ?? null, b.label ?? '');
             r.quantity -= n(b.quantity);

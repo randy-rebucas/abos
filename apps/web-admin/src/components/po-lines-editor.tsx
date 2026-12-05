@@ -6,12 +6,15 @@ import { Trash2 } from 'lucide-react';
 import { api } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
 import { formatMoney, moneyInput, parseMoney, parseQty } from '@/lib/format';
-import { EmptyState, Input, Table, Td, Button } from './ui';
+import { parseHeads, useListings, useLivestockAccess } from '@/lib/livestock';
+import { Badge, Button, EmptyState, Field, Input, Select, Table, Td } from './ui';
 import { VariantPicker, variantLabel } from './variant-picker';
 
 export interface PoLine {
   key: string;
-  variantId: string;
+  /** Exactly one of a product variant or a livestock species listing. */
+  variantId: string | null;
+  listingId: string | null;
   label: string;
   sku: string;
   stockUnit: string;
@@ -24,6 +27,13 @@ export interface PoLine {
 export function poLinesBody(lines: PoLine[]) {
   if (lines.length === 0) throw new Error('Add at least one product.');
   return lines.map((l, i) => {
+    if (l.listingId) {
+      const heads = parseHeads(l.quantity);
+      if (heads === null) throw new Error(`Line ${i + 1} (${l.label}): enter whole heads above zero.`);
+      const cost = parseMoney(l.unitCost);
+      if (cost === null) throw new Error(`Line ${i + 1} (${l.label}): enter the cost per head.`);
+      return { listingId: l.listingId, quantity: heads, unitCost: cost };
+    }
     const quantity = parseQty(l.quantity);
     if (quantity === null || quantity <= 0)
       throw new Error(`Line ${i + 1} (${l.label}): enter a quantity above zero.`);
@@ -56,7 +66,11 @@ export function PoLinesEditor({
   const auth = useAuth();
   const currency = auth.tenant?.tenant.baseCurrency ?? 'PHP';
   const prices = useSupplierPrices(supplierId);
-  const priceOf = (variantId: string) => prices.data?.items.find((p) => p.variantId === variantId);
+  const livestock = useLivestockAccess();
+  const canLivestock = auth.has('livestock.basic') && livestock.read;
+  const listings = useListings('', 'active', canLivestock);
+  const priceOf = (variantId: string | null) =>
+    variantId ? prices.data?.items.find((p) => p.variantId === variantId) : undefined;
   const set = (key: string, patch: Partial<PoLine>) =>
     onChange(lines.map((l) => (l.key === key ? { ...l, ...patch } : l)));
   const total = lines.reduce((sum, l) => {
@@ -68,7 +82,7 @@ export function PoLinesEditor({
   return (
     <div className="space-y-4">
       <VariantPicker
-        excludeIds={lines.map((l) => l.variantId)}
+        excludeIds={lines.flatMap((l) => (l.variantId ? [l.variantId] : []))}
         onPick={(v) => {
           const price = priceOf(v.variantId);
           onChange([
@@ -76,6 +90,7 @@ export function PoLinesEditor({
             {
               key: crypto.randomUUID(),
               variantId: v.variantId,
+              listingId: null,
               label: variantLabel(v),
               sku: v.sku,
               stockUnit: v.stockUnit,
@@ -85,8 +100,43 @@ export function PoLinesEditor({
           ]);
         }}
       />
+      {canLivestock && (
+        <div className="max-w-md">
+          <Field label="Add livestock" hint="A species listing, ordered in whole heads at a cost per head.">
+            <Select
+              value=""
+              onChange={(e) => {
+                const l = listings.data?.items.find((x) => x.id === e.target.value);
+                if (!l) return;
+                onChange([
+                  ...lines,
+                  {
+                    key: crypto.randomUUID(),
+                    variantId: null,
+                    listingId: l.id,
+                    label: l.name,
+                    sku: l.code,
+                    stockUnit: 'heads',
+                    quantity: '',
+                    unitCost: '',
+                  },
+                ]);
+              }}
+            >
+              <option value="">Choose a listing…</option>
+              {listings.data?.items
+                .filter((l) => !lines.some((x) => x.listingId === l.id))
+                .map((l) => (
+                  <option key={l.id} value={l.id}>
+                    {l.code} · {l.name}
+                  </option>
+                ))}
+            </Select>
+          </Field>
+        </div>
+      )}
       {lines.length === 0 ? (
-        <EmptyState title="No products added" />
+        <EmptyState title="No lines added" />
       ) : (
         <>
           <Table head={['Product', 'Quantity', `Unit cost (${currency})`, 'Supplier price', 'Remove']}>
@@ -95,7 +145,9 @@ export function PoLinesEditor({
               return (
                 <tr key={l.key}>
                   <Td>
-                    <div className="font-medium">{l.label}</div>
+                    <div className="font-medium">
+                      {l.label} {l.listingId && <Badge tone="brand">livestock</Badge>}
+                    </div>
                     <div className="font-mono text-xs text-ink-muted">
                       {l.sku}
                       {price?.supplierSku && ` · supplier ${price.supplierSku}`}
@@ -106,7 +158,7 @@ export function PoLinesEditor({
                       aria-label={`Quantity of ${l.sku}`}
                       value={l.quantity}
                       onChange={(e) => set(l.key, { quantity: e.target.value })}
-                      inputMode="decimal"
+                      inputMode={l.listingId ? 'numeric' : 'decimal'}
                       placeholder={l.stockUnit}
                       className="w-28"
                       required
@@ -120,10 +172,13 @@ export function PoLinesEditor({
                       inputMode="decimal"
                       placeholder={price ? 'Supplier price' : '0.00'}
                       className="w-32"
+                      required={l.listingId !== null}
                     />
                   </Td>
                   <Td className="whitespace-nowrap text-xs text-ink-muted">
-                    {price ? (
+                    {l.listingId ? (
+                      'Per head'
+                    ) : price ? (
                       <>
                         {formatMoney(price.unitCost, currency)}
                         {price.minOrderQuantity !== null && <div>min. {price.minOrderQuantity}</div>}

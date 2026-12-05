@@ -18,8 +18,18 @@ import { ZodPipe } from '../common/zod.pipe.js';
 import { LedgerService, qtyText, toMilli } from '../inventory/ledger.js';
 import { postAccount, postPoints } from '../crm/common.js';
 import { postSaleReturn } from '../finance/posting.js';
-import { iso, loadSettings, loadTerminal, lockKey, nextPosNumber, openSessionOf, POS } from './common.js';
-import { openShortfalls } from './exceptions.js';
+import { createBatch, LivestockLedger, loadListings } from '../livestock/common.js';
+import {
+  businessDate,
+  iso,
+  loadSettings,
+  loadTerminal,
+  lockKey,
+  openShortfalls,
+  nextPosNumber,
+  openSessionOf,
+  POS,
+} from './common.js';
 import { mulDiv, refundShare } from './pricing.js';
 import { receiptHeader } from './sales.js';
 
@@ -37,6 +47,7 @@ export class ReturnsService {
   constructor(
     @Inject(TenantScope) private readonly scope: TenantScope,
     @Inject(LedgerService) private readonly ledger: LedgerService,
+    @Inject(LivestockLedger) private readonly livestock: LivestockLedger,
   ) {}
 
   create(req: AppRequest, input: CreateReturn): Promise<SaleReturn> {
@@ -64,13 +75,16 @@ export class ReturnsService {
           throw new AppError('validation_failed', 'Settle the stock shortfall on this sale first.');
 
         const lines = await tx.execute<LineRow>(sql`
-          select l.id, l.variant_id, l.quantity, l.net, l.vatable, l.vat, l.vat_exempt, l.zero_rated, p.kind,
+          select l.id, l.variant_id, l.listing_id, l.item_id, l.quantity, l.net, l.vatable, l.vat, l.vat_exempt,
+                 l.zero_rated, coalesce(p.kind, 'livestock') as kind,
+                 case when l.listing_id is not null then coalesce((select -sum(m.value) from livestock_movements m
+                   where m.source_line_id = l.id and m.type = 'sale'), 0) end as livestock_cost,
                  coalesce(r.quantity, 0) as r_quantity, coalesce(r.net, 0) as r_net,
                  coalesce(r.vatable, 0) as r_vatable, coalesce(r.vat, 0) as r_vat,
                  coalesce(r.vat_exempt, 0) as r_vat_exempt, coalesce(r.zero_rated, 0) as r_zero_rated
           from sale_lines l
-          join product_variants v on v.id = l.variant_id
-          join products p on p.id = v.product_id
+          left join product_variants v on v.id = l.variant_id
+          left join products p on p.id = v.product_id
           left join lateral (
             select sum(rl.quantity) as quantity, sum(rl.amount) as net, sum(rl.vatable) as vatable, sum(rl.vat) as vat,
                    sum(rl.vat_exempt) as vat_exempt, sum(rl.zero_rated) as zero_rated
@@ -86,6 +100,12 @@ export class ReturnsService {
           const left = toMilli(l.quantity) - toMilli(l.r_quantity);
           if (milli > left)
             throw new AppError('return_exceeds_sale', undefined, { saleLineId: l.id, left: left / 1000 });
+          if (l.kind !== 'livestock' && (i.requarantine || i.tankId))
+            throw new AppError('validation_failed', 'Only animals go back into quarantine.', {
+              saleLineId: l.id,
+            });
+          if (l.kind === 'livestock' && milli % 1000 !== 0)
+            throw new AppError('validation_failed', 'Return whole animals.', { saleLineId: l.id });
           const share = refundShare(
             {
               milli: toMilli(l.quantity),
@@ -129,19 +149,64 @@ export class ReturnsService {
         const returnId = rows[0]!.id;
 
         let restockValue = 0;
+        const listings = await loadListings(
+          tx,
+          ctx,
+          planned.flatMap((p) => (p.input.requarantine && p.line.listing_id ? [p.line.listing_id] : [])),
+        );
         for (const p of planned) {
+          const livestock = p.line.kind === 'livestock';
+          // Livestock never goes back to saleable stock (ADR-029): it is a loss, or a new quarantine batch.
+          let batch: { id: string; number: string } | null = null;
+          let inValue = 0;
+          if (livestock && p.input.requarantine) {
+            const heads = p.milli / 1000;
+            inValue = mulDiv(Number(p.line.livestock_cost), p.milli, toMilli(p.line.quantity));
+            batch = await createBatch(tx, ctx, this.livestock, {
+              listing: listings.get(p.line.listing_id!)!,
+              warehouseId: terminal.warehouse_id,
+              origin: 'return',
+              supplierId: null,
+              sourceNote: `Return ${formatDocNo(Number(returnNo))}`,
+              acquiredOn: await businessDate(tx, terminal.branch_id),
+              quantity: heads,
+              cost: inValue,
+            });
+          }
           const lr = await tx.execute<{ id: string }>(sql`
             insert into sale_return_lines (tenant_id, return_id, sale_line_id, quantity, amount, vatable, vat,
-              vat_exempt, zero_rated, restock)
+              vat_exempt, zero_rated, restock, requarantine_batch_id)
             values (${ctx.tenantId}::uuid, ${returnId}::uuid, ${p.line.id}::uuid, ${qtyText(p.milli)}::numeric,
               ${p.share.net}, ${p.share.vatable}, ${p.share.vat}, ${p.share.vatExempt}, ${p.share.zeroRated},
-              ${p.input.restock})
+              ${livestock ? false : p.input.restock}, ${batch?.id ?? null}::uuid)
             returning id`);
+          if (batch) {
+            await this.livestock.post(tx, {
+              batchId: batch.id,
+              tankId: p.input.tankId,
+              itemId: p.line.item_id,
+              type: 'return_in',
+              quantity: p.milli / 1000,
+              inValue,
+              sourceType: 'sale_return',
+              sourceId: returnId,
+              sourceLineId: lr[0]!.id,
+            });
+            await emitEvent(tx, ctx.tenantId, 'livestock.batch_created', {
+              batchId: batch.id,
+              listingId: p.line.listing_id!,
+              warehouseId: terminal.warehouse_id,
+              origin: 'return',
+              quantity: p.milli / 1000,
+              value: inValue,
+              status: 'quarantine',
+            });
+          }
           if (!p.input.restock || p.line.kind !== 'product') continue;
           restockValue += await this.restock(tx, ctx, {
             saleId: input.saleId,
             saleLineId: p.line.id,
-            variantId: p.line.variant_id,
+            variantId: p.line.variant_id!,
             warehouseId: terminal.warehouse_id,
             returnId,
             returnLineId: lr[0]!.id,
@@ -400,8 +465,10 @@ export class ReturnsService {
       tax_class: 'vat' | 'vat_exempt' | 'zero_rated';
       amount: string;
       restock: boolean;
+      requarantine_batch_id: string | null;
     }>(sql`
-      select rl.id, rl.sale_line_id, l.sku, l.description, rl.quantity, l.unit_price, l.tax_class, rl.amount, rl.restock
+      select rl.id, rl.sale_line_id, l.sku, l.description, rl.quantity, l.unit_price, l.tax_class, rl.amount, rl.restock,
+             rl.requarantine_batch_id
       from sale_return_lines rl join sale_lines l on l.id = rl.sale_line_id
       where rl.tenant_id = ${ctx.tenantId}::uuid and rl.return_id = ${id}::uuid
       order by l.line_no`);
@@ -436,6 +503,7 @@ export class ReturnsService {
         taxClass: l.tax_class,
         amount: Number(l.amount),
         restock: l.restock,
+        requarantineBatchId: l.requarantine_batch_id,
       })),
       createdAt: iso(r.created_at)!,
       createdByName: r.created_by_name,
@@ -513,14 +581,17 @@ async function refundSplit(tx: Tx, ctx: TenantCtx, saleId: string, refundTotal: 
 
 interface LineRow extends Record<string, unknown> {
   id: string;
-  variant_id: string;
+  variant_id: string | null;
+  listing_id: string | null;
+  item_id: string | null;
+  livestock_cost: string | null;
   quantity: string;
   net: string;
   vatable: string;
   vat: string;
   vat_exempt: string;
   zero_rated: string;
-  kind: 'product' | 'service';
+  kind: 'product' | 'service' | 'livestock';
   r_quantity: string;
   r_net: string;
   r_vatable: string;

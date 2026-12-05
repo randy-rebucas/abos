@@ -16,6 +16,7 @@ export function useLivestockAccess() {
     status: auth.can('livestock.status'),
     releaseEarly: auth.can('livestock.quarantine.release_early'),
     mortality: auth.can('livestock.mortality.record'),
+    transfer: auth.can('livestock.transfer'),
     accounts: auth.can('accounts.manage'),
     tanksInPlan,
     tanks: tanksInPlan && (auth.can('tanks.read') || auth.can('tanks.manage')),
@@ -32,7 +33,7 @@ export const BATCH_TONES: Record<BatchStatus, 'neutral' | 'brand' | 'warn' | 'su
 };
 
 /** Species listings for pickers (the first 100 that match). */
-export function useListings(q = '', status: 'active' | 'archived' | '' = 'active') {
+export function useListings(q = '', status: 'active' | 'archived' | '' = 'active', enabled = true) {
   const tenantId = useAuth().tenant?.tenant.id;
   return useQuery({
     queryKey: ['livestock-listings', tenantId, q, status, 'picker'],
@@ -40,6 +41,7 @@ export function useListings(q = '', status: 'active' | 'archived' | '' = 'active
       api<{ items: SpeciesListing[]; nextCursor: string | null }>('/livestock/listings', {
         query: { q: q || undefined, status: status || undefined, limit: 100 },
       }),
+    enabled,
   });
 }
 
@@ -79,6 +81,42 @@ export function parseWhole(text: string, label: string): number | null {
   if (clean === '') return null;
   if (!/^\d+$/.test(clean)) throw new Error(`${label}: enter a whole number.`);
   return Number(clean);
+}
+
+/** Labels for the livestock ledger's movement types. */
+export const LIVESTOCK_MOVEMENT_LABELS: Record<string, string> = {
+  opening: 'Opening stock',
+  mortality: 'Mortality',
+  mortality_void: 'Mortality voided',
+  receipt: 'Goods receipt',
+  sale: 'Sale',
+  sale_void: 'Sale voided',
+  transfer_out: 'Moved out of tank',
+  transfer_in: 'Moved into tank',
+  write_down: 'Write-down',
+  return_in: 'Customer return',
+};
+
+/** The page of the document behind a livestock movement; null when there is none. */
+export function livestockSourceHref(type: string, id: string): string | null {
+  switch (type) {
+    case 'livestock_mortality':
+      return `/livestock/mortality/${id}`;
+    case 'goods_receipt':
+      return `/procurement/receipts/${id}`;
+    case 'sale':
+      return `/pos/sales/${id}`;
+    case 'sale_return':
+      return `/pos/returns/${id}`;
+    case 'livestock_transfer':
+      return `/livestock/transfers/${id}`;
+    case 'livestock_write_down':
+      return `/livestock/write-downs/${id}`;
+    case 'pos_exception':
+      return '/pos/exceptions';
+    default:
+      return null;
+  }
 }
 
 export const SEX_LABELS = { unknown: 'Unknown', male: 'Male', female: 'Female' } as const;

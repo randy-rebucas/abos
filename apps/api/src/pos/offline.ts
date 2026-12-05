@@ -28,7 +28,9 @@ import { AppError, fromDatabaseError } from '../common/errors.js';
 import type { AppRequest } from '../common/request.js';
 import { type TenantCtx, TenantScope } from '../common/tenant-scope.js';
 import { ZodPipe } from '../common/zod.pipe.js';
+import { hasFeature } from '../crm/common.js';
 import { toMilli } from '../inventory/ledger.js';
+import { loadListings } from '../livestock/common.js';
 import { blockState, ensureBlocks } from './blocks.js';
 import { businessDate, loadSettings, loadTerminal, lockKey, POS } from './common.js';
 import { openException } from './exceptions.js';
@@ -37,7 +39,10 @@ import { activePromotions } from './promotions.js';
 import {
   checkPayments,
   receiptHeader,
+  listingMatches,
+  type LivestockPick,
   type RecordLine,
+  saleableBatchesAt,
   SalesService,
   type SellableVariant,
 } from './sales.js';
@@ -197,26 +202,46 @@ export class OfflineService {
           left join inventory_balances b on b.variant_id = v.id and b.warehouse_id = ${terminal.warehouseId}::uuid
           where v.tenant_id = ${ctx.tenantId}::uuid and v.status = 'active' and p.status = 'active'
           order by p.name, v.sku`);
+        // Livestock (ADR-029): listings and their saleable batches here, oldest first. The till sells
+        // from these; on sync a batch no longer saleable or short of heads goes to reconciliation.
+        const livestock = await hasFeature(tx, 'livestock.basic');
+        const listings = livestock
+          ? await listingMatches(tx, ctx, terminal.warehouseId, null, null, 5000)
+          : [];
+        const batches = livestock ? await saleableBatchesAt(tx, ctx, terminal.warehouseId, null) : [];
         return {
           issuedAt: new Date().toISOString(),
           settings,
           terminal,
           tenantName: tenant[0]!.name,
           branchAddress: header.branchAddress,
-          items: rows.map((r) => ({
-            variantId: r.id,
-            productId: r.product_id,
-            categoryId: r.category_id,
-            sku: r.sku,
-            productName: r.product_name,
-            variantName: r.variant_name,
-            price: Number(r.price),
-            taxClass: r.tax_class,
-            kind: r.kind,
-            stockUnit: r.stock_unit,
-            trackExpiry: r.track_expiry,
-            onHand: r.kind === 'product' ? Number(r.on_hand ?? 0) : null,
-            barcodes: r.barcodes ?? [],
+          items: [
+            ...rows.map((r) => ({
+              variantId: r.id,
+              listingId: null,
+              productId: r.product_id,
+              categoryId: r.category_id,
+              sku: r.sku,
+              productName: r.product_name,
+              variantName: r.variant_name,
+              price: Number(r.price),
+              taxClass: r.tax_class,
+              kind: r.kind,
+              stockUnit: r.stock_unit,
+              trackExpiry: r.track_expiry,
+              individualTracking: false,
+              onHand: r.kind === 'product' ? Number(r.on_hand ?? 0) : null,
+              barcodes: r.barcodes ?? [],
+            })),
+            ...listings.map(({ exact: _e, ...l }) => ({ ...l, categoryId: null, barcodes: [] })),
+          ],
+          livestockBatches: batches.map((b) => ({
+            batchId: b.batchId,
+            listingId: b.listingId,
+            number: b.number,
+            acquiredOn: b.acquiredOn,
+            onHand: b.onHand,
+            items: b.items.map((i) => ({ itemId: i.itemId, tag: i.tag, name: i.name })),
           })),
           promotions: await activePromotions(
             tx,
@@ -304,12 +329,51 @@ export class OfflineService {
     if (manual && !cashier[0].discount)
       throw new AppError('forbidden', 'The cashier may not give manual discounts.');
 
+    for (const l of s.lines)
+      if (
+        (l.variantId === null) === (l.listingId === null) ||
+        (l.listingId !== null && (l.batchId === null || !Number.isInteger(l.quantity) || l.lotId !== null)) ||
+        (l.listingId === null && (l.batchId !== null || l.itemId !== null))
+      )
+        throw new AppError(
+          'validation_failed',
+          'Each line sells a product, or livestock from a batch in whole heads.',
+        );
     const variants = await this.variants(
       tx,
       ctx,
       terminal.branch_id,
-      s.lines.map((l) => l.variantId),
+      s.lines.flatMap((l) => (l.variantId ? [l.variantId] : [])),
     );
+    const listings = await loadListings(
+      tx,
+      ctx,
+      s.lines.flatMap((l) => (l.listingId ? [l.listingId] : [])),
+    );
+    const batchIds = [...new Set(s.lines.flatMap((l) => (l.batchId ? [l.batchId] : [])))];
+    const batches = new Map<string, { number: string; listing_id: string; warehouse_id: string }>();
+    if (batchIds.length > 0)
+      for (const b of await tx.execute<{
+        id: string;
+        number: string;
+        listing_id: string;
+        warehouse_id: string;
+      }>(sql`
+        select id, number, listing_id, warehouse_id from livestock_batches
+        where tenant_id = ${ctx.tenantId}::uuid and id in (${sql.join(
+          batchIds.map((i) => sql`${i}::uuid`),
+          sql`, `,
+        )})`))
+        batches.set(b.id, b);
+    const itemTanks = new Map<string, string | null>();
+    for (const l of s.lines)
+      if (l.itemId) {
+        const it = await tx.execute<{ tank_id: string | null; batch_id: string }>(sql`
+          select tank_id, batch_id from livestock_items where tenant_id = ${ctx.tenantId}::uuid and id = ${l.itemId}::uuid`);
+        if (!it[0] || it[0].batch_id !== l.batchId)
+          throw new AppError('not_found', 'An animal on the sale was not found.');
+        itemTanks.set(l.itemId, it[0].tank_id);
+      }
     if (s.lines.some((l) => l.discountKind === 'sc_pwd')) {
       if (!settings.scPwdEnabled)
         throw new AppError('validation_failed', 'Senior citizen and PWD discounts are not turned on.');
@@ -337,14 +401,35 @@ export class OfflineService {
       scPwdRateBp: settings.scPwdRateBp,
     };
     const lines: RecordLine[] = s.lines.map((l) => {
-      const variant = variants.get(l.variantId)!;
-      if (l.lotId && !variant.trackExpiry)
-        throw new AppError('validation_failed', 'This product does not track lots.');
       if (l.discountKind === 'promotion' && (!l.promotionId || !promoNames.has(l.promotionId)))
         throw new AppError('validation_failed', 'A promotion on the sale was not found.');
       const milli = toMilli(l.quantity);
+      let variant: SellableVariant | null = null;
+      let livestock: LivestockPick | null = null;
+      if (l.listingId) {
+        const listing = listings.get(l.listingId)!;
+        const b = batches.get(l.batchId!);
+        if (!b || b.listing_id !== listing.id || b.warehouse_id !== terminal.warehouse_id)
+          throw new AppError('not_found', 'A livestock batch on the sale was not found here.');
+        if (listing.individualTracking !== (l.itemId !== null) || (l.itemId !== null && l.quantity !== 1))
+          throw new AppError('validation_failed', `${listing.name} is sold one named animal at a time.`);
+        livestock = {
+          listing,
+          batchId: l.batchId!,
+          batchNumber: b.number,
+          tankId: l.itemId ? (itemTanks.get(l.itemId) ?? null) : null,
+          tankGiven: l.itemId !== null,
+          itemId: l.itemId,
+          heads: l.quantity,
+        };
+      } else {
+        variant = variants.get(l.variantId!)!;
+        if (l.lotId && !variant.trackExpiry)
+          throw new AppError('validation_failed', 'This product does not track lots.');
+      }
       return {
         variant,
+        livestock,
         milli,
         lotId: l.lotId,
         unitPrice: l.unitPrice,
@@ -353,7 +438,7 @@ export class OfflineService {
           {
             milli,
             unitPrice: l.unitPrice,
-            taxClass: variant.taxClass,
+            taxClass: livestock ? livestock.listing.taxClass : variant!.taxClass,
             discountKind: l.discountKind,
             promotionId: l.promotionId,
             promotionName: l.promotionId ? (promoNames.get(l.promotionId) ?? null) : null,
@@ -403,6 +488,8 @@ export class OfflineService {
         kind: 'stock_shortfall',
         saleLineId: f.saleLineId,
         variantId: f.variantId,
+        listingId: f.listingId,
+        batchId: f.batchId,
         warehouseId: terminal.warehouse_id,
         milli: f.milli,
       });
@@ -417,15 +504,18 @@ export class OfflineService {
       sql`select id, line_no from sale_lines where sale_id = ${recorded.saleId}::uuid order by line_no`,
     );
     for (const [i, l] of lines.entries()) {
-      if (l.unitPrice === l.variant.price) continue;
+      const shelf = l.livestock ? l.livestock.listing.price : l.variant!.price;
+      if (l.unitPrice === shelf) continue;
       await openException(tx, ctx, {
         ...base,
         kind: 'price_difference',
         saleLineId: saleLines[i]!.id,
-        variantId: l.variant.id,
+        variantId: l.variant?.id ?? null,
+        listingId: l.livestock?.listing.id ?? null,
+        batchId: l.livestock?.batchId ?? null,
         warehouseId: terminal.warehouse_id,
         amount: l.unitPrice,
-        expectedAmount: l.variant.price,
+        expectedAmount: shelf,
       });
       exceptions++;
     }
@@ -490,6 +580,7 @@ export class OfflineService {
     ids: string[],
   ): Promise<Map<string, SellableVariant>> {
     const unique = [...new Set(ids)];
+    if (unique.length === 0) return new Map(); // a sale of livestock only
     const rows = await tx.execute<{
       id: string;
       sku: string;

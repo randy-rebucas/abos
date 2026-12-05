@@ -71,7 +71,7 @@ export const NAV: NavItem[] = [
     icon: Fish,
     feature: 'livestock.basic',
     anyPermission: ['livestock.read', 'livestock.manage', 'accounts.manage'],
-    summary: 'Livestock batches, quarantine, mortality and livestock costing.',
+    summary: 'Livestock batches, quarantine, mortality, tank moves, write-downs and livestock costing.',
   },
   {
     label: 'Aquariums',

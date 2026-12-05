@@ -112,7 +112,8 @@ export const PERMISSIONS = {
   },
   'livestock.adjust': {
     module: 'livestock',
-    description: 'Record opening livestock and void mortality records entered by mistake',
+    description:
+      "Record opening livestock, write down a batch's value and void mortality records entered by mistake",
   },
   'livestock.status': {
     module: 'livestock',
@@ -123,6 +124,7 @@ export const PERMISSIONS = {
     description: 'Release a batch from quarantine before its quarantine period ends (with a reason)',
   },
   'livestock.mortality.record': { module: 'livestock', description: 'Record animals that died' },
+  'livestock.transfer': { module: 'livestock', description: 'Move animals between tanks' },
   'tanks.read': { module: 'tanks', description: 'See tanks and the livestock in them' },
   'tanks.manage': { module: 'tanks', description: 'Create, edit and retire tanks' },
 } as const satisfies Record<string, { module: string; description: string }>;
@@ -187,6 +189,7 @@ export const SYSTEM_ROLES = {
       'livestock.status',
       'livestock.quarantine.release_early',
       'livestock.mortality.record',
+      'livestock.transfer',
       'tanks.read',
       'tanks.manage',
     ],
@@ -217,6 +220,7 @@ export const SYSTEM_ROLES = {
       'livestock.status',
       'livestock.quarantine.release_early',
       'livestock.mortality.record',
+      'livestock.transfer',
       'tanks.read',
     ],
   },
@@ -250,6 +254,7 @@ export const SYSTEM_ROLES = {
       'livestock.status',
       'livestock.quarantine.release_early',
       'livestock.mortality.record',
+      'livestock.transfer',
       'tanks.read',
       'tanks.manage',
     ],
@@ -257,12 +262,18 @@ export const SYSTEM_ROLES = {
   technician: {
     name: 'Aquatic technician',
     description: 'Carries out aquarium services',
-    permissions: ['tanks.read'],
+    permissions: ['tanks.read', 'livestock.read', 'livestock.transfer'],
   },
   breeder: {
     name: 'Breeder',
     description: 'Manages breeding pairs and fry',
-    permissions: ['livestock.read', 'livestock.status', 'livestock.mortality.record', 'tanks.read'],
+    permissions: [
+      'livestock.read',
+      'livestock.status',
+      'livestock.mortality.record',
+      'livestock.transfer',
+      'tanks.read',
+    ],
   },
   accountant: {
     name: 'Accountant',

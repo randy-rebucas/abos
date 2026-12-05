@@ -45,6 +45,7 @@ export const SOURCE_LABELS: Record<JournalSourceType, string> = {
   expense: 'Expense',
   livestock_batch: 'Opening livestock',
   livestock_mortality: 'Livestock mortality',
+  livestock_write_down: 'Livestock write-down',
 };
 
 export const SUPPLIER_METHOD_LABELS: Record<SupplierPaymentMethod, string> = {
@@ -223,6 +224,8 @@ export function journalSourceHref(
       return id && `/livestock/batches/${id}`;
     case 'livestock_mortality':
       return id && `/livestock/mortality/${id}`;
+    case 'livestock_write_down':
+      return id && `/livestock/write-downs/${id}`;
     case 'manual':
       return null;
   }

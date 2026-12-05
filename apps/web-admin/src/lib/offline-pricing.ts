@@ -14,6 +14,40 @@ import {
  */
 
 export type PackItem = OfflinePack['items'][number];
+export type PackBatch = OfflinePack['livestockBatches'][number];
+
+/** A pack item's identity: its variant, or its species listing for livestock. */
+export const packItemKey = (i: { variantId: string | null; listingId: string | null }): string =>
+  i.variantId ?? i.listingId ?? '';
+
+/**
+ * Saleable livestock left at this till offline: the pack's batches less the heads and animals of
+ * sales kept on the till since the pack was issued.
+ */
+export function livestockLeft(
+  pack: OfflinePack,
+  queued: {
+    queuedAt: string;
+    status: string;
+    sale: { lines: { batchId?: string | null; itemId?: string | null; quantity: number }[] };
+  }[],
+): PackBatch[] {
+  const heads = new Map<string, number>();
+  const sold = new Set<string>();
+  for (const q of queued) {
+    if (q.status !== 'pending' || q.queuedAt <= pack.issuedAt) continue;
+    for (const l of q.sale.lines) {
+      if (!l.batchId) continue;
+      heads.set(l.batchId, (heads.get(l.batchId) ?? 0) + l.quantity);
+      if (l.itemId) sold.add(l.itemId);
+    }
+  }
+  return pack.livestockBatches.map((b) => ({
+    ...b,
+    onHand: Math.max(0, b.onHand - (heads.get(b.batchId) ?? 0)),
+    items: b.items.filter((i) => !sold.has(i.itemId)),
+  }));
+}
 
 /** round(quantity × 1000), as the API's toMilli. */
 export const toMilli = (q: number): number => Math.round(q * 1000);
@@ -46,6 +80,8 @@ export interface OfflineCartLine {
   quantity: number;
   manual: pricing.Discount | null;
   scPwd: boolean;
+  /** Livestock: the batch the heads come from (and the animal, when tracked). */
+  livestock?: { batchId: string; batchNumber: string; itemId: string | null } | null;
 }
 
 export function describe(item: { productName: string; variantName: string | null }): string {
@@ -79,12 +115,17 @@ export function priceOffline(
         taxClass: l.item.taxClass,
         manual: mayDiscount ? l.manual : null,
         scPwd: s.scPwdEnabled && applyScPwd && l.scPwd,
-        promotions: promotionsFor(l.item, pack, date),
+        // No promotions on livestock (ADR-029).
+        promotions: l.item.listingId ? [] : promotionsFor(l.item, pack, date),
       },
       tax,
     );
     return {
       variantId: l.item.variantId,
+      listingId: l.item.listingId,
+      batchId: l.livestock?.batchId ?? null,
+      batchNumber: l.livestock?.batchNumber ?? null,
+      itemId: l.livestock?.itemId ?? null,
       sku: l.item.sku,
       description: describe(l.item),
       quantity: milli / 1000,
@@ -103,6 +144,9 @@ export function priceOffline(
 export function offlineLines(q: Quote) {
   return q.lines.map((l) => ({
     variantId: l.variantId,
+    listingId: l.listingId,
+    batchId: l.batchId,
+    itemId: l.itemId,
     quantity: l.quantity,
     lotId: null,
     unitPrice: l.unitPrice,

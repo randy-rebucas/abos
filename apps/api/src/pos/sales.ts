@@ -11,6 +11,8 @@ import {
   REFERENCE_REQUIRED,
   type Receipt,
   type Sale,
+  type SaleableBatch,
+  saleableBatchQuery,
   saleQuery,
   uuid,
   voidSaleRequest,
@@ -31,6 +33,7 @@ import {
   loadSettings,
   loadTerminal,
   lockKey,
+  openShortfalls,
   nextPosNumber,
   openSessionOf,
   POS,
@@ -54,7 +57,7 @@ import {
   postPoints,
 } from '../crm/common.js';
 import { priceListTiers, tierPrice } from '../crm/price-lists.js';
-import { openShortfalls } from './exceptions.js';
+import { type ListingRef, LivestockLedger, loadListings } from '../livestock/common.js';
 import { promotionsFor } from './promotions.js';
 
 type QuoteInput = z.infer<typeof quoteRequest>;
@@ -73,6 +76,29 @@ export interface SellableVariant {
   trackExpiry: boolean;
 }
 
+/** Heads of one livestock batch on one priced line (ADR-029). */
+export interface LivestockPick {
+  listing: ListingRef;
+  batchId: string;
+  batchNumber: string;
+  /** The tank to take from; null with tankGiven means "not in a tank". */
+  tankId: string | null;
+  tankGiven: boolean;
+  itemId: string | null;
+  heads: number;
+}
+
+interface PricedLine {
+  input: QuoteInput['lines'][number];
+  /** Exactly one of a variant (products, services) or a livestock pick. */
+  variant: SellableVariant | null;
+  livestock: LivestockPick | null;
+  milli: number;
+  unitPrice: number;
+  priceListId: string | null;
+  result: LineResult;
+}
+
 interface Priced {
   settings: PosSettings;
   terminal: TerminalRow;
@@ -80,13 +106,7 @@ interface Priced {
   /** The customer on the sale, and the loyalty rules when loyalty is on. */
   customer: CustomerRow | null;
   loyalty: LoyaltySettings | null;
-  lines: {
-    input: QuoteInput['lines'][number];
-    variant: SellableVariant;
-    unitPrice: number;
-    priceListId: string | null;
-    result: LineResult;
-  }[];
+  lines: PricedLine[];
 }
 
 /** How a sale with a customer is paid with points or on account, and the points it earns. */
@@ -108,6 +128,7 @@ export class SalesService {
   constructor(
     @Inject(TenantScope) private readonly scope: TenantScope,
     @Inject(LedgerService) private readonly ledger: LedgerService,
+    @Inject(LivestockLedger) private readonly livestock: LivestockLedger,
   ) {}
 
   quote(req: AppRequest, input: QuoteInput): Promise<Quote> {
@@ -163,7 +184,8 @@ export class SalesService {
           scPwd: input.scPwd,
           lines: priced.lines.map((l) => ({
             variant: l.variant,
-            milli: toMilli(l.input.quantity),
+            livestock: l.livestock,
+            milli: l.milli,
             lotId: l.input.lotId,
             unitPrice: l.unitPrice,
             priceListId: l.priceListId,
@@ -279,30 +301,57 @@ export class SalesService {
     const shortfalls: Recorded['shortfalls'] = [];
     for (const [i, l] of r.lines.entries()) {
       const x = l.result;
+      const ls = l.livestock;
       const lineRows = await tx.execute<{ id: string }>(sql`
-        insert into sale_lines (tenant_id, sale_id, line_no, variant_id, sku, description, quantity, unit_price,
-          gross, discount_kind, promotion_id, price_list_id, discount, vat_exemption, net, tax_class, vatable, vat, vat_exempt,
-          zero_rated)
-        values (${ctx.tenantId}::uuid, ${saleId}::uuid, ${i + 1}, ${l.variant.id}::uuid, ${l.variant.sku},
-          ${l.variant.description}, ${qtyText(l.milli)}::numeric, ${l.unitPrice}, ${x.gross},
+        insert into sale_lines (tenant_id, sale_id, line_no, variant_id, listing_id, batch_id, item_id, sku, description,
+          quantity, unit_price, gross, discount_kind, promotion_id, price_list_id, discount, vat_exemption, net, tax_class,
+          vatable, vat, vat_exempt, zero_rated)
+        values (${ctx.tenantId}::uuid, ${saleId}::uuid, ${i + 1}, ${l.variant?.id ?? null}::uuid,
+          ${ls?.listing.id ?? null}::uuid, ${ls?.batchId ?? null}::uuid, ${ls?.itemId ?? null}::uuid,
+          ${ls ? ls.listing.code : l.variant!.sku}, ${ls ? ls.listing.name : l.variant!.description},
+          ${qtyText(l.milli)}::numeric, ${l.unitPrice}, ${x.gross},
           ${x.discountKind}, ${x.promotionId}::uuid, ${l.priceListId}::uuid, ${x.discount}, ${x.vatExemption}, ${x.net}, ${x.taxClass},
           ${x.vatable}, ${x.vat}, ${x.vatExempt}, ${x.zeroRated})
         returning id`);
       const saleLineId = lineRows[0]!.id;
-      if (l.variant.kind !== 'product') continue;
-      const lotId = l.variant.trackExpiry ? l.lotId : null;
+      if (ls) {
+        // Offline (ADR-029): a batch that is no longer saleable, or short of heads, sold nothing the
+        // ledger can take now; the line goes to the reconciliation queue instead.
+        if (r.allowShortfall && !(await this.livestockAvailable(tx, ctx, ls))) {
+          shortfalls.push({
+            saleLineId,
+            variantId: null,
+            listingId: ls.listing.id,
+            batchId: ls.batchId,
+            milli: l.milli,
+          });
+          continue;
+        }
+        cost += await this.takeLivestock(tx, ctx, ls, saleId, saleLineId);
+        continue;
+      }
+      const variant = l.variant!;
+      if (variant.kind !== 'product') continue;
+      const lotId = variant.trackExpiry ? l.lotId : null;
       let take = l.milli;
       if (r.allowShortfall) {
-        const onHand = await this.ledger.onHand(tx, ctx, l.variant.id, r.terminal.warehouse_id, lotId);
+        const onHand = await this.ledger.onHand(tx, ctx, variant.id, r.terminal.warehouse_id, lotId);
         take = Math.max(0, Math.min(l.milli, onHand));
-        if (take < l.milli) shortfalls.push({ saleLineId, variantId: l.variant.id, milli: l.milli - take });
+        if (take < l.milli)
+          shortfalls.push({
+            saleLineId,
+            variantId: variant.id,
+            listingId: null,
+            batchId: null,
+            milli: l.milli - take,
+          });
       }
       if (take === 0) continue;
       const moved = await this.ledger.remove(tx, ctx, {
-        variantId: l.variant.id,
+        variantId: variant.id,
         warehouseId: r.terminal.warehouse_id,
         lotId,
-        trackExpiry: l.variant.trackExpiry,
+        trackExpiry: variant.trackExpiry,
         type: 'sale',
         milli: take,
         sourceType: 'sale',
@@ -318,6 +367,67 @@ export class SalesService {
     }
     await postSale(tx, ctx, saleId);
     return { saleId, cost, shortfalls };
+  }
+
+  /**
+   * Takes a pick's heads out of its batch through the livestock ledger: from the named tank (or the
+   * animal's), else from the batch's positions, largest first. The database refuses a batch that is
+   * not saleable. Returns the cost taken.
+   */
+  async takeLivestock(
+    tx: Tx,
+    ctx: TenantCtx,
+    ls: LivestockPick,
+    saleId: string,
+    saleLineId: string,
+    source: { type: 'sale' | 'pos_exception'; id: string } = { type: 'sale', id: saleId },
+  ): Promise<number> {
+    const places = ls.tankGiven
+      ? [{ tank_id: ls.tankId, on_hand: ls.heads }]
+      : await tx.execute<{ tank_id: string | null; on_hand: number }>(sql`
+          select tank_id, on_hand from livestock_positions
+          where tenant_id = ${ctx.tenantId}::uuid and batch_id = ${ls.batchId}::uuid and on_hand > 0
+          order by on_hand desc, tank_id nulls first`);
+    let left = ls.heads;
+    let cost = 0;
+    for (const p of places) {
+      if (left === 0) break;
+      const take = Math.min(left, Number(p.on_hand));
+      const moved = await this.livestock.post(tx, {
+        batchId: ls.batchId,
+        tankId: p.tank_id,
+        itemId: ls.itemId,
+        type: 'sale',
+        quantity: -take,
+        sourceType: source.type,
+        sourceId: source.id,
+        sourceLineId: saleLineId,
+      });
+      cost -= moved.value;
+      left -= take;
+    }
+    if (left > 0) throw new AppError('insufficient_stock', undefined, { batchId: ls.batchId });
+    return cost;
+  }
+
+  /** Whether a pick can still be taken as sold: the batch is saleable and has the heads. */
+  private async livestockAvailable(tx: Tx, ctx: TenantCtx, ls: LivestockPick): Promise<boolean> {
+    const rows = await tx.execute<{
+      status: string;
+      on_hand: number;
+      in_tank: number | null;
+      alive: boolean | null;
+    }>(sql`
+      select b.status, b.on_hand,
+             (select ps.on_hand from livestock_positions ps
+               where ps.batch_id = b.id and ps.tank_id is not distinct from ${ls.tankId}::uuid) as in_tank,
+             (select i.status = 'alive' and i.batch_id = b.id from livestock_items i where i.id = ${ls.itemId}::uuid) as alive
+      from livestock_batches b where b.tenant_id = ${ctx.tenantId}::uuid and b.id = ${ls.batchId}::uuid
+      for update of b`);
+    const b = rows[0];
+    if (!b || b.status !== 'saleable') return false;
+    if (ls.itemId && !b.alive) return false;
+    return ls.tankGiven ? Number(b.in_tank ?? 0) >= ls.heads : Number(b.on_hand) >= ls.heads;
   }
 
   /** Voids a sale while its cash session is still open (before the X and Z readings). */
@@ -374,6 +484,35 @@ export class SalesService {
             lotId: m.lot_id,
             type: 'sale_void',
             milli: -toMilli(m.quantity),
+            inValue: value,
+            sourceType: 'sale',
+            sourceId: id,
+            sourceLineId: m.source_line_id,
+          });
+        }
+        // Livestock comes back to the batch it left (at the value it left with), also what settled
+        // an offline shortfall. A batch that was depleted returns to its earlier status.
+        const animals = await tx.execute<{
+          batch_id: string;
+          tank_id: string | null;
+          item_id: string | null;
+          quantity: number;
+          value: string;
+          source_line_id: string;
+        }>(sql`
+          select m.batch_id, m.tank_id, m.item_id, m.quantity, m.value, m.source_line_id from livestock_movements m
+          join sale_lines l on l.id = m.source_line_id
+          where m.tenant_id = ${ctx.tenantId}::uuid and l.sale_id = ${id}::uuid and m.type = 'sale'
+          order by m.id`);
+        for (const m of animals) {
+          const value = -Number(m.value);
+          cost += value;
+          await this.livestock.post(tx, {
+            batchId: m.batch_id,
+            tankId: m.tank_id,
+            itemId: m.item_id,
+            type: 'sale_void',
+            quantity: -Number(m.quantity),
             inValue: value,
             sourceType: 'sale',
             sourceId: id,
@@ -520,22 +659,45 @@ export class SalesService {
               or p.name ilike ${term} or v.name ilike ${term} or v.sku ilike ${term})
           order by exact desc, p.name, v.sku
           limit ${q.limit}`);
-        return {
-          items: rows.map((r) => ({
-            variantId: r.id,
-            productId: r.product_id,
-            sku: r.sku,
-            productName: r.product_name,
-            variantName: r.variant_name,
-            price: Number(r.price),
-            taxClass: r.tax_class,
-            kind: r.kind,
-            stockUnit: r.stock_unit,
-            trackExpiry: r.track_expiry,
-            onHand: r.kind === 'product' ? Number(r.on_hand ?? 0) : null,
-            exact: r.exact,
-          })),
-        };
+        const items: PosItem[] = rows.map((r) => ({
+          variantId: r.id,
+          listingId: null,
+          productId: r.product_id,
+          sku: r.sku,
+          productName: r.product_name,
+          variantName: r.variant_name,
+          price: Number(r.price),
+          taxClass: r.tax_class,
+          kind: r.kind,
+          stockUnit: r.stock_unit,
+          trackExpiry: r.track_expiry,
+          individualTracking: false,
+          onHand: r.kind === 'product' ? Number(r.on_hand ?? 0) : null,
+          exact: r.exact,
+        }));
+        // Livestock listings, with the saleable heads at this warehouse (ADR-029).
+        if (await hasFeature(tx, 'livestock.basic'))
+          for (const r of await listingMatches(tx, ctx, terminal.warehouse_id, q.q, term, q.limit))
+            items.push({ ...r, exact: r.exact });
+        items.sort((a, b) => Number(b.exact) - Number(a.exact));
+        return { items: items.slice(0, q.limit) };
+      },
+      POS,
+    );
+  }
+
+  /** Saleable batches of a listing at a terminal's warehouse, oldest first, for the batch picker. */
+  saleableBatches(
+    req: AppRequest,
+    q: z.infer<typeof saleableBatchQuery>,
+  ): Promise<{ items: SaleableBatch[] }> {
+    return this.scope.run(
+      req,
+      'pos.sell',
+      async (tx, ctx) => {
+        const terminal = await loadTerminal(tx, ctx, q.terminalId);
+        await loadListings(tx, ctx, [q.listingId]);
+        return { items: await saleableBatchesAt(tx, ctx, terminal.warehouse_id, q.listingId) };
       },
       POS,
     );
@@ -545,42 +707,51 @@ export class SalesService {
   private async price(tx: Tx, ctx: TenantCtx, input: QuoteInput): Promise<Priced> {
     const settings = await loadSettings(tx, ctx);
     const terminal = await loadTerminal(tx, ctx, input.terminalId, { active: true });
-    const ids = [...new Set(input.lines.map((l) => l.variantId))];
-    const rows = await tx.execute<{
-      id: string;
-      sku: string;
-      product_name: string;
-      variant_name: string | null;
-      price: string;
-      tax_class: TaxClass;
-      kind: 'product' | 'service';
-      track_expiry: boolean;
-      sellable: boolean;
-    }>(sql`
-      select v.id, v.sku, p.name as product_name, v.name as variant_name, coalesce(bp.price, v.price) as price,
-             p.tax_class, p.kind, p.track_expiry, (v.status = 'active' and p.status = 'active') as sellable
-      from product_variants v
-      join products p on p.id = v.product_id
-      left join variant_branch_prices bp on bp.variant_id = v.id and bp.branch_id = ${terminal.branch_id}::uuid
-      where v.tenant_id = ${ctx.tenantId}::uuid and v.id in (${sql.join(
-        ids.map((i) => sql`${i}::uuid`),
-        sql`, `,
-      )})`);
+    const ids = [...new Set(input.lines.flatMap((l) => (l.variantId ? [l.variantId] : [])))];
     const variants = new Map<string, SellableVariant>();
-    for (const r of rows) {
-      if (!r.sellable) throw new AppError('validation_failed', `${r.sku} is archived.`, { sku: r.sku });
-      variants.set(r.id, {
-        id: r.id,
-        sku: r.sku,
-        description: r.variant_name ? `${r.product_name} ${r.variant_name}` : r.product_name,
-        price: Number(r.price),
-        taxClass: r.tax_class,
-        kind: r.kind,
-        trackExpiry: r.track_expiry,
-      });
+    if (ids.length > 0) {
+      const rows = await tx.execute<{
+        id: string;
+        sku: string;
+        product_name: string;
+        variant_name: string | null;
+        price: string;
+        tax_class: TaxClass;
+        kind: 'product' | 'service';
+        track_expiry: boolean;
+        sellable: boolean;
+      }>(sql`
+        select v.id, v.sku, p.name as product_name, v.name as variant_name, coalesce(bp.price, v.price) as price,
+               p.tax_class, p.kind, p.track_expiry, (v.status = 'active' and p.status = 'active') as sellable
+        from product_variants v
+        join products p on p.id = v.product_id
+        left join variant_branch_prices bp on bp.variant_id = v.id and bp.branch_id = ${terminal.branch_id}::uuid
+        where v.tenant_id = ${ctx.tenantId}::uuid and v.id in (${sql.join(
+          ids.map((i) => sql`${i}::uuid`),
+          sql`, `,
+        )})`);
+      for (const r of rows) {
+        if (!r.sellable) throw new AppError('validation_failed', `${r.sku} is archived.`, { sku: r.sku });
+        variants.set(r.id, {
+          id: r.id,
+          sku: r.sku,
+          description: r.variant_name ? `${r.product_name} ${r.variant_name}` : r.product_name,
+          price: Number(r.price),
+          taxClass: r.tax_class,
+          kind: r.kind,
+          trackExpiry: r.track_expiry,
+        });
+      }
+      for (const i of ids)
+        if (!variants.has(i)) throw new AppError('not_found', 'A product was not found.', { variantId: i });
     }
-    for (const i of ids)
-      if (!variants.has(i)) throw new AppError('not_found', 'A product was not found.', { variantId: i });
+    const listings = await loadListings(
+      tx,
+      ctx,
+      input.lines.flatMap((l) => (l.listingId ? [l.listingId] : [])),
+    );
+    for (const l of listings.values())
+      if (!l.active) throw new AppError('validation_failed', `${l.code} is archived.`, { sku: l.code });
 
     if (input.lines.some((l) => l.scPwd)) {
       if (!settings.scPwdEnabled)
@@ -593,7 +764,7 @@ export class SalesService {
       if (!perms.has('pos.discount')) throw new AppError('forbidden', 'Manual discounts need pos.discount.');
     }
     for (const l of input.lines)
-      if (l.lotId && !variants.get(l.variantId)!.trackExpiry)
+      if (l.lotId && !variants.get(l.variantId!)?.trackExpiry)
         throw new AppError('validation_failed', 'This product does not track lots.');
 
     let customer: CustomerRow | null = null;
@@ -603,28 +774,57 @@ export class SalesService {
       customer = await loadCustomerRow(tx, ctx, input.customerId, { active: true });
     }
     const tiers =
-      customer?.price_list_id && (await hasFeature(tx, 'wholesale'))
+      customer?.price_list_id && ids.length > 0 && (await hasFeature(tx, 'wholesale'))
         ? await priceListTiers(tx, ctx, customer.price_list_id, ids)
         : new Map<string, { minMilli: number; price: number }[]>();
     const loyalty = customer ? await loadLoyalty(tx, ctx) : null;
 
-    const promos = await promotionsFor(
-      tx,
-      ctx,
-      ids,
-      terminal.branch_id,
-      await businessDate(tx, terminal.branch_id),
-    );
+    const promos =
+      ids.length > 0
+        ? await promotionsFor(tx, ctx, ids, terminal.branch_id, await businessDate(tx, terminal.branch_id))
+        : new Map<string, never[]>();
     const tax = {
       vatRegistered: settings.vatRegistered,
       vatRateBp: settings.vatRateBp,
       scPwdRateBp: settings.scPwdRateBp,
     };
-    const lines = input.lines.map((l) => {
-      const variant = variants.get(l.variantId)!;
+    // Heads already taken by earlier lines of this cart, per batch and tank.
+    const claimed = new Map<string, number>();
+    const lines: PricedLine[] = [];
+    for (const l of input.lines) {
+      if (l.listingId) {
+        // Livestock (ADR-029): shelf price of the listing, no promotions or price lists; one priced
+        // line per batch the heads come from.
+        const listing = listings.get(l.listingId)!;
+        const picks = await this.pickBatches(tx, ctx, terminal.warehouse_id, listing, l, claimed);
+        for (const pick of picks) {
+          const milli = pick.heads * 1000;
+          lines.push({
+            input: l,
+            variant: null,
+            livestock: pick,
+            milli,
+            unitPrice: listing.price,
+            priceListId: null,
+            result: priceLine(
+              {
+                milli,
+                unitPrice: listing.price,
+                taxClass: listing.taxClass,
+                manual: l.scPwd ? null : l.discount,
+                scPwd: l.scPwd,
+                promotions: [],
+              },
+              tax,
+            ),
+          });
+        }
+        continue;
+      }
+      const variant = variants.get(l.variantId!)!;
       const milli = toMilli(l.quantity);
       // A customer's price list replaces the branch price; promotions do not apply on top of it.
-      const listPrice = tierPrice(tiers.get(l.variantId), milli);
+      const listPrice = tierPrice(tiers.get(variant.id), milli);
       const result = priceLine(
         {
           milli,
@@ -632,19 +832,119 @@ export class SalesService {
           taxClass: variant.taxClass,
           manual: l.scPwd ? null : l.discount,
           scPwd: l.scPwd,
-          promotions: listPrice === null ? (promos.get(l.variantId) ?? []) : [],
+          promotions: listPrice === null ? (promos.get(variant.id) ?? []) : [],
         },
         tax,
       );
-      return {
+      lines.push({
         input: l,
         variant,
+        livestock: null,
+        milli,
         unitPrice: listPrice ?? variant.price,
         priceListId: listPrice === null ? null : customer!.price_list_id,
         result,
-      };
-    });
+      });
+    }
     return { settings, terminal, variants, customer, loyalty: loyalty?.enabled ? loyalty : null, lines };
+  }
+
+  /**
+   * Chooses the batches a livestock line comes from (ADR-029): the named animal, the named batch,
+   * or the oldest saleable batches at the warehouse (first in, first out), never a batch in
+   * quarantine, on hold or sick. Refuses what the saleable heads cannot cover.
+   */
+  private async pickBatches(
+    tx: Tx,
+    ctx: TenantCtx,
+    warehouseId: string,
+    listing: ListingRef,
+    l: QuoteInput['lines'][number],
+    claimed: Map<string, number>,
+  ): Promise<LivestockPick[]> {
+    const key = (batchId: string, tankId: string | null) => `${batchId}:${tankId ?? '-'}`;
+    if (listing.individualTracking || l.itemId) {
+      if (!listing.individualTracking)
+        throw new AppError('validation_failed', `${listing.code} does not track individual animals.`);
+      if (!l.itemId) throw new AppError('validation_failed', `Choose which ${listing.name} is sold.`);
+      const rows = await tx.execute<{
+        batch_id: string;
+        number: string;
+        tank_id: string | null;
+        status: string;
+        alive: boolean;
+        listing_id: string;
+        warehouse_id: string;
+      }>(sql`
+        select i.batch_id, b.number, i.tank_id, b.status, i.status = 'alive' as alive, b.listing_id, b.warehouse_id
+        from livestock_items i join livestock_batches b on b.id = i.batch_id
+        where i.tenant_id = ${ctx.tenantId}::uuid and i.id = ${l.itemId}::uuid`);
+      const it = rows[0];
+      if (!it || it.listing_id !== listing.id || it.warehouse_id !== warehouseId || !it.alive)
+        throw new AppError('not_found', 'That animal is not here to sell.');
+      if (it.status !== 'saleable') throw new AppError('batch_not_saleable', undefined, { batch: it.number });
+      if (claimed.has(`item:${l.itemId}`))
+        throw new AppError('validation_failed', 'That animal is already in the cart.');
+      claimed.set(`item:${l.itemId}`, 1);
+      return [
+        {
+          listing,
+          batchId: it.batch_id,
+          batchNumber: it.number,
+          tankId: it.tank_id,
+          tankGiven: true,
+          itemId: l.itemId,
+          heads: 1,
+        },
+      ];
+    }
+
+    const tankGiven = l.tankId !== null;
+    const rows = await tx.execute<{
+      batch_id: string;
+      number: string;
+      status: string;
+      on_hand: number;
+    }>(sql`
+      select b.id as batch_id, b.number, b.status,
+             ${tankGiven ? sql`ps.on_hand` : sql`b.on_hand`} as on_hand
+      from livestock_batches b
+      ${tankGiven ? sql`join livestock_positions ps on ps.batch_id = b.id and ps.tank_id = ${l.tankId}::uuid` : sql``}
+      where b.tenant_id = ${ctx.tenantId}::uuid and b.listing_id = ${listing.id}::uuid
+        and b.warehouse_id = ${warehouseId}::uuid
+        ${l.batchId ? sql`and b.id = ${l.batchId}::uuid` : sql`and b.status = 'saleable' and b.on_hand > 0`}
+      order by b.acquired_on, b.id`);
+    if (l.batchId) {
+      const b = rows[0];
+      if (!b) throw new AppError('not_found', 'That batch is not here to sell.');
+      if (b.status !== 'saleable') throw new AppError('batch_not_saleable', undefined, { batch: b.number });
+    }
+    const picks: LivestockPick[] = [];
+    let left = l.quantity;
+    for (const b of rows) {
+      if (left === 0) break;
+      const k = key(b.batch_id, tankGiven ? l.tankId : null);
+      const free = Number(b.on_hand) - (claimed.get(k) ?? 0);
+      if (free <= 0) continue;
+      const heads = Math.min(left, free);
+      claimed.set(k, (claimed.get(k) ?? 0) + heads);
+      picks.push({
+        listing,
+        batchId: b.batch_id,
+        batchNumber: b.number,
+        tankId: tankGiven ? l.tankId : null,
+        tankGiven,
+        itemId: null,
+        heads,
+      });
+      left -= heads;
+    }
+    if (left > 0)
+      throw new AppError('insufficient_stock', `Only ${l.quantity - left} saleable ${listing.name} here.`, {
+        listingId: listing.id,
+        available: l.quantity - left,
+      });
+    return picks;
   }
 
   /** Checks points and account payments, and works out the points the sale earns. */
@@ -722,7 +1022,11 @@ export class SalesService {
     const lines = await tx.execute<{
       id: string;
       line_no: number;
-      variant_id: string;
+      variant_id: string | null;
+      listing_id: string | null;
+      batch_id: string | null;
+      batch_number: string | null;
+      item_id: string | null;
       sku: string;
       description: string;
       quantity: string;
@@ -743,14 +1047,17 @@ export class SalesService {
       returned: string;
       cost: string;
     }>(sql`
-      select l.id, l.line_no, l.variant_id, l.sku, l.description, l.quantity, l.unit_price, l.gross, l.discount_kind,
+      select l.id, l.line_no, l.variant_id, l.listing_id, l.batch_id, lb.number as batch_number, l.item_id, l.sku, l.description, l.quantity, l.unit_price, l.gross, l.discount_kind,
              l.promotion_id, pr.name as promotion_name, l.price_list_id, l.discount, l.vat_exemption, l.net, l.tax_class, l.vatable,
              l.vat, l.vat_exempt, l.zero_rated,
              (select coalesce(sum(rl.quantity), 0) from sale_return_lines rl where rl.sale_line_id = l.id) as returned,
              (select coalesce(-sum(m.value), 0) from inventory_movements m
                where m.source_type = 'sale' and m.source_id = l.sale_id and m.source_line_id = l.id
-                 and m.type = 'sale') as cost
+                 and m.type = 'sale')
+             + (select coalesce(-sum(lm.value), 0) from livestock_movements lm
+               where lm.source_line_id = l.id and lm.type = 'sale') as cost
       from sale_lines l left join promotions pr on pr.id = l.promotion_id
+      left join livestock_batches lb on lb.id = l.batch_id
       where l.tenant_id = ${ctx.tenantId}::uuid and l.sale_id = ${id}::uuid
       order by l.line_no`);
     const payments = await tx.execute<{
@@ -776,6 +1083,10 @@ export class SalesService {
         id: l.id,
         lineNo: l.line_no,
         variantId: l.variant_id,
+        listingId: l.listing_id,
+        batchId: l.batch_id,
+        batchNumber: l.batch_number,
+        itemId: l.item_id,
         sku: l.sku,
         description: l.description,
         quantity: Number(l.quantity),
@@ -814,7 +1125,9 @@ export class SalesService {
 }
 
 export interface RecordLine {
-  variant: SellableVariant;
+  /** Exactly one of a variant or a livestock pick. */
+  variant: SellableVariant | null;
+  livestock: LivestockPick | null;
   milli: number;
   lotId: string | null;
   unitPrice: number;
@@ -845,7 +1158,13 @@ export interface RecordInput {
 export interface Recorded {
   saleId: string;
   cost: number;
-  shortfalls: { saleLineId: string; variantId: string; milli: number }[];
+  shortfalls: {
+    saleLineId: string;
+    variantId: string | null;
+    listingId: string | null;
+    batchId: string | null;
+    milli: number;
+  }[];
 }
 
 /** Checks payment methods and references, then applies the payments to the total. */
@@ -916,10 +1235,14 @@ function quoteOf(p: Priced): Quote {
     currency: p.settings.currency,
     ...totals(p.lines.map((l) => l.result)),
     lines: p.lines.map((l) => ({
-      variantId: l.variant.id,
-      sku: l.variant.sku,
-      description: l.variant.description,
-      quantity: l.input.quantity,
+      variantId: l.variant?.id ?? null,
+      listingId: l.livestock?.listing.id ?? null,
+      batchId: l.livestock?.batchId ?? null,
+      batchNumber: l.livestock?.batchNumber ?? null,
+      itemId: l.livestock?.itemId ?? null,
+      sku: l.livestock ? l.livestock.listing.code : l.variant!.sku,
+      description: l.livestock ? l.livestock.listing.name : l.variant!.description,
+      quantity: l.milli / 1000,
       unitPrice: l.unitPrice,
       priceListId: l.priceListId,
       ...l.result,
@@ -1044,6 +1367,14 @@ export class SalesController {
     return this.svc.lookup(req, q);
   }
 
+  @Get('pos/livestock-batches')
+  saleableBatches(
+    @Query(new ZodPipe(saleableBatchQuery)) q: z.infer<typeof saleableBatchQuery>,
+    @Req() req: AppRequest,
+  ) {
+    return this.svc.saleableBatches(req, q);
+  }
+
   @Post('sales/quote')
   @HttpCode(200)
   quote(@Body(new ZodPipe(quoteRequest)) body: QuoteInput, @Req() req: AppRequest) {
@@ -1081,4 +1412,105 @@ export class SalesController {
   ) {
     return this.svc.void(req, id, body.reason);
   }
+}
+
+/** Livestock listings matching a search, priced from the shelf price, with saleable heads (ADR-029). */
+export async function listingMatches(
+  tx: Tx,
+  ctx: TenantCtx,
+  warehouseId: string,
+  q: string | null,
+  term: string | null,
+  limit: number,
+): Promise<(PosItem & { exact: boolean })[]> {
+  const rows = await tx.execute<{
+    id: string;
+    code: string;
+    name: string;
+    size_grade: string | null;
+    price: string;
+    tax_class: TaxClass;
+    individual_tracking: boolean;
+    saleable: string;
+    exact: boolean;
+  }>(sql`
+    select l.id, l.code, l.name, l.size_grade, l.price, l.tax_class, l.individual_tracking,
+           coalesce((select sum(b.on_hand) from livestock_batches b
+             where b.listing_id = l.id and b.warehouse_id = ${warehouseId}::uuid and b.status = 'saleable'), 0) as saleable,
+           ${q === null ? sql`false` : sql`upper(l.code) = upper(${q})`} as exact
+    from species_listings l
+    where l.tenant_id = ${ctx.tenantId}::uuid and l.status = 'active'
+      ${q === null ? sql`` : sql`and (upper(l.code) = upper(${q}) or l.name ilike ${term} or l.code ilike ${term} or l.scientific_name ilike ${term})`}
+    order by exact desc, l.name
+    limit ${limit}`);
+  return rows.map((r) => ({
+    variantId: null,
+    listingId: r.id,
+    productId: null,
+    sku: r.code,
+    productName: r.name,
+    variantName: r.size_grade,
+    price: Number(r.price),
+    taxClass: r.tax_class,
+    kind: 'livestock' as const,
+    stockUnit: 'piece',
+    trackExpiry: false,
+    individualTracking: r.individual_tracking,
+    onHand: Number(r.saleable),
+    exact: r.exact,
+  }));
+}
+
+/** Saleable batches of a listing at a warehouse, oldest first, with tanks and live animals. */
+export async function saleableBatchesAt(
+  tx: Tx,
+  ctx: TenantCtx,
+  warehouseId: string,
+  listingId: string | null,
+): Promise<(SaleableBatch & { listingId: string })[]> {
+  const batches = await tx.execute<{
+    id: string;
+    listing_id: string;
+    number: string;
+    acquired_on: string;
+    on_hand: number;
+  }>(sql`
+    select b.id, b.listing_id, b.number, b.acquired_on::text as acquired_on, b.on_hand from livestock_batches b
+    where b.tenant_id = ${ctx.tenantId}::uuid and b.warehouse_id = ${warehouseId}::uuid and b.status = 'saleable'
+      and b.on_hand > 0 ${listingId ? sql`and b.listing_id = ${listingId}::uuid` : sql``}
+    order by b.acquired_on, b.id`);
+  if (batches.length === 0) return [];
+  const ids = sql.join(
+    batches.map((b) => sql`${b.id}::uuid`),
+    sql`, `,
+  );
+  const positions = await tx.execute<{
+    batch_id: string;
+    tank_id: string | null;
+    code: string | null;
+    on_hand: number;
+  }>(sql`
+    select ps.batch_id, ps.tank_id, t.code, ps.on_hand from livestock_positions ps left join tanks t on t.id = ps.tank_id
+    where ps.batch_id in (${ids}) and ps.on_hand > 0 order by t.code nulls first`);
+  const items = await tx.execute<{
+    batch_id: string;
+    id: string;
+    tag: string;
+    name: string | null;
+    sex: 'male' | 'female' | 'unknown';
+  }>(sql`
+    select batch_id, id, tag, name, sex from livestock_items where batch_id in (${ids}) and status = 'alive' order by tag`);
+  return batches.map((b) => ({
+    batchId: b.id,
+    listingId: b.listing_id,
+    number: b.number,
+    acquiredOn: b.acquired_on,
+    onHand: Number(b.on_hand),
+    tanks: positions
+      .filter((p) => p.batch_id === b.id)
+      .map((p) => ({ tankId: p.tank_id, tankCode: p.code, onHand: Number(p.on_hand) })),
+    items: items
+      .filter((i) => i.batch_id === b.id)
+      .map((i) => ({ itemId: i.id, tag: i.tag, name: i.name, sex: i.sex })),
+  }));
 }

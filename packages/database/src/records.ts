@@ -203,6 +203,23 @@ export interface EventPayloads {
     bookedLoss: number;
   };
   'livestock.mortality_voided': { mortalityId: string; batchId: string; quantity: number };
+  // Milestone 6b (ADR-029).
+  'livestock.transferred': {
+    transferId: string;
+    batchId: string;
+    fromTankId: string | null;
+    toTankId: string | null;
+    quantity: number;
+  };
+  'livestock.written_down': { writeDownId: string; batchId: string; amount: number };
+  /** Heads that arrived dead on a goods receipt: a claim against the supplier. */
+  'livestock.dead_on_arrival': {
+    receiptId: string;
+    supplierId: string;
+    listingId: string;
+    quantity: number;
+    value: number;
+  };
 }
 
 export type EventType = keyof EventPayloads;

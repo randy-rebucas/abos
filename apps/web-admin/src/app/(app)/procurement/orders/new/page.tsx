@@ -96,7 +96,7 @@ export default function NewPurchaseOrderPage() {
         </Card>
         <Card
           title="Products"
-          description="Unit costs exclude VAT. Leave a cost empty to use the supplier's price."
+          description="Unit costs exclude VAT. Leave a cost empty to use the supplier's price; livestock needs a cost per head."
         >
           <PoLinesEditor lines={lines} onChange={setLines} supplierId={supplierId} />
         </Card>

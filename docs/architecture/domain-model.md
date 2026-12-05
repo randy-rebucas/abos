@@ -121,10 +121,11 @@ Spec workflow A, as ABOS models it:
 
 1. A purchase order lists species listings and quantities (or a supplier's catalog lines).
 2. A **shipment** records the supplier reference, expected arrival, and import documents.
-3. The **goods receipt** records, per line: quantity shipped, arrived alive, dead on arrival, condition, inspection notes, photos, and acclimation start and end.
+3. The **goods receipt** records, per line: heads accepted, rejected and dead on arrival, condition, inspection notes and the tank the accepted heads go into. (Photos and acclimation times are planned.)
 4. Posting the receipt creates one `livestock_batch` per line in `quarantine` status (or `saleable` when the group is waived), writes `receipt` movements for live animals only, allocates landed cost, and creates the supplier payable.
 5. Dead-on-arrival counts become a supplier claim line (shown on supplier performance), not mortality.
-6. The batch is placed in a tank (a quarantine tank, unless the group is waived). Receiving livestock comes in Milestone 6b.
+6. The batch is placed in the tank named on the receipt line (a quarantine tank, unless the group is waived). Built in Milestone 6b (ADR-029).
+7. At the till, the oldest saleable batches are sold first; returned animals never go back on sale, and may enter a new quarantine batch.
 
 ## 8. Tanks and water quality
 

@@ -19,13 +19,18 @@ export interface LivestockMovementInput {
   batchId: string;
   tankId: string | null;
   itemId?: string | null;
-  type: (typeof LIVESTOCK_MOVEMENT_TYPES)[number];
-  /** Signed heads. */
+  /** 'transfer' writes a transfer_out from tankId and a transfer_in to toTankId. */
+  type: (typeof LIVESTOCK_MOVEMENT_TYPES)[number] | 'transfer';
+  /** Signed heads (positive for a transfer, 0 for a write-down). */
   quantity: number;
-  /** Value of animals added. */
+  /** Value of animals added; for a write-down, the amount taken off. */
   inValue?: number | null;
   sourceType: (typeof LIVESTOCK_SOURCE_TYPES)[number];
   sourceId: string;
+  /** The document line: receipt line, sale line or return line. */
+  sourceLineId?: string | null;
+  /** Transfers: the destination tank (null: not in a tank). */
+  toTankId?: string | null;
 }
 
 export interface PostedLivestockMovement {
@@ -53,7 +58,8 @@ export class LivestockLedger {
       m_value_after: string;
     }>(sql`
       select * from app_post_livestock(${m.batchId}::uuid, ${m.tankId}::uuid, ${m.itemId ?? null}::uuid, ${m.type},
-        ${m.quantity}::integer, ${m.inValue ?? null}::bigint, ${m.sourceType}, ${m.sourceId}::uuid)`);
+        ${m.quantity}::integer, ${m.inValue ?? null}::bigint, ${m.sourceType}, ${m.sourceId}::uuid,
+        ${m.sourceLineId ?? null}::uuid, ${m.toTankId ?? null}::uuid)`);
     const r = rows[0]!;
     return {
       id: r.m_id,
@@ -114,6 +120,115 @@ export class LivestockLedger {
       days: rows[0]?.quarantine_days ?? s.defaultQuarantineDays,
     };
   }
+}
+
+export interface ListingRef {
+  id: string;
+  code: string;
+  name: string;
+  group: SpeciesGroup;
+  speciesId: string | null;
+  price: number;
+  taxClass: 'vat' | 'vat_exempt' | 'zero_rated';
+  individualTracking: boolean;
+  active: boolean;
+}
+
+/**
+ * Species listings by id, for documents in other modules (purchase orders, receipts, the POS).
+ * Refuses unknown ones, and livestock lines when the plan has no livestock.
+ */
+export async function loadListings(
+  tx: Tx,
+  ctx: Pick<TenantCtx, 'tenantId'>,
+  ids: string[],
+): Promise<Map<string, ListingRef>> {
+  const unique = [...new Set(ids)];
+  const out = new Map<string, ListingRef>();
+  if (unique.length === 0) return out;
+  const ok = await tx.execute<{ ok: boolean }>(sql`select app_has_feature(${LIVESTOCK.feature}) as ok`);
+  if (!ok[0]?.ok) throw new AppError('feature_not_in_plan', undefined, { feature: LIVESTOCK.feature });
+  const rows = await tx.execute<{
+    id: string;
+    code: string;
+    name: string;
+    species_group: SpeciesGroup;
+    species_id: string | null;
+    price: string;
+    tax_class: ListingRef['taxClass'];
+    individual_tracking: boolean;
+    status: string;
+  }>(sql`
+    select id, code, name, species_group, species_id, price, tax_class, individual_tracking, status
+    from species_listings
+    where tenant_id = ${ctx.tenantId}::uuid and id in (${sql.join(
+      unique.map((i) => sql`${i}::uuid`),
+      sql`, `,
+    )})`);
+  for (const r of rows)
+    out.set(r.id, {
+      id: r.id,
+      code: r.code,
+      name: r.name,
+      group: r.species_group,
+      speciesId: r.species_id,
+      price: Number(r.price),
+      taxClass: r.tax_class,
+      individualTracking: r.individual_tracking,
+      active: r.status === 'active',
+    });
+  for (const i of unique)
+    if (!out.has(i)) throw new AppError('not_found', 'A livestock listing was not found.', { listingId: i });
+  return out;
+}
+
+/**
+ * A new, empty batch in quarantine (or saleable when the species group waives it), with its first
+ * status event. The caller posts the animals into it through the ledger.
+ */
+export async function createBatch(
+  tx: Tx,
+  ctx: Pick<TenantCtx, 'tenantId' | 'userId'>,
+  ledger: LivestockLedger,
+  b: {
+    listing: ListingRef;
+    warehouseId: string;
+    origin: 'purchase' | 'return';
+    supplierId: string | null;
+    sourceNote: string | null;
+    acquiredOn: string;
+    quantity: number;
+    cost: number;
+  },
+): Promise<{
+  id: string;
+  number: string;
+  status: 'quarantine' | 'saleable';
+  quarantineUntil: string | null;
+}> {
+  const rule = await ledger.quarantineRule(tx, ctx, b.listing.group);
+  // Returned animals always go back into quarantine, even where the group waives it on arrival.
+  const waived = rule.waived && b.origin !== 'return';
+  const status = waived ? ('saleable' as const) : ('quarantine' as const);
+  const quarantineUntil = waived ? null : addDays(b.acquiredOn, rule.days);
+  const number = await ledger.nextNumber(tx, 'livestock_batch', 'LB');
+  const rows = await tx.execute<{ id: string }>(sql`
+    insert into livestock_batches (tenant_id, number, listing_id, species_id, warehouse_id, origin, supplier_id,
+                                   source_note, acquired_on, quantity_received, acquisition_cost, status,
+                                   quarantine_until, created_by)
+    values (${ctx.tenantId}::uuid, ${number}, ${b.listing.id}::uuid, ${b.listing.speciesId}::uuid,
+            ${b.warehouseId}::uuid, ${b.origin}, ${b.supplierId}::uuid, ${b.sourceNote}, ${b.acquiredOn}::date,
+            ${b.quantity}, ${b.cost}, ${status}, ${quarantineUntil}::date, ${ctx.userId}::uuid)
+    returning id`);
+  const id = rows[0]!.id;
+  await tx.execute(sql`
+    insert into livestock_status_events (tenant_id, batch_id, from_status, to_status, reason, quarantine_until,
+                                         actor_user_id)
+    values (${ctx.tenantId}::uuid, ${id}::uuid, null, ${status},
+            ${b.origin === 'return' ? 'Returned by a customer' : status === 'quarantine' ? 'Quarantine on arrival' : 'Quarantine waived for this group'},
+            ${quarantineUntil}::date,
+            ${ctx.userId}::uuid)`);
+  return { id, number, status, quarantineUntil };
 }
 
 /** Cursor for lists ordered newest first by UUID v7 id. */

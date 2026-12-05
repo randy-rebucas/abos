@@ -11,6 +11,7 @@ import { StatusBadge } from '@/components/status-badge';
 import {
   Alert,
   BackLink,
+  Badge,
   Button,
   Card,
   EmptyState,
@@ -38,6 +39,7 @@ import {
   parseQty,
   qtyInput,
 } from '@/lib/format';
+import { parseWhole, useListings, useLivestockAccess, useTanks } from '@/lib/livestock';
 import { useIdempotencyKey } from '@/lib/queries';
 
 type Condition = GoodsReceipt['lines'][number]['condition'];
@@ -46,7 +48,9 @@ type ChargeKind = GoodsReceipt['charges'][number]['kind'];
 interface LineDraft {
   key: string;
   purchaseOrderLineId: string | null;
-  variantId: string;
+  /** Exactly one of a product variant or a livestock species listing. */
+  variantId: string | null;
+  listingId: string | null;
   label: string;
   sku: string;
   stockUnit: string;
@@ -59,6 +63,9 @@ interface LineDraft {
   unitCost: string;
   lotCode: string;
   expiryDate: string;
+  /** Livestock: heads dead on arrival, and the tank the live heads go into. */
+  deadOnArrival: string;
+  tankId: string;
 }
 
 interface ChargeDraft {
@@ -74,6 +81,7 @@ function linesFrom(r: GoodsReceipt): LineDraft[] {
     key: l.id,
     purchaseOrderLineId: l.purchaseOrderLineId,
     variantId: l.variantId,
+    listingId: l.listingId,
     label: variantLabel(l),
     sku: l.sku,
     stockUnit: l.stockUnit,
@@ -86,6 +94,8 @@ function linesFrom(r: GoodsReceipt): LineDraft[] {
     unitCost: moneyInput(l.unitCost),
     lotCode: l.lotCode ?? '',
     expiryDate: l.expiryDate ?? '',
+    deadOnArrival: l.deadOnArrival ? String(l.deadOnArrival) : '',
+    tankId: l.tankId ?? '',
   }));
 }
 
@@ -111,6 +121,25 @@ function draftBody(
     shipmentId: refs.shipmentId || null,
     lines: lines.map((l, i) => {
       const name = `Line ${i + 1} (${l.label})`;
+      if (l.listingId) {
+        const received = parseWhole(l.received || '0', `${name}, accepted`) ?? 0;
+        const rejected = parseWhole(l.rejected || '0', `${name}, rejected`) ?? 0;
+        const dead = parseWhole(l.deadOnArrival || '0', `${name}, dead on arrival`) ?? 0;
+        const cost = parseMoney(l.unitCost);
+        if (cost === null) throw new Error(`${name}: enter the cost per head such as 120.50.`);
+        return {
+          purchaseOrderLineId: l.purchaseOrderLineId,
+          listingId: l.listingId,
+          receivedQuantity: received,
+          rejectedQuantity: rejected,
+          deadOnArrival: dead,
+          tankId: l.tankId || null,
+          condition: l.condition,
+          inspectionNotes: l.inspectionNotes.trim() || null,
+          unitCost: cost,
+          lot: null,
+        };
+      }
       const receivedQuantity = parseQty(l.received || '0');
       if (receivedQuantity === null) throw new Error(`${name}: enter the quantity accepted (0 or more).`);
       const rejectedQuantity = parseQty(l.rejected || '0');
@@ -254,6 +283,11 @@ function DraftEditor({
   });
   const [idemKey, renewKey] = useIdempotencyKey();
   const prices = useSupplierPrices(r.supplierId);
+  const livestock = useLivestockAccess();
+  const hasLivestock = lines.some((l) => l.listingId);
+  const canAddLivestock = auth.has('livestock.basic') && livestock.read;
+  const listings = useListings('', 'active', canAddLivestock);
+  const tanks = useTanks(r.warehouseId, hasLivestock);
   const shipments = useQuery({
     queryKey: ['shipments', tenantId, 'supplier', r.supplierId],
     queryFn: () =>
@@ -288,7 +322,14 @@ function DraftEditor({
       renewKey();
       void qc.invalidateQueries({ queryKey: ['stock', tenantId] });
       void qc.invalidateQueries({ queryKey: ['product-stock', tenantId] });
-      onSaved(x, 'Posted: accepted goods are in stock.');
+      void qc.invalidateQueries({ queryKey: ['livestock-batches', tenantId] });
+      void qc.invalidateQueries({ queryKey: ['livestock-listings', tenantId] });
+      onSaved(
+        x,
+        x.lines.some((l) => l.listingId)
+          ? 'Posted: accepted goods are in stock and live animals are in new batches.'
+          : 'Posted: accepted goods are in stock.',
+      );
     },
     onError,
   });
@@ -356,7 +397,9 @@ function DraftEditor({
                 <legend className="sr-only">{l.label}</legend>
                 <div className="flex flex-wrap items-start gap-3">
                   <div>
-                    <div className="font-medium">{l.label}</div>
+                    <div className="font-medium">
+                      {l.label} {l.listingId && <Badge tone="brand">livestock</Badge>}
+                    </div>
                     <div className="font-mono text-xs text-ink-muted">{l.sku}</div>
                   </div>
                   {l.outstanding !== null && (
@@ -375,21 +418,43 @@ function DraftEditor({
                   </Button>
                 </div>
                 <div className="grid gap-3 sm:grid-cols-4">
-                  <Field label={`Accepted (${l.stockUnit})`}>
+                  <Field label={l.listingId ? 'Accepted alive (heads)' : `Accepted (${l.stockUnit})`}>
                     <Input
                       value={l.received}
                       onChange={(e) => setLine(l.key, { received: e.target.value })}
-                      inputMode="decimal"
+                      inputMode={l.listingId ? 'numeric' : 'decimal'}
                     />
                   </Field>
                   <Field label="Rejected">
                     <Input
                       value={l.rejected}
                       onChange={(e) => setLine(l.key, { rejected: e.target.value })}
-                      inputMode="decimal"
+                      inputMode={l.listingId ? 'numeric' : 'decimal'}
                       placeholder="0"
                     />
                   </Field>
+                  {l.listingId && (
+                    <>
+                      <Field label="Dead on arrival" hint="Never stocked; a claim against the supplier.">
+                        <Input
+                          value={l.deadOnArrival}
+                          onChange={(e) => setLine(l.key, { deadOnArrival: e.target.value })}
+                          inputMode="numeric"
+                          placeholder="0"
+                        />
+                      </Field>
+                      <Field label="Tank">
+                        <Select value={l.tankId} onChange={(e) => setLine(l.key, { tankId: e.target.value })}>
+                          <option value="">No tank yet</option>
+                          {tanks.data?.items.map((t) => (
+                            <option key={t.id} value={t.id}>
+                              {t.code} · {t.name}
+                            </option>
+                          ))}
+                        </Select>
+                      </Field>
+                    </>
+                  )}
                   <Field label="Condition">
                     <Select
                       value={l.condition}
@@ -400,7 +465,7 @@ function DraftEditor({
                       <option value="mixed">Mixed</option>
                     </Select>
                   </Field>
-                  <Field label={`Unit cost (${currency})`}>
+                  <Field label={l.listingId ? `Cost per head (${currency})` : `Unit cost (${currency})`}>
                     <Input
                       value={l.unitCost}
                       onChange={(e) => setLine(l.key, { unitCost: e.target.value })}
@@ -408,7 +473,7 @@ function DraftEditor({
                       required
                     />
                   </Field>
-                  {l.trackExpiry && (
+                  {l.trackExpiry && !l.listingId && (
                     <>
                       <Field label="Lot code">
                         <Input
@@ -426,7 +491,7 @@ function DraftEditor({
                       </Field>
                     </>
                   )}
-                  <div className={l.trackExpiry ? 'sm:col-span-2' : 'sm:col-span-4'}>
+                  <div className={l.trackExpiry && !l.listingId ? 'sm:col-span-2' : 'sm:col-span-4'}>
                     <Field label="Inspection notes">
                       <Input
                         value={l.inspectionNotes}
@@ -449,6 +514,7 @@ function DraftEditor({
                   key: crypto.randomUUID(),
                   purchaseOrderLineId: null,
                   variantId: v.variantId,
+                  listingId: null,
                   label: variantLabel(v),
                   sku: v.sku,
                   stockUnit: v.stockUnit,
@@ -461,10 +527,55 @@ function DraftEditor({
                   unitCost: price ? moneyInput(price.unitCost) : '',
                   lotCode: '',
                   expiryDate: '',
+                  deadOnArrival: '',
+                  tankId: '',
                 },
               ]);
             }}
           />
+          {canAddLivestock && (
+            <div className="max-w-md">
+              <Field label="Add livestock that arrived">
+                <Select
+                  value=""
+                  onChange={(e) => {
+                    const x = listings.data?.items.find((li) => li.id === e.target.value);
+                    if (!x) return;
+                    setLines([
+                      ...lines,
+                      {
+                        key: crypto.randomUUID(),
+                        purchaseOrderLineId: null,
+                        variantId: null,
+                        listingId: x.id,
+                        label: x.name,
+                        sku: x.code,
+                        stockUnit: 'heads',
+                        trackExpiry: false,
+                        outstanding: null,
+                        received: '',
+                        rejected: '',
+                        condition: 'good',
+                        inspectionNotes: '',
+                        unitCost: '',
+                        lotCode: '',
+                        expiryDate: '',
+                        deadOnArrival: '',
+                        tankId: '',
+                      },
+                    ]);
+                  }}
+                >
+                  <option value="">Choose a listing…</option>
+                  {listings.data?.items.map((x) => (
+                    <option key={x.id} value={x.id}>
+                      {x.code} · {x.name}
+                    </option>
+                  ))}
+                </Select>
+              </Field>
+            </div>
+          )}
         </div>
       </Card>
 
@@ -606,8 +717,10 @@ function PostedView({
   const [reason, setReason] = useState('');
   const [note, setNote] = useState('');
   const [idemKey] = useIdempotencyKey();
+  // Live animals are refused at inspection or recorded dead on arrival, never returned later.
   const returnable = (l: GoodsReceipt['lines'][number]) =>
-    Math.round((l.receivedQuantity - l.returnedQuantity) * 1000) / 1000;
+    l.listingId ? 0 : Math.round((l.receivedQuantity - l.returnedQuantity) * 1000) / 1000;
+  const hasLivestock = r.lines.some((l) => l.listingId);
 
   const createReturn = useMutation({
     mutationFn: () => {
@@ -661,6 +774,7 @@ function PostedView({
             'Product',
             'Accepted',
             'Rejected',
+            ...(hasLivestock ? ['Dead on arrival', 'Tank', 'Batch'] : []),
             'Inspection',
             'Lot',
             'Unit cost',
@@ -673,13 +787,35 @@ function PostedView({
           {r.lines.map((l) => (
             <tr key={l.id}>
               <Td>
-                <div className="font-medium">{variantLabel(l)}</div>
+                <div className="font-medium">
+                  {variantLabel(l)} {l.listingId && <Badge tone="brand">livestock</Badge>}
+                </div>
                 <div className="font-mono text-xs text-ink-muted">{l.sku}</div>
               </Td>
               <Td>{formatQty(l.receivedQuantity, l.stockUnit)}</Td>
               <Td className={l.rejectedQuantity > 0 ? 'text-danger' : undefined}>
                 {formatQty(l.rejectedQuantity)}
               </Td>
+              {hasLivestock && (
+                <>
+                  <Td className={l.deadOnArrival > 0 ? 'text-danger' : undefined}>
+                    {l.listingId ? l.deadOnArrival : '—'}
+                  </Td>
+                  <Td className="font-mono text-xs">{l.listingId ? (l.tankCode ?? 'No tank') : '—'}</Td>
+                  <Td>
+                    {l.batchId ? (
+                      <Link
+                        href={`/livestock/batches/${l.batchId}`}
+                        className="font-mono text-xs text-brand-700 hover:underline"
+                      >
+                        {l.batchNumber}
+                      </Link>
+                    ) : (
+                      '—'
+                    )}
+                  </Td>
+                </>
+              )}
               <Td className="text-xs">
                 {humanize(l.condition)}
                 {l.inspectionNotes && <div className="text-ink-muted">{l.inspectionNotes}</div>}

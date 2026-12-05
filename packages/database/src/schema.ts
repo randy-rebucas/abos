@@ -1244,7 +1244,9 @@ export const purchaseOrderLines = pgTable(
     id: id(),
     tenantId: tenantRef(),
     purchaseOrderId: uuid('purchase_order_id').notNull(),
-    variantId: uuid('variant_id').notNull(),
+    /** Exactly one of a product variant or a livestock listing (Milestone 6b). */
+    variantId: uuid('variant_id'),
+    listingId: uuid('listing_id'),
     quantity: qty('quantity').notNull(),
     unitCost: money('unit_cost').notNull(),
     lineTotal: money('line_total').notNull(),
@@ -1265,6 +1267,16 @@ export const purchaseOrderLines = pgTable(
       columns: [t.tenantId, t.variantId],
       foreignColumns: [productVariants.tenantId, productVariants.id],
     }),
+    foreignKey({
+      name: 'purchase_order_lines_listing_fk',
+      columns: [t.tenantId, t.listingId],
+      foreignColumns: [speciesListings.tenantId, speciesListings.id],
+    }),
+    check(
+      'purchase_order_lines_source_check',
+      sql`num_nonnulls(${t.variantId}, ${t.listingId}) = 1
+        and (${t.listingId} is null or ${t.quantity} = trunc(${t.quantity}))`,
+    ),
     check(
       'purchase_order_lines_check',
       sql`${t.quantity} > 0 and ${t.unitCost} >= 0 and ${t.receivedQuantity} >= 0 and ${t.rejectedQuantity} >= 0`,
@@ -1452,7 +1464,14 @@ export const goodsReceiptLines = pgTable(
     tenantId: tenantRef(),
     receiptId: uuid('receipt_id').notNull(),
     purchaseOrderLineId: uuid('purchase_order_line_id'),
-    variantId: uuid('variant_id').notNull(),
+    /** Exactly one of a product variant or a livestock listing (Milestone 6b). */
+    variantId: uuid('variant_id'),
+    listingId: uuid('listing_id'),
+    /** Livestock: heads that arrived dead (a supplier claim, never stocked). */
+    deadOnArrival: integer('dead_on_arrival').notNull().default(0),
+    tankId: uuid('tank_id'),
+    /** Livestock: the batch created when the receipt is posted. */
+    batchId: uuid('batch_id'),
     receivedQuantity: qty('received_quantity').notNull(),
     rejectedQuantity: qty('rejected_quantity').notNull().default('0'),
     condition: text('condition').notNull().default('good'),
@@ -1489,6 +1508,28 @@ export const goodsReceiptLines = pgTable(
       columns: [t.tenantId, t.lotId],
       foreignColumns: [stockLots.tenantId, stockLots.id],
     }),
+    foreignKey({
+      name: 'goods_receipt_lines_listing_fk',
+      columns: [t.tenantId, t.listingId],
+      foreignColumns: [speciesListings.tenantId, speciesListings.id],
+    }),
+    foreignKey({
+      name: 'goods_receipt_lines_tank_fk',
+      columns: [t.tenantId, t.tankId],
+      foreignColumns: [tanks.tenantId, tanks.id],
+    }),
+    foreignKey({
+      name: 'goods_receipt_lines_batch_fk',
+      columns: [t.tenantId, t.batchId],
+      foreignColumns: [livestockBatches.tenantId, livestockBatches.id],
+    }),
+    check(
+      'goods_receipt_lines_source_check',
+      sql`num_nonnulls(${t.variantId}, ${t.listingId}) = 1 and ${t.deadOnArrival} >= 0
+        and (${t.listingId} is not null or (${t.deadOnArrival} = 0 and ${t.tankId} is null and ${t.batchId} is null))
+        and (${t.listingId} is null or (${t.receivedQuantity} = trunc(${t.receivedQuantity})
+          and ${t.rejectedQuantity} = trunc(${t.rejectedQuantity}) and ${t.lotCode} is null and ${t.returnedQuantity} = 0))`,
+    ),
     check('goods_receipt_lines_condition_check', sql`${t.condition} in ('good','damaged','mixed')`),
     check(
       'goods_receipt_lines_quantity_check',
@@ -2090,7 +2131,11 @@ export const saleLines = pgTable(
     tenantId: tenantRef(),
     saleId: uuid('sale_id').notNull(),
     lineNo: integer('line_no').notNull(),
-    variantId: uuid('variant_id').notNull(),
+    /** Exactly one stock source: a product variant, or a livestock batch (with its listing). */
+    variantId: uuid('variant_id'),
+    listingId: uuid('listing_id'),
+    batchId: uuid('batch_id'),
+    itemId: uuid('item_id'),
     sku: text('sku').notNull(),
     description: text('description').notNull(),
     quantity: qty('quantity').notNull(),
@@ -2116,13 +2161,33 @@ export const saleLines = pgTable(
       columns: [t.tenantId, t.saleId],
       foreignColumns: [sales.tenantId, sales.id],
     }),
-    // Every sale line references exactly one stock source. Livestock lines (Milestone 6) add a
-    // batch column and widen this to "exactly one of variant or batch".
+    // Every sale line references exactly one stock source: a variant or a livestock batch.
     foreignKey({
       name: 'sale_lines_variant_fk',
       columns: [t.tenantId, t.variantId],
       foreignColumns: [productVariants.tenantId, productVariants.id],
     }),
+    foreignKey({
+      name: 'sale_lines_listing_fk',
+      columns: [t.tenantId, t.listingId],
+      foreignColumns: [speciesListings.tenantId, speciesListings.id],
+    }),
+    foreignKey({
+      name: 'sale_lines_batch_fk',
+      columns: [t.tenantId, t.batchId],
+      foreignColumns: [livestockBatches.tenantId, livestockBatches.id],
+    }),
+    foreignKey({
+      name: 'sale_lines_item_fk',
+      columns: [t.tenantId, t.itemId],
+      foreignColumns: [livestockItems.tenantId, livestockItems.id],
+    }),
+    check(
+      'sale_lines_source_check',
+      sql`num_nonnulls(${t.variantId}, ${t.batchId}) = 1 and (${t.batchId} is null) = (${t.listingId} is null)
+        and (${t.itemId} is null or ${t.batchId} is not null)
+        and (${t.batchId} is null or ${t.quantity} = trunc(${t.quantity}))`,
+    ),
     foreignKey({
       name: 'sale_lines_promotion_fk',
       columns: [t.tenantId, t.promotionId],
@@ -2259,6 +2324,8 @@ export const saleReturnLines = pgTable(
     vatExempt: money('vat_exempt').notNull(),
     zeroRated: money('zero_rated').notNull(),
     restock: boolean('restock').notNull(),
+    /** Livestock returned alive into a new quarantine batch (Milestone 6b). */
+    requarantineBatchId: uuid('requarantine_batch_id'),
   },
   (t) => [
     unique('sale_return_lines_tenant_id_key').on(t.tenantId, t.id),
@@ -2273,6 +2340,11 @@ export const saleReturnLines = pgTable(
       name: 'sale_return_lines_sale_line_fk',
       columns: [t.tenantId, t.saleLineId],
       foreignColumns: [saleLines.tenantId, saleLines.id],
+    }),
+    foreignKey({
+      name: 'sale_return_lines_requarantine_fk',
+      columns: [t.tenantId, t.requarantineBatchId],
+      foreignColumns: [livestockBatches.tenantId, livestockBatches.id],
     }),
     check('sale_return_lines_amounts_check', sql`${t.quantity} > 0 and ${t.amount} >= 0`),
   ],
@@ -2382,6 +2454,9 @@ export const posExceptions = pgTable(
     terminalId: uuid('terminal_id').notNull(),
     branchId: uuid('branch_id').notNull(),
     variantId: uuid('variant_id'),
+    /** Livestock shortfalls: the listing and the batch the till sold from. */
+    listingId: uuid('listing_id'),
+    batchId: uuid('batch_id'),
     warehouseId: uuid('warehouse_id'),
     quantity: qty('quantity'),
     amount: money('amount'),
@@ -2421,6 +2496,16 @@ export const posExceptions = pgTable(
       foreignColumns: [productVariants.tenantId, productVariants.id],
     }),
     foreignKey({
+      name: 'pos_exceptions_listing_fk',
+      columns: [t.tenantId, t.listingId],
+      foreignColumns: [speciesListings.tenantId, speciesListings.id],
+    }),
+    foreignKey({
+      name: 'pos_exceptions_batch_fk',
+      columns: [t.tenantId, t.batchId],
+      foreignColumns: [livestockBatches.tenantId, livestockBatches.id],
+    }),
+    foreignKey({
       name: 'pos_exceptions_warehouse_fk',
       columns: [t.tenantId, t.warehouseId],
       foreignColumns: [warehouses.tenantId, warehouses.id],
@@ -2436,9 +2521,11 @@ export const posExceptions = pgTable(
     ),
     check(
       'pos_exceptions_shortfall_check',
-      sql`${t.kind} <> 'stock_shortfall' or (${t.saleLineId} is not null and ${t.variantId} is not null
+      sql`${t.kind} <> 'stock_shortfall' or (${t.saleLineId} is not null
+        and (${t.variantId} is null) <> (${t.listingId} is null)
         and ${t.warehouseId} is not null and ${t.quantity} > 0)`,
     ),
+    check('pos_exceptions_batch_check', sql`${t.batchId} is null or ${t.listingId} is not null`),
   ],
 );
 
@@ -2763,7 +2850,8 @@ export const journalEntries = pgTable(
       'journal_entries_source_check',
       sql`${t.sourceType} in ('manual','sale','sale_return','cash_session','pos_exception','customer_payment',
         'customer_account_entry','loyalty_transaction','stock_adjustment','stock_count','stock_transfer','goods_receipt',
-        'purchase_return','supplier_invoice','supplier_payment','expense','livestock_batch','livestock_mortality')
+        'purchase_return','supplier_invoice','supplier_payment','expense','livestock_batch','livestock_mortality',
+        'livestock_write_down')
         and ((${t.sourceType} = 'manual') = (${t.sourceId} is null))`,
     ),
   ],
@@ -3311,7 +3399,10 @@ export const livestockBatches = pgTable(
       columns: [t.tenantId, t.supplierId],
       foreignColumns: [suppliers.tenantId, suppliers.id],
     }),
-    check('livestock_batches_origin_check', sql`${t.origin} in ('opening','purchase','bred','other')`),
+    check(
+      'livestock_batches_origin_check',
+      sql`${t.origin} in ('opening','purchase','return','bred','other')`,
+    ),
     check(
       'livestock_batches_status_check',
       sql`${t.status} in ('quarantine','saleable','on_hold','sick','depleted')
@@ -3423,6 +3514,7 @@ export const livestockMovements = pgTable(
     valueAfter: money('value_after').notNull(),
     sourceType: text('source_type').notNull(),
     sourceId: uuid('source_id').notNull(),
+    sourceLineId: uuid('source_line_id'),
     actorUserId: userRef('actor_user_id'),
     createdAt: createdAt(),
   },
@@ -3444,16 +3536,22 @@ export const livestockMovements = pgTable(
       columns: [t.tenantId, t.itemId],
       foreignColumns: [livestockItems.tenantId, livestockItems.id],
     }),
-    check('livestock_movements_type_check', sql`${t.type} in ('opening','mortality','mortality_void')`),
+    check(
+      'livestock_movements_type_check',
+      sql`${t.type} in ('opening','mortality','mortality_void','receipt','sale','sale_void','transfer_out',
+        'transfer_in','write_down','return_in')`,
+    ),
     check(
       'livestock_movements_source_check',
-      sql`${t.sourceType} in ('livestock_batch','livestock_mortality')`,
+      sql`${t.sourceType} in ('livestock_batch','livestock_mortality','goods_receipt','sale','sale_return',
+        'pos_exception','livestock_transfer','livestock_write_down')`,
     ),
     check(
       'livestock_movements_sign_check',
-      sql`${t.quantity} <> 0 and (${t.value} = 0 or sign(${t.value}) = sign(${t.quantity}))
-        and (${t.type} not in ('opening','mortality_void') or ${t.quantity} > 0)
-        and (${t.type} not in ('mortality') or ${t.quantity} < 0)
+      sql`((${t.type} = 'write_down' and ${t.quantity} = 0 and ${t.value} < 0)
+          or (${t.type} <> 'write_down' and ${t.quantity} <> 0 and (${t.value} = 0 or sign(${t.value}) = sign(${t.quantity}))))
+        and (${t.type} not in ('opening','mortality_void','receipt','sale_void','transfer_in','return_in') or ${t.quantity} > 0)
+        and (${t.type} not in ('mortality','sale','transfer_out') or ${t.quantity} < 0)
         and ${t.unitCost} >= 0 and ${t.onHandAfter} >= 0 and ${t.valueAfter} >= 0`,
     ),
   ],
@@ -3538,5 +3636,78 @@ export const livestockStatusEvents = pgTable(
       sql`${t.toStatus} in ('quarantine','saleable','on_hold','sick','depleted')
         and (${t.fromStatus} is null or ${t.fromStatus} in ('quarantine','saleable','on_hold','sick','depleted'))`,
     ),
+  ],
+);
+
+/** Moves heads of a batch between tanks of its warehouse (Milestone 6b). Insert-only. */
+export const livestockTransfers = pgTable(
+  'livestock_transfers',
+  {
+    id: id(),
+    tenantId: tenantRef(),
+    number: text('number').notNull(),
+    batchId: uuid('batch_id').notNull(),
+    fromTankId: uuid('from_tank_id'),
+    toTankId: uuid('to_tank_id'),
+    itemId: uuid('item_id'),
+    quantity: integer('quantity').notNull(),
+    note: text('note'),
+    createdBy: userRef('created_by'),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    unique('livestock_transfers_tenant_id_key').on(t.tenantId, t.id),
+    unique('livestock_transfers_number_key').on(t.tenantId, t.number),
+    index('livestock_transfers_batch_idx').on(t.tenantId, t.batchId, t.id),
+    foreignKey({
+      name: 'livestock_transfers_batch_fk',
+      columns: [t.tenantId, t.batchId],
+      foreignColumns: [livestockBatches.tenantId, livestockBatches.id],
+    }),
+    foreignKey({
+      name: 'livestock_transfers_from_tank_fk',
+      columns: [t.tenantId, t.fromTankId],
+      foreignColumns: [tanks.tenantId, tanks.id],
+    }),
+    foreignKey({
+      name: 'livestock_transfers_to_tank_fk',
+      columns: [t.tenantId, t.toTankId],
+      foreignColumns: [tanks.tenantId, tanks.id],
+    }),
+    foreignKey({
+      name: 'livestock_transfers_item_fk',
+      columns: [t.tenantId, t.itemId],
+      foreignColumns: [livestockItems.tenantId, livestockItems.id],
+    }),
+    check(
+      'livestock_transfers_check',
+      sql`${t.quantity} > 0 and ${t.fromTankId} is distinct from ${t.toTankId}`,
+    ),
+  ],
+);
+
+/** Lowers a batch's carrying value without removing animals (Milestone 6b). Insert-only. */
+export const livestockWriteDowns = pgTable(
+  'livestock_write_downs',
+  {
+    id: id(),
+    tenantId: tenantRef(),
+    number: text('number').notNull(),
+    batchId: uuid('batch_id').notNull(),
+    amount: money('amount').notNull(),
+    reason: text('reason').notNull(),
+    createdBy: userRef('created_by'),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    unique('livestock_write_downs_tenant_id_key').on(t.tenantId, t.id),
+    unique('livestock_write_downs_number_key').on(t.tenantId, t.number),
+    index('livestock_write_downs_batch_idx').on(t.tenantId, t.batchId, t.id),
+    foreignKey({
+      name: 'livestock_write_downs_batch_fk',
+      columns: [t.tenantId, t.batchId],
+      foreignColumns: [livestockBatches.tenantId, livestockBatches.id],
+    }),
+    check('livestock_write_downs_amount_check', sql`${t.amount} > 0`),
   ],
 );

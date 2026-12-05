@@ -89,7 +89,17 @@ export default function SaleReturnPage() {
                 <Td>{formatQty(l.quantity)}</Td>
                 <Td className="whitespace-nowrap">{money(l.amount)}</Td>
                 <Td>
-                  {l.restock ? (
+                  {l.requarantineBatchId ? (
+                    <span className="space-y-0.5">
+                      <Badge tone="warn">back in quarantine</Badge>
+                      <Link
+                        href={`/livestock/batches/${l.requarantineBatchId}`}
+                        className="block text-xs text-brand-700 hover:underline"
+                      >
+                        Open batch
+                      </Link>
+                    </span>
+                  ) : l.restock ? (
                     <Badge tone="success">restocked</Badge>
                   ) : (
                     <Badge tone="warn">written off</Badge>

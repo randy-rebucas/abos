@@ -341,7 +341,7 @@ describe('append-only records', () => {
     const seeded = await owner.db.execute<{ n: string; sales: string }>(sql`
       select count(*)::text as n, count(*) filter (where system_key = 'sales')::text as sales
       from gl_accounts where tenant_id = ${t}`);
-    expect(seeded[0]).toEqual({ n: '67', sales: '1' });
+    expect(seeded[0]).toEqual({ n: '68', sales: '1' });
   });
 
   it('lets the livestock ledger and head counts be written only through app_post_livestock', async () => {
@@ -359,7 +359,7 @@ describe('append-only records', () => {
         returning id`);
       await tx.execute(sql`
         select * from app_post_livestock(${b[0]!.id}::uuid, null, null, 'opening', 10, 1000,
-          'livestock_batch', ${b[0]!.id}::uuid)`);
+          'livestock_batch', ${b[0]!.id}::uuid, null, null)`);
       return { batch: b[0]!.id };
     });
     const direct = [
@@ -381,7 +381,7 @@ describe('append-only records', () => {
       withTenant(app.db, { userId: v, tenantId: t2 }, (tx) =>
         tx.execute(sql`
           select * from app_post_livestock(${batch}::uuid, null, null, 'opening', 1, 0, 'livestock_batch',
-            ${batch}::uuid)`),
+            ${batch}::uuid, null, null)`),
       ),
     ).rejects.toSatisfy((e) => errorCode(e).includes('not_found'));
     const rows = await owner.db.execute<{ on_hand: number; value: string }>(

@@ -248,12 +248,32 @@ export const batchStatus = z.enum(['quarantine', 'saleable', 'on_hold', 'sick', 
 /** Statuses a person can move a batch to. */
 export const settableBatchStatus = z.enum(['quarantine', 'saleable', 'on_hold', 'sick']);
 
-/** Where a batch came from. 6a records opening stock; receipts (6b) and breeding (7) add theirs. */
-export const batchOrigin = z.enum(['opening', 'purchase', 'bred', 'other']);
+/** Where a batch came from: opening stock, a goods receipt, a customer return put back into quarantine, breeding (7). */
+export const batchOrigin = z.enum(['opening', 'purchase', 'return', 'bred', 'other']);
 
-export const LIVESTOCK_MOVEMENT_TYPES = ['opening', 'mortality', 'mortality_void'] as const;
+export const LIVESTOCK_MOVEMENT_TYPES = [
+  'opening',
+  'mortality',
+  'mortality_void',
+  'receipt',
+  'sale',
+  'sale_void',
+  'transfer_out',
+  'transfer_in',
+  'write_down',
+  'return_in',
+] as const;
 export const livestockMovementType = z.enum(LIVESTOCK_MOVEMENT_TYPES);
-export const LIVESTOCK_SOURCE_TYPES = ['livestock_batch', 'livestock_mortality'] as const;
+export const LIVESTOCK_SOURCE_TYPES = [
+  'livestock_batch',
+  'livestock_mortality',
+  'goods_receipt',
+  'sale',
+  'sale_return',
+  'pos_exception',
+  'livestock_transfer',
+  'livestock_write_down',
+] as const;
 
 export const itemSex = z.enum(['male', 'female', 'unknown']);
 export const itemStatus = z.enum(['alive', 'dead', 'sold']);
@@ -363,6 +383,8 @@ export const livestockMovement = z.object({
   itemId: uuid.nullable(),
   sourceType: z.enum(LIVESTOCK_SOURCE_TYPES),
   sourceId: uuid,
+  /** The document line (receipt or sale line), when the source has lines. */
+  sourceLineId: uuid.nullable(),
   actorName: z.string().nullable(),
   createdAt: isoDateTime,
 });
@@ -520,3 +542,97 @@ export const mortalityPage = z.object({
   /** Totals of the filtered records that are not voided. */
   totals: z.object({ quantity: z.number().int(), headCost: z.number().int(), bookedLoss: z.number().int() }),
 });
+
+// Tank transfers and write-downs (Milestone 6b) ---------------------------------------------------
+
+/** Moves heads of one batch between tanks of its warehouse. */
+export const createTankTransferRequest = z.object({
+  batchId: uuid,
+  /** Null: animals not in a tank. */
+  fromTankId: uuid.nullable(),
+  toTankId: uuid.nullable(),
+  quantity: heads,
+  /** Required for individually tracked batches (quantity 1). */
+  itemId: uuid.nullable().default(null),
+  note: optText(500),
+});
+
+export const livestockTransfer = z.object({
+  id: uuid,
+  number: z.string(),
+  batchId: uuid,
+  batchNumber: z.string(),
+  listingName: z.string(),
+  fromTankId: uuid.nullable(),
+  fromTankCode: z.string().nullable(),
+  toTankId: uuid.nullable(),
+  toTankCode: z.string().nullable(),
+  quantity: z.number().int(),
+  itemId: uuid.nullable(),
+  itemTag: z.string().nullable(),
+  /** Carrying value of the heads moved (the batch's value is unchanged). */
+  value: z.number().int(),
+  note: z.string().nullable(),
+  createdByName: z.string().nullable(),
+  createdAt: isoDateTime,
+});
+export type LivestockTransfer = z.infer<typeof livestockTransfer>;
+export const livestockTransferPage = z.object({
+  items: z.array(livestockTransfer),
+  nextCursor: z.string().nullable(),
+});
+export const tankTransferQuery = z.object({
+  batchId: uuid.optional(),
+  tankId: uuid.optional(),
+  cursor: z.string().optional(),
+  limit: z.coerce.number().int().min(1).max(100).default(50),
+});
+
+/** Lowers a batch's carrying value without removing animals (stunted, damaged, culled for sale at a loss). */
+export const createWriteDownRequest = z.object({
+  batchId: uuid,
+  /** Minor units taken off the batch's value; at most its current value. */
+  amount: z.number().int().min(1).max(Number.MAX_SAFE_INTEGER),
+  reason: text(500),
+});
+
+export const livestockWriteDown = z.object({
+  id: uuid,
+  number: z.string(),
+  batchId: uuid,
+  batchNumber: z.string(),
+  listingName: z.string(),
+  amount: z.number().int(),
+  valueBefore: z.number().int(),
+  valueAfter: z.number().int(),
+  reason: z.string(),
+  currency: z.string(),
+  createdByName: z.string().nullable(),
+  createdAt: isoDateTime,
+});
+export type LivestockWriteDown = z.infer<typeof livestockWriteDown>;
+export const livestockWriteDownPage = z.object({
+  items: z.array(livestockWriteDown),
+  nextCursor: z.string().nullable(),
+});
+export const writeDownQuery = z.object({
+  batchId: uuid.optional(),
+  cursor: z.string().optional(),
+  limit: z.coerce.number().int().min(1).max(100).default(50),
+});
+
+/** Saleable batches of a listing at a terminal's warehouse, oldest first (the POS batch picker). */
+export const saleableBatchQuery = z.object({ terminalId: uuid, listingId: uuid });
+export const saleableBatch = z.object({
+  batchId: uuid,
+  number: z.string(),
+  acquiredOn: isoDate,
+  onHand: z.number().int(),
+  tanks: z.array(
+    z.object({ tankId: uuid.nullable(), tankCode: z.string().nullable(), onHand: z.number().int() }),
+  ),
+  /** Live animals, for individually tracked listings. */
+  items: z.array(z.object({ itemId: uuid, tag: z.string(), name: z.string().nullable(), sex: itemSex })),
+});
+export type SaleableBatch = z.infer<typeof saleableBatch>;
+export const saleableBatchList = z.object({ items: z.array(saleableBatch) });

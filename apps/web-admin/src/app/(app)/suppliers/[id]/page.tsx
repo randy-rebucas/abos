@@ -165,6 +165,15 @@ function PerformanceCard({ supplierId }: { supplierId: string }) {
               ['Fill rate', formatPercent(p.fillRate)],
               ['Rejected at inspection', formatPercent(p.rejectRate)],
               ['Returned', formatPercent(p.returnRate)],
+              ...(p.deadOnArrival > 0 || p.deadOnArrivalRate !== null
+                ? ([
+                    [
+                      'Dead on arrival',
+                      `${p.deadOnArrival} head${p.deadOnArrival === 1 ? '' : 's'} · ${formatPercent(p.deadOnArrivalRate)}`,
+                    ],
+                    ['Dead on arrival value', formatMoney(p.deadOnArrivalValue, p.currency)],
+                  ] as [string, string][])
+                : []),
               [
                 'Average lead time',
                 p.averageLeadTimeDays === null ? '—' : `${p.averageLeadTimeDays.toFixed(1)} days`,

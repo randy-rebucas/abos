@@ -218,6 +218,8 @@ export async function postSale(tx: Tx, ctx: Ctx, saleId: string): Promise<void> 
   lines.push(cr('sales', revenue, branch), cr('output_vat', Number(s.vat_amount), branch));
   const cost = -(await movementValue(tx, ctx, 'sale', saleId, ['sale']));
   lines.push(dr('cost_of_sales', cost, branch), cr('inventory', cost, branch));
+  const livestock = -(await livestockValue(tx, ctx, 'sale', saleId, 'sale'));
+  lines.push(dr('cost_of_sales', livestock, branch), cr('livestock_inventory', livestock, branch));
   const earned = Number(s.points_earned);
   if (earned > 0) {
     const value = earned * (await pointValue(tx, ctx));
@@ -303,6 +305,9 @@ export async function postSaleReturn(tx: Tx, ctx: Ctx, returnId: string): Promis
   ];
   const restocked = await movementValue(tx, ctx, 'sale_return', returnId, ['sale_return']);
   lines.push(dr('inventory', restocked, branch), cr('cost_of_sales', restocked, branch));
+  // Livestock never goes back to saleable stock; animals put back into quarantine return at cost.
+  const requarantined = await livestockValue(tx, ctx, 'sale_return', returnId, 'return_in');
+  lines.push(dr('livestock_inventory', requarantined, branch), cr('cost_of_sales', requarantined, branch));
   const reversed = Number(r.points_reversed);
   if (reversed > 0) {
     const value = reversed * (await pointValue(tx, ctx));
@@ -349,6 +354,7 @@ export async function postShortfallResolved(
   exceptionId: string,
   cost: number,
   branchId: string,
+  stock: 'inventory' | 'livestock_inventory' = 'inventory',
 ): Promise<void> {
   if (cost === 0) return;
   const branch = { branchId };
@@ -358,7 +364,7 @@ export async function postShortfallResolved(
     event: 'resolve',
     date: await businessDate(tx, ctx, null, branchId),
     memo: 'Offline sale shortfall settled from stock',
-    lines: [dr('cost_of_sales', cost, branch), cr('inventory', cost, branch)],
+    lines: [dr('cost_of_sales', cost, branch), cr(stock, cost, branch)],
   });
 }
 
@@ -601,6 +607,7 @@ export async function postGoodsReceipt(tx: Tx, ctx: Ctx, receiptId: string): Pro
   const r = rows[0]!;
   const branchId = await warehouseBranch(tx, ctx, r.warehouse_id);
   const value = await movementValue(tx, ctx, 'goods_receipt', receiptId, ['receipt']);
+  const livestock = await livestockValue(tx, ctx, 'goods_receipt', receiptId, 'receipt');
   const goods = Number(r.goods_total);
   const charges = Number(r.charges_total);
   const party = { branchId, supplierId: r.supplier_id };
@@ -611,9 +618,10 @@ export async function postGoodsReceipt(tx: Tx, ctx: Ctx, receiptId: string): Pro
     memo: `${r.number} received`,
     lines: [
       dr('inventory', value, { branchId }),
+      dr('livestock_inventory', livestock, { branchId }),
       cr('goods_received_not_invoiced', goods, party),
       cr('accrued_landed_costs', charges, party),
-      dr('purchase_price_variance', goods + charges - value, { branchId }),
+      dr('purchase_price_variance', goods + charges - value - livestock, { branchId }),
     ],
   });
 }
@@ -781,5 +789,26 @@ export async function postLivestockMortalityVoid(tx: Tx, ctx: Ctx, mortalityId: 
     event: 'void',
     date: await businessDate(tx, ctx, null, branchId),
     memo: 'Mortality voided',
+  });
+}
+
+/** A write-down (ADR-029): the value taken off the batch, to livestock write-downs. */
+export async function postLivestockWriteDown(tx: Tx, ctx: Ctx, writeDownId: string): Promise<void> {
+  const rows = await tx.execute<{ number: string; warehouse_id: string; created_at: string }>(sql`
+    select w.number, b.warehouse_id, w.created_at from livestock_write_downs w
+    join livestock_batches b on b.id = w.batch_id
+    where w.tenant_id = ${ctx.tenantId}::uuid and w.id = ${writeDownId}::uuid`);
+  const w = rows[0]!;
+  const amount = -(await livestockValue(tx, ctx, 'livestock_write_down', writeDownId, 'write_down'));
+  const branchId = await warehouseBranch(tx, ctx, w.warehouse_id);
+  await postJournal(tx, {
+    sourceType: 'livestock_write_down',
+    sourceId: writeDownId,
+    date: await businessDate(tx, ctx, w.created_at, branchId),
+    memo: `${w.number} livestock write-down`,
+    lines: [
+      dr('livestock_write_down', amount, { branchId }),
+      cr('livestock_inventory', amount, { branchId }),
+    ],
   });
 }

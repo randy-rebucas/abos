@@ -91,7 +91,11 @@ export function posErrorMessage(e: unknown): string {
   if (!(e instanceof ApiError)) return e instanceof Error ? e.message : 'Something went wrong.';
   switch (e.code) {
     case 'insufficient_stock':
-      return 'Not enough stock in this terminal’s warehouse for one of the items. Lower the quantity or remove it.';
+      return e.message && e.message !== 'insufficient_stock'
+        ? `${e.message} Lower the quantity or remove it.`
+        : 'Not enough stock in this terminal’s warehouse for one of the items. Lower the quantity or remove it.';
+    case 'batch_not_saleable':
+      return 'That livestock batch cannot be sold now (quarantine, on hold or sick). Choose another batch or “Oldest first”.';
     case 'session_required':
       return 'This terminal has no open cash session. Open one first.';
     case 'payment_short':

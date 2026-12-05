@@ -7,6 +7,7 @@ import type {
   Quote,
   Receipt,
   Sale,
+  SaleableBatch,
   TenderMethod,
   Terminal,
 } from '@abos/contracts';
@@ -22,7 +23,17 @@ import { api, ApiError, failureMessage } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
 import { formatMoney, formatQty, moneyInput, parseMoney, parseQty } from '@/lib/format';
 import { parsePoints } from '@/lib/crm';
-import { offlineLines, offlineReceipt, type PackItem, priceOffline, searchPack } from '@/lib/offline-pricing';
+import {
+  livestockLeft,
+  offlineLines,
+  offlineReceipt,
+  type OfflineCartLine,
+  type PackBatch,
+  type PackItem,
+  packItemKey,
+  priceOffline,
+  searchPack,
+} from '@/lib/offline-pricing';
 import { claimNumber, enqueue, isOfflineError, refreshTill, releaseNumber } from '@/lib/offline-till';
 import { loadPrinterPrefs, PAYMENT_LABELS, parsePercent, posErrorMessage, usePosAccess } from '@/lib/pos';
 import { useIdempotencyKey } from '@/lib/queries';
@@ -33,6 +44,66 @@ interface CartLine {
   quantity: string;
   discount: { kind: 'percent' | 'amount'; value: string } | null;
   scPwd: boolean;
+  /** Livestock: a batch the cashier chose (null: oldest first), a tank in it, and the animal when tracked. */
+  batchId: string | null;
+  tankId: string | null;
+  itemId: string | null;
+}
+
+type PricedLine = Quote['lines'][number];
+
+/**
+ * The priced lines of each cart line. The server may split one livestock line over several
+ * batches (oldest first), so a cart line can have more than one priced line; they come in order.
+ */
+function groupPriced(lines: CartLine[], priced: PricedLine[] | undefined): (PricedLine[] | undefined)[] {
+  const out: (PricedLine[] | undefined)[] = [];
+  let at = 0;
+  let ok = priced !== undefined;
+  for (const l of lines) {
+    if (!ok || !priced) {
+      out.push(undefined);
+      continue;
+    }
+    if (l.item.listingId) {
+      const need = parseQty(l.quantity) ?? 0;
+      const group: PricedLine[] = [];
+      let sum = 0;
+      while (sum < need && at < priced.length && priced[at]!.listingId === l.item.listingId) {
+        group.push(priced[at]!);
+        sum += priced[at]!.quantity;
+        at++;
+      }
+      if (group.length === 0 || sum !== need) {
+        ok = false;
+        out.push(undefined);
+      } else out.push(group);
+    } else {
+      const one = priced[at];
+      if (one && one.variantId === l.item.variantId) {
+        out.push([one]);
+        at++;
+      } else {
+        ok = false;
+        out.push(undefined);
+      }
+    }
+  }
+  return out;
+}
+
+/** One figure for a cart line split over batches: the amounts added up. */
+function combine(group: PricedLine[] | undefined): PricedLine | undefined {
+  if (!group || group.length === 0) return undefined;
+  if (group.length === 1) return group[0];
+  const sum = (f: (x: PricedLine) => number) => group.reduce((a, x) => a + f(x), 0);
+  return {
+    ...group[0]!,
+    gross: sum((x) => x.gross),
+    net: sum((x) => x.net),
+    discount: sum((x) => x.discount),
+    vatExemption: sum((x) => x.vatExemption),
+  };
 }
 
 interface Tender {
@@ -87,6 +158,9 @@ function buildLines(lines: CartLine[], applyScPwd: boolean) {
   const out = lines.map((l) => {
     const qty = parseQty(l.quantity);
     if (qty === null || qty <= 0) problems[l.key] = 'Enter a quantity above zero.';
+    else if (l.item.listingId && !Number.isInteger(qty))
+      problems[l.key] = 'Livestock is sold in whole heads.';
+    if (l.item.individualTracking && !l.itemId) problems[l.key] = 'Choose the animal.';
     let discount: { kind: 'percent' | 'amount'; value: number } | null = null;
     if (l.discount) {
       const v = l.discount.kind === 'percent' ? parsePercent(l.discount.value) : parseMoney(l.discount.value);
@@ -95,10 +169,15 @@ function buildLines(lines: CartLine[], applyScPwd: boolean) {
           l.discount.kind === 'percent' ? 'Enter a discount from 0.01 to 100%.' : 'Enter a discount amount.';
       else discount = { kind: l.discount.kind, value: v };
     }
+    const livestock = l.item.listingId !== null;
     return {
-      variantId: l.item.variantId,
+      variantId: livestock ? null : l.item.variantId,
+      listingId: l.item.listingId,
       quantity: qty ?? 0,
       lotId: null,
+      batchId: livestock ? l.batchId : null,
+      tankId: livestock && !l.itemId ? l.tankId : null,
+      itemId: livestock ? l.itemId : null,
       discount,
       scPwd: applyScPwd && l.scPwd,
     };
@@ -140,9 +219,12 @@ export function PosRegister({
   const offlineMode = till !== null && !till.online;
   const pack = till?.pack ?? null;
   const packItems = useMemo(
-    () => new Map<string, PackItem>((pack?.items ?? []).map((i) => [i.variantId, i])),
+    () => new Map<string, PackItem>((pack?.items ?? []).map((i) => [packItemKey(i), i])),
     [pack],
   );
+  // Offline: saleable livestock left on this till (the pack less sales kept since it was issued).
+  const queue = till?.queue;
+  const packBatches = useMemo(() => (pack ? livestockLeft(pack, queue ?? []) : []), [pack, queue]);
   // Offline, the till enforces the discount permission the pack says the cashier holds.
   const canDiscount = offlineMode ? (pack?.permissions.includes('pos.discount') ?? false) : access.discount;
   const currency = settings.currency;
@@ -207,7 +289,12 @@ export function PosRegister({
   const addItem = (item: PosItem) => {
     setError(null);
     setLines((cur) => {
-      const same = cur.findIndex((l) => l.item.variantId === item.variantId && !l.discount);
+      // Each tracked animal is its own line; other items add up on the line already in the cart.
+      const same = item.individualTracking
+        ? -1
+        : cur.findIndex(
+            (l) => packItemKey(l.item) === packItemKey(item) && !l.discount && !l.batchId && !l.tankId,
+          );
       if (same >= 0) {
         return cur.map((l, i) => {
           if (i !== same) return l;
@@ -215,7 +302,19 @@ export function PosRegister({
           return { ...l, quantity: String(Math.round((n + 1) * 1000) / 1000) };
         });
       }
-      return [...cur, { key: crypto.randomUUID(), item, quantity: '1', discount: null, scPwd: false }];
+      return [
+        ...cur,
+        {
+          key: crypto.randomUUID(),
+          item,
+          quantity: '1',
+          discount: null,
+          scPwd: false,
+          batchId: null,
+          tankId: null,
+          itemId: null,
+        },
+      ];
     });
     setText('');
     setQ('');
@@ -290,19 +389,47 @@ export function PosRegister({
   // Offline: the same pricing code as the server, with the pack's prices and promotions.
   const local = useMemo(() => {
     if (!offlineMode || !pack || !linesValid) return null;
-    const cart = [];
+    const cart: OfflineCartLine[] = [];
+    // Heads of each batch taken by earlier lines of this cart.
+    const taken = new Map<string, number>();
+    const free = (b: PackBatch) => b.onHand - (taken.get(b.batchId) ?? 0);
     for (const [i, l] of lines.entries()) {
-      const item = packItems.get(l.item.variantId);
+      const item = packItems.get(packItemKey(l.item));
       const b = built.lines[i];
       if (!item || !b)
         return {
           quote: null,
           missing: `${itemLabel(l.item)} is not in this till’s offline price list. Remove it to sell offline.`,
         };
-      cart.push({ item, quantity: b.quantity, manual: b.discount, scPwd: b.scPwd });
+      if (!item.listingId) {
+        cart.push({ item, quantity: b.quantity, manual: b.discount, scPwd: b.scPwd });
+        continue;
+      }
+      // Livestock offline: the chosen batch or animal, else the oldest batch with enough heads.
+      const mine = packBatches.filter((x) => x.listingId === item.listingId);
+      const batch = l.itemId
+        ? mine.find((x) => x.items.some((a) => a.itemId === l.itemId))
+        : l.batchId
+          ? mine.find((x) => x.batchId === l.batchId && free(x) >= b.quantity)
+          : mine.find((x) => free(x) >= b.quantity);
+      if (!batch)
+        return {
+          quote: null,
+          missing: l.itemId
+            ? `That ${itemLabel(l.item)} is not saleable on this till offline.`
+            : `Not enough saleable ${itemLabel(l.item)} in ${l.batchId ? 'that batch' : 'one batch'} on this till offline. Lower the quantity or choose another batch.`,
+        };
+      taken.set(batch.batchId, (taken.get(batch.batchId) ?? 0) + b.quantity);
+      cart.push({
+        item,
+        quantity: b.quantity,
+        manual: b.discount,
+        scPwd: b.scPwd,
+        livestock: { batchId: batch.batchId, batchNumber: batch.number, itemId: l.itemId },
+      });
     }
     return { quote: priceOffline(cart, pack, applyScPwd), missing: null };
-  }, [offlineMode, pack, linesValid, lines, packItems, built.lines, applyScPwd]);
+  }, [offlineMode, pack, linesValid, lines, packItems, packBatches, built.lines, applyScPwd]);
   const quoteCurrent = offlineMode
     ? linesValid && local?.quote != null
     : linesValid &&
@@ -312,6 +439,7 @@ export function PosRegister({
       quote.data !== undefined;
   const priced = !linesValid ? undefined : offlineMode ? (local?.quote ?? undefined) : quote.data;
   const total = priced?.total ?? 0;
+  const groups = useMemo(() => groupPriced(lines, priced?.lines), [lines, priced]);
 
   // Payments -------------------------------------------------------------------------------------
   // Points and account need a customer on the sale and the server (Milestone 5a).
@@ -644,6 +772,7 @@ export function PosRegister({
   const updateLine = (key: string, patch: Partial<CartLine>) =>
     setLines((cur) => cur.map((l) => (l.key === key ? { ...l, ...patch } : l)));
   const stepQty = (l: CartLine, delta: number) => {
+    if (l.item.individualTracking) return;
     const n = (parseQty(l.quantity) ?? 0) + delta;
     if (n <= 0) return;
     updateLine(l.key, { quantity: String(Math.round(n * 1000) / 1000) });
@@ -748,7 +877,7 @@ export function PosRegister({
               ) : (
                 <ul role="listbox" aria-label="Matching items" className="divide-y divide-line">
                   {found.map((item, i) => (
-                    <li key={item.variantId} role="option" aria-selected={i === highlight}>
+                    <li key={packItemKey(item)} role="option" aria-selected={i === highlight}>
                       <button
                         type="button"
                         onClick={() => addItem(item)}
@@ -773,7 +902,9 @@ export function PosRegister({
                           >
                             {item.onHand === null
                               ? 'service'
-                              : `${formatQty(item.onHand)} ${item.stockUnit} on hand`}
+                              : item.listingId
+                                ? `${item.onHand} saleable`
+                                : `${formatQty(item.onHand)} ${item.stockUnit} on hand`}
                           </span>
                         </span>
                       </button>
@@ -796,8 +927,9 @@ export function PosRegister({
             <ul className="divide-y divide-line">
               {lines.map((l, i) => {
                 // While a new quote loads, keep showing the last prices of lines that are still in place.
-                const cand = priced?.lines[i];
-                const p = cand && cand.variantId === l.item.variantId ? cand : undefined;
+                const group = groups[i];
+                const p = combine(group);
+                const batches = (group ?? []).filter((g) => g.batchNumber);
                 const qty = parseQty(l.quantity);
                 const over = l.item.onHand !== null && qty !== null && qty > l.item.onHand;
                 return (
@@ -808,6 +940,16 @@ export function PosRegister({
                         <p className="font-mono text-xs text-ink-muted">
                           {l.item.sku} · {money(p?.unitPrice ?? l.item.price)} each
                         </p>
+                        {batches.length > 0 && (
+                          <p className="text-xs text-ink-muted">
+                            Batch{' '}
+                            {batches
+                              .map((g) =>
+                                batches.length > 1 ? `${g.batchNumber} ×${g.quantity}` : g.batchNumber,
+                              )
+                              .join(', ')}
+                          </p>
+                        )}
                         {p?.priceListId && (
                           <p className="text-xs text-brand-700">
                             {cust?.priceListName ?? 'Customer price list'} price
@@ -838,6 +980,7 @@ export function PosRegister({
                           variant="secondary"
                           className="size-11 px-0"
                           aria-label={`One less ${l.item.sku}`}
+                          disabled={l.item.individualTracking}
                           onClick={() => stepQty(l, -1)}
                         >
                           <Minus className="size-4" aria-hidden />
@@ -845,8 +988,9 @@ export function PosRegister({
                         <div className="w-20">
                           <Input
                             aria-label={`Quantity of ${l.item.sku}`}
-                            inputMode="decimal"
+                            inputMode={l.item.listingId ? 'numeric' : 'decimal'}
                             value={l.quantity}
+                            readOnly={l.item.individualTracking}
                             onChange={(e) => updateLine(l.key, { quantity: e.target.value })}
                             onFocus={(e) => e.target.select()}
                             className={`${BIG} text-center`}
@@ -856,6 +1000,7 @@ export function PosRegister({
                           variant="secondary"
                           className="size-11 px-0"
                           aria-label={`One more ${l.item.sku}`}
+                          disabled={l.item.individualTracking}
                           onClick={() => stepQty(l, 1)}
                         >
                           <Plus className="size-4" aria-hidden />
@@ -876,6 +1021,15 @@ export function PosRegister({
                         <Trash2 className="size-4" aria-hidden />
                       </Button>
                     </div>
+                    {l.item.listingId && (
+                      <LivestockChoice
+                        line={l}
+                        terminalId={terminal.id}
+                        offlineBatches={offlineMode ? packBatches : null}
+                        takenItems={lines.flatMap((x) => (x.key !== l.key && x.itemId ? [x.itemId] : []))}
+                        onChange={(patch) => updateLine(l.key, patch)}
+                      />
+                    )}
                     {(canDiscount || settings.scPwdEnabled) && (
                       <div className="mt-1.5 flex flex-wrap items-center gap-3 text-sm">
                         {settings.scPwdEnabled && (
@@ -1270,6 +1424,116 @@ export function PosRegister({
         </div>
       </div>
       {printer.area}
+    </div>
+  );
+}
+
+/**
+ * Where a livestock line comes from: oldest first by default, or a batch (and tank) the cashier
+ * picks; individually tracked animals are always picked by name. Offline, the till's pack lists
+ * the batches (without tanks).
+ */
+function LivestockChoice({
+  line,
+  terminalId,
+  offlineBatches,
+  takenItems,
+  onChange,
+}: {
+  line: CartLine;
+  terminalId: string;
+  offlineBatches: PackBatch[] | null;
+  takenItems: string[];
+  onChange: (patch: Partial<CartLine>) => void;
+}) {
+  const tenantId = useAuth().tenant?.tenant.id;
+  const listingId = line.item.listingId ?? '';
+  const online = useQuery({
+    queryKey: ['pos-livestock-batches', tenantId, terminalId, listingId],
+    queryFn: () =>
+      api<{ items: SaleableBatch[] }>('/pos/livestock-batches', { query: { terminalId, listingId } }),
+    enabled: offlineBatches === null && listingId !== '',
+    staleTime: 10_000,
+    networkMode: 'always',
+  });
+  const batches: SaleableBatch[] =
+    offlineBatches !== null
+      ? offlineBatches
+          .filter((b) => b.listingId === listingId && b.onHand > 0)
+          .map((b) => ({
+            batchId: b.batchId,
+            number: b.number,
+            acquiredOn: b.acquiredOn,
+            onHand: b.onHand,
+            tanks: [],
+            items: b.items.map((i) => ({ ...i, sex: 'unknown' as const })),
+          }))
+      : (online.data?.items ?? []);
+  const chosen = batches.find((b) => b.batchId === line.batchId);
+
+  if (line.item.individualTracking) {
+    return (
+      <div className="mt-1.5 flex flex-wrap items-center gap-2 text-sm">
+        <Select
+          aria-label={`Animal for ${line.item.sku}`}
+          value={line.itemId ?? ''}
+          onChange={(e) => {
+            const itemId = e.target.value || null;
+            const batch = batches.find((b) => b.items.some((i) => i.itemId === itemId));
+            onChange({ itemId, batchId: batch?.batchId ?? null, tankId: null, quantity: '1' });
+          }}
+          className="w-72 py-1"
+        >
+          <option value="">Choose the animal…</option>
+          {batches.flatMap((b) =>
+            b.items
+              .filter((i) => i.itemId === line.itemId || !takenItems.includes(i.itemId))
+              .map((i) => (
+                <option key={i.itemId} value={i.itemId}>
+                  {i.tag}
+                  {i.name ? ` · ${i.name}` : ''} ({b.number})
+                </option>
+              )),
+          )}
+        </Select>
+        {online.isError && <span className="text-xs text-danger">{failureMessage(online.error)}</span>}
+      </div>
+    );
+  }
+
+  return (
+    <div className="mt-1.5 flex flex-wrap items-center gap-2 text-sm">
+      <Select
+        aria-label={`Batch for ${line.item.sku}`}
+        value={line.batchId ?? ''}
+        onChange={(e) => onChange({ batchId: e.target.value || null, tankId: null })}
+        className="w-64 py-1"
+      >
+        <option value="">Oldest first</option>
+        {batches.map((b) => (
+          <option key={b.batchId} value={b.batchId}>
+            {b.number} · {b.onHand} saleable
+          </option>
+        ))}
+      </Select>
+      {chosen && chosen.tanks.length > 1 && (
+        <Select
+          aria-label={`Tank for ${line.item.sku}`}
+          value={line.tankId ?? ''}
+          onChange={(e) => onChange({ tankId: e.target.value || null })}
+          className="w-48 py-1"
+        >
+          <option value="">Any tank</option>
+          {chosen.tanks
+            .filter((t) => t.tankId !== null)
+            .map((t) => (
+              <option key={t.tankId} value={t.tankId ?? ''}>
+                {t.tankCode} · {t.onHand}
+              </option>
+            ))}
+        </Select>
+      )}
+      {online.isError && <span className="text-xs text-danger">{failureMessage(online.error)}</span>}
     </div>
   );
 }

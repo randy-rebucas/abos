@@ -28,6 +28,7 @@ import { type TenantCtx, TenantScope } from '../common/tenant-scope.js';
 import { ZodPipe } from '../common/zod.pipe.js';
 import { postGoodsReceipt } from '../finance/posting.js';
 import { allocate, idCursor, LedgerService, lineValue, num, qtyText, toMilli } from '../inventory/ledger.js';
+import { createBatch, LivestockLedger, loadListings } from '../livestock/common.js';
 import { RECEIVABLE } from './purchase-orders.js';
 import { assertSupplier, PROCUREMENT } from './suppliers.js';
 
@@ -45,6 +46,7 @@ export class ReceiptsService {
   constructor(
     @Inject(TenantScope) private readonly scope: TenantScope,
     @Inject(LedgerService) private readonly ledger: LedgerService,
+    @Inject(LivestockLedger) private readonly livestock: LivestockLedger,
   ) {}
 
   list(req: AppRequest, query: z.infer<typeof receiptQuery>) {
@@ -114,10 +116,10 @@ export class ReceiptsService {
         } else if (input.purchaseOrderId) {
           // Start from what is still to come on each order line.
           await tx.execute(sql`
-            insert into goods_receipt_lines (tenant_id, receipt_id, purchase_order_line_id, variant_id, received_quantity,
-                                             unit_cost, sort_order)
-            select ${ctx.tenantId}::uuid, ${id}::uuid, pl.id, pl.variant_id, pl.quantity - pl.received_quantity,
-                   pl.unit_cost, pl.sort_order
+            insert into goods_receipt_lines (tenant_id, receipt_id, purchase_order_line_id, variant_id, listing_id,
+                                             received_quantity, unit_cost, sort_order)
+            select ${ctx.tenantId}::uuid, ${id}::uuid, pl.id, pl.variant_id, pl.listing_id,
+                   pl.quantity - pl.received_quantity, pl.unit_cost, pl.sort_order
             from purchase_order_lines pl
             where pl.purchase_order_id = ${input.purchaseOrderId}::uuid and pl.quantity > pl.received_quantity`);
         }
@@ -176,22 +178,35 @@ export class ReceiptsService {
         const lines = await tx.execute<{
           id: string;
           purchase_order_line_id: string | null;
-          variant_id: string;
+          variant_id: string | null;
+          listing_id: string | null;
           received_quantity: string;
           rejected_quantity: string;
+          dead_on_arrival: number;
+          tank_id: string | null;
           unit_cost: string;
           lot_code: string | null;
           expiry: string | null;
         }>(sql`
-          select id, purchase_order_line_id, variant_id, received_quantity, rejected_quantity, unit_cost, lot_code,
-                 expiry_date::text as expiry
+          select id, purchase_order_line_id, variant_id, listing_id, received_quantity, rejected_quantity,
+                 dead_on_arrival, tank_id, unit_cost, lot_code, expiry_date::text as expiry
           from goods_receipt_lines where receipt_id = ${id}::uuid order by sort_order, id`);
-        if (!lines.some((l) => toMilli(l.received_quantity) > 0 || toMilli(l.rejected_quantity) > 0))
+        if (
+          !lines.some(
+            (l) =>
+              toMilli(l.received_quantity) > 0 || toMilli(l.rejected_quantity) > 0 || l.dead_on_arrival > 0,
+          )
+        )
           throw new AppError('validation_failed', 'Nothing was received or rejected on this receipt.');
         const variants = await this.ledger.variants(
           tx,
           ctx,
-          lines.map((l) => l.variant_id),
+          lines.flatMap((l) => (l.variant_id ? [l.variant_id] : [])),
+        );
+        const listings = await loadListings(
+          tx,
+          ctx,
+          lines.flatMap((l) => (l.listing_id ? [l.listing_id] : [])),
         );
 
         // Nothing may exceed what is still to come on an order line, across all its receipts.
@@ -229,8 +244,55 @@ export class ReceiptsService {
           });
         }
 
+        const today = listings.size > 0 ? await this.livestock.today(tx, ctx, r.warehouseId) : null;
         for (const [i, l] of accepted.entries()) {
-          const v = variants.get(l.variant_id)!;
+          if (l.listing_id) {
+            // Livestock (ADR-029): each accepted line becomes a batch in quarantine (unless its group
+            // waives it), valued at the live heads' cost plus their landed cost.
+            const listing = listings.get(l.listing_id)!;
+            const heads = Number(l.received_quantity);
+            const value = goods[i]! + landed[i]!;
+            const batch = await createBatch(tx, ctx, this.livestock, {
+              listing,
+              warehouseId: r.warehouseId,
+              origin: 'purchase',
+              supplierId: r.supplierId,
+              sourceNote: `Goods receipt line ${l.id}`,
+              acquiredOn: today!,
+              quantity: heads,
+              cost: value,
+            });
+            await tx.execute(
+              sql`update goods_receipt_lines set batch_id = ${batch.id}::uuid, landed_cost = ${landed[i]!} where id = ${l.id}::uuid`,
+            );
+            if (listing.individualTracking)
+              for (let n = 1; n <= heads; n++)
+                await tx.execute(sql`
+                  insert into livestock_items (tenant_id, batch_id, tag, tank_id)
+                  values (${ctx.tenantId}::uuid, ${batch.id}::uuid,
+                          ${`${batch.number}-${String(n).padStart(String(heads).length, '0')}`}, ${l.tank_id}::uuid)`);
+            await this.livestock.post(tx, {
+              batchId: batch.id,
+              tankId: l.tank_id,
+              type: 'receipt',
+              quantity: heads,
+              inValue: value,
+              sourceType: 'goods_receipt',
+              sourceId: id,
+              sourceLineId: l.id,
+            });
+            await emitEvent(tx, ctx.tenantId, 'livestock.batch_created', {
+              batchId: batch.id,
+              listingId: listing.id,
+              warehouseId: r.warehouseId,
+              origin: 'purchase',
+              quantity: heads,
+              value,
+              status: batch.status,
+            });
+            continue;
+          }
+          const v = variants.get(l.variant_id!)!;
           let lotId: string | null = null;
           if (v.trackExpiry) {
             if (!l.lot_code || !l.expiry)
@@ -276,6 +338,20 @@ export class ReceiptsService {
             update shipments set status = 'arrived', arrived_at = coalesce(arrived_at, now())
             where id = ${r.shipmentId}::uuid and status = 'expected'`);
 
+        // Dead on arrival: never stocked; a claim against the supplier at the line cost.
+        let deadOnArrival = 0;
+        for (const l of lines) {
+          if (!l.listing_id || l.dead_on_arrival === 0) continue;
+          deadOnArrival += l.dead_on_arrival;
+          await emitEvent(tx, ctx.tenantId, 'livestock.dead_on_arrival', {
+            receiptId: id,
+            supplierId: r.supplierId,
+            listingId: l.listing_id,
+            quantity: l.dead_on_arrival,
+            value: l.dead_on_arrival * Number(l.unit_cost),
+          });
+        }
+
         const goodsTotal = goods.reduce((a, b) => a + b, 0);
         const chargesTotal = charges.reduce((a, c) => a + Number(c.amount), 0);
         await tx.execute(sql`
@@ -287,6 +363,7 @@ export class ReceiptsService {
           goodsTotal,
           chargesTotal,
           lines: lines.length,
+          deadOnArrival,
         });
         await emitEvent(tx, ctx.tenantId, 'goods_receipt.posted', {
           receiptId: id,
@@ -322,22 +399,49 @@ export class ReceiptsService {
     const variants = await this.ledger.variants(
       tx,
       ctx,
-      lines.map((l) => l.variantId),
+      lines.flatMap((l) => (l.variantId ? [l.variantId] : [])),
+    );
+    const listings = await loadListings(
+      tx,
+      ctx,
+      lines.flatMap((l) => (l.listingId ? [l.listingId] : [])),
     );
     const poLines = poId
-      ? await tx.execute<{ id: string; variant_id: string }>(
-          sql`select id, variant_id from purchase_order_lines where purchase_order_id = ${poId}::uuid`,
+      ? await tx.execute<{ id: string; variant_id: string | null; listing_id: string | null }>(
+          sql`select id, variant_id, listing_id from purchase_order_lines where purchase_order_id = ${poId}::uuid`,
         )
       : [];
+    const warehouse = (
+      await tx.execute<{ warehouse_id: string }>(
+        sql`select warehouse_id from goods_receipts where id = ${id}::uuid`,
+      )
+    )[0]!.warehouse_id;
     let sort = 0;
     for (const l of lines) {
-      const v = variants.get(l.variantId)!;
       if (l.purchaseOrderLineId) {
         const pl = poLines.find((p) => p.id === l.purchaseOrderLineId);
         if (!pl) throw new AppError('validation_failed', 'That line is not on this purchase order.');
-        if (pl.variant_id !== l.variantId)
-          throw new AppError('validation_failed', 'The product differs from the purchase order line.');
+        if (pl.variant_id !== l.variantId || pl.listing_id !== l.listingId)
+          throw new AppError('validation_failed', 'The item differs from the purchase order line.');
       }
+      if (l.listingId) {
+        // Livestock (ADR-029): live heads accepted, heads refused alive, heads dead on arrival.
+        const listing = listings.get(l.listingId)!;
+        if (l.tankId) {
+          const t = await tx.execute<{ ok: boolean }>(sql`
+            select (warehouse_id = ${warehouse}::uuid and status = 'active') as ok from tanks
+            where tenant_id = ${ctx.tenantId}::uuid and id = ${l.tankId}::uuid`);
+          if (!t[0]?.ok) throw new AppError('not_found', 'Tank not found in this warehouse.');
+        }
+        await tx.execute(sql`
+          insert into goods_receipt_lines (tenant_id, receipt_id, purchase_order_line_id, listing_id, received_quantity,
+            rejected_quantity, dead_on_arrival, tank_id, condition, inspection_notes, unit_cost, sort_order)
+          values (${ctx.tenantId}::uuid, ${id}::uuid, ${l.purchaseOrderLineId}::uuid, ${listing.id}::uuid,
+            ${l.receivedQuantity}::numeric, ${l.rejectedQuantity}::numeric, ${l.deadOnArrival}, ${l.tankId}::uuid,
+            ${l.condition}, ${l.inspectionNotes}, ${l.unitCost}, ${sort++})`);
+        continue;
+      }
+      const v = variants.get(l.variantId!)!;
       if (l.lot && !v.trackExpiry) throw new AppError('validation_failed', `${v.sku} does not track lots.`);
       await tx.execute(sql`
         insert into goods_receipt_lines (tenant_id, receipt_id, purchase_order_line_id, variant_id, received_quantity,
@@ -407,7 +511,13 @@ export class ReceiptsService {
     const lines = await tx.execute<{
       id: string;
       purchase_order_line_id: string | null;
-      variant_id: string;
+      variant_id: string | null;
+      listing_id: string | null;
+      dead_on_arrival: number;
+      tank_id: string | null;
+      tank_code: string | null;
+      batch_id: string | null;
+      batch_number: string | null;
       sku: string;
       product_name: string;
       variant_name: string | null;
@@ -425,8 +535,10 @@ export class ReceiptsService {
       landed_cost: string | null;
       returned_quantity: string;
     }>(sql`
-      select rl.id, rl.purchase_order_line_id, rl.variant_id, v.sku, p.name as product_name, v.name as variant_name,
-             p.stock_unit, p.track_expiry,
+      select rl.id, rl.purchase_order_line_id, rl.variant_id, rl.listing_id, rl.dead_on_arrival, rl.tank_id,
+             tk.code as tank_code, rl.batch_id, lb.number as batch_number, coalesce(v.sku, sl.code) as sku,
+             coalesce(p.name, sl.name) as product_name, v.name as variant_name,
+             coalesce(p.stock_unit, 'piece') as stock_unit, coalesce(p.track_expiry, false) as track_expiry,
              case when pl.id is null then null
                   when gr.status = 'posted' then greatest(pl.quantity - pl.received_quantity + rl.received_quantity, 0)
                   else greatest(pl.quantity - pl.received_quantity, 0) end as outstanding,
@@ -434,8 +546,11 @@ export class ReceiptsService {
              rl.expiry_date::text as expiry, rl.lot_id, rl.landed_cost, rl.returned_quantity
       from goods_receipt_lines rl
       join goods_receipts gr on gr.id = rl.receipt_id
-      join product_variants v on v.id = rl.variant_id
-      join products p on p.id = v.product_id
+      left join product_variants v on v.id = rl.variant_id
+      left join products p on p.id = v.product_id
+      left join species_listings sl on sl.id = rl.listing_id
+      left join tanks tk on tk.id = rl.tank_id
+      left join livestock_batches lb on lb.id = rl.batch_id
       left join purchase_order_lines pl on pl.id = rl.purchase_order_line_id
       where rl.receipt_id = ${id}::uuid order by rl.sort_order, rl.id`);
     const charges = await tx.execute<{
@@ -455,6 +570,7 @@ export class ReceiptsService {
         id: l.id,
         purchaseOrderLineId: l.purchase_order_line_id,
         variantId: l.variant_id,
+        listingId: l.listing_id,
         sku: l.sku,
         productName: l.product_name,
         variantName: l.variant_name,
@@ -472,6 +588,11 @@ export class ReceiptsService {
         landedCost: posted ? landed : null,
         totalCost: goods + (posted ? (landed ?? 0) : 0),
         returnedQuantity: Number(l.returned_quantity),
+        deadOnArrival: l.dead_on_arrival,
+        tankId: l.tank_id,
+        tankCode: l.tank_code,
+        batchId: l.batch_id,
+        batchNumber: l.batch_number,
       };
     });
     const mappedCharges = charges.map((c) => ({

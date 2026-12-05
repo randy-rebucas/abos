@@ -18,7 +18,9 @@ import { ZodPipe } from '../common/zod.pipe.js';
 import { AdjustmentsService } from '../inventory/adjustments.js';
 import { postShortfallResolved } from '../finance/posting.js';
 import { idCursor, LedgerService, qtyText, toMilli } from '../inventory/ledger.js';
+import { loadListings } from '../livestock/common.js';
 import { iso, lockKey, POS } from './common.js';
+import { SalesService } from './sales.js';
 
 type ExceptionQuery = z.infer<typeof exceptionQuery>;
 type ResolveException = z.infer<typeof resolveExceptionRequest>;
@@ -32,6 +34,8 @@ export interface NewException {
   branchId: string;
   saleLineId?: string | null;
   variantId?: string | null;
+  listingId?: string | null;
+  batchId?: string | null;
   warehouseId?: string | null;
   milli?: number | null;
   amount?: number | null;
@@ -42,9 +46,10 @@ export interface NewException {
 export async function openException(tx: Tx, ctx: TenantCtx, e: NewException): Promise<string> {
   const rows = await tx.execute<{ id: string }>(sql`
     insert into pos_exceptions (tenant_id, kind, sale_id, sale_line_id, terminal_id, branch_id, variant_id,
-      warehouse_id, quantity, amount, expected_amount)
+      listing_id, batch_id, warehouse_id, quantity, amount, expected_amount)
     values (${ctx.tenantId}::uuid, ${e.kind}, ${e.saleId}::uuid, ${e.saleLineId ?? null}::uuid,
-      ${e.terminalId}::uuid, ${e.branchId}::uuid, ${e.variantId ?? null}::uuid, ${e.warehouseId ?? null}::uuid,
+      ${e.terminalId}::uuid, ${e.branchId}::uuid, ${e.variantId ?? null}::uuid, ${e.listingId ?? null}::uuid,
+      ${e.batchId ?? null}::uuid, ${e.warehouseId ?? null}::uuid,
       ${e.milli == null ? null : qtyText(e.milli)}::numeric, ${e.amount ?? null}, ${e.expectedAmount ?? null})
     returning id`);
   const id = rows[0]!.id;
@@ -79,6 +84,7 @@ export class ExceptionsService {
     @Inject(TenantScope) private readonly scope: TenantScope,
     @Inject(LedgerService) private readonly ledger: LedgerService,
     @Inject(AdjustmentsService) private readonly adjustments: AdjustmentsService,
+    @Inject(SalesService) private readonly sales: SalesService,
   ) {}
 
   list(req: AppRequest, q: ExceptionQuery) {
@@ -117,6 +123,67 @@ export class ExceptionsService {
         const e = await this.load(tx, ctx, id);
         if (e.status !== 'open') throw new AppError('invalid_status', 'This exception is already resolved.');
         const shortfall = e.kind === 'stock_shortfall';
+        if (shortfall && e.listingId) {
+          // Livestock (ADR-029): the animals already left with the customer. Take them from a batch
+          // of the listing here (whatever its status), or acknowledge that they cannot be traced.
+          if (input.resolution === 'stock_found')
+            throw new AppError(
+              'validation_failed',
+              'Livestock is settled from a batch, or acknowledged when the animals cannot be traced.',
+            );
+          if (input.resolution === 'acknowledged' && !input.note)
+            throw new AppError('validation_failed', 'Say why the animals cannot be traced.');
+        } else if (input.batchId) {
+          throw new AppError('validation_failed', 'A batch applies to livestock shortfalls only.');
+        }
+        if (shortfall && e.listingId) {
+          const status = await tx.execute<{ status: string }>(
+            sql`select status from sales where tenant_id = ${ctx.tenantId}::uuid and id = ${e.saleId}::uuid`,
+          );
+          if (status[0]?.status !== 'completed') throw new AppError('invalid_status', 'The sale was voided.');
+          let cost = 0;
+          if (input.resolution === 'posted_from_stock') {
+            const batchId = input.batchId ?? e.batchId!;
+            const b = (
+              await tx.execute<{ number: string; listing_id: string; warehouse_id: string }>(sql`
+                select number, listing_id, warehouse_id from livestock_batches
+                where tenant_id = ${ctx.tenantId}::uuid and id = ${batchId}::uuid`)
+            )[0];
+            if (!b || b.listing_id !== e.listingId || b.warehouse_id !== e.warehouseId)
+              throw new AppError('not_found', 'Choose a batch of the same listing in this warehouse.');
+            const listing = (await loadListings(tx, ctx, [e.listingId])).get(e.listingId)!;
+            const line = (
+              await tx.execute<{ item_id: string | null }>(
+                sql`select item_id from sale_lines where id = ${e.saleLineId}::uuid`,
+              )
+            )[0];
+            let tankId: string | null = null;
+            if (line?.item_id) {
+              const it = await tx.execute<{ tank_id: string | null }>(
+                sql`select tank_id from livestock_items where id = ${line.item_id}::uuid`,
+              );
+              tankId = it[0]?.tank_id ?? null;
+            }
+            cost = await this.sales.takeLivestock(
+              tx,
+              ctx,
+              {
+                listing,
+                batchId,
+                batchNumber: b.number,
+                tankId,
+                tankGiven: line?.item_id != null,
+                itemId: line?.item_id ?? null,
+                heads: e.quantity!,
+              },
+              e.saleId,
+              e.saleLineId!,
+              { type: 'pos_exception', id },
+            );
+            await postShortfallResolved(tx, ctx, id, cost, e.branchId, 'livestock_inventory');
+          }
+          return this.close(tx, ctx, e, input, cost);
+        }
         if (shortfall === (input.resolution === 'acknowledged'))
           throw new AppError(
             'validation_failed',
@@ -165,31 +232,47 @@ export class ExceptionsService {
           await postShortfallResolved(tx, ctx, id, cost, e.branchId);
         }
 
-        await tx.execute(sql`
-          update pos_exceptions set status = 'resolved', resolution = ${input.resolution}, note = ${input.note},
-            resolved_by = ${ctx.userId}::uuid, resolved_at = now()
-          where tenant_id = ${ctx.tenantId}::uuid and id = ${id}::uuid`);
-        await appendAudit(tx, {
-          tenantId: ctx.tenantId,
-          actorUserId: ctx.userId,
-          action: 'pos_exception.resolved',
-          entityType: 'pos_exception',
-          entityId: id,
-          metadata: { kind: e.kind, resolution: input.resolution, saleId: e.saleId, cost },
-          ip: ctx.ip,
-        });
-        await emitEvent(tx, ctx.tenantId, 'pos_exception.resolved', {
-          exceptionId: id,
-          kind: e.kind,
-          resolution: input.resolution,
-          saleId: e.saleId,
-          terminalId: e.terminalId,
-          cost,
-        });
-        return this.load(tx, ctx, id);
+        return this.close(tx, ctx, e, input, cost);
       },
       POS,
     );
+  }
+
+  private async close(
+    tx: Tx,
+    ctx: TenantCtx,
+    e: PosException,
+    input: ResolveException,
+    cost: number,
+  ): Promise<PosException> {
+    await tx.execute(sql`
+      update pos_exceptions set status = 'resolved', resolution = ${input.resolution}, note = ${input.note},
+        resolved_by = ${ctx.userId}::uuid, resolved_at = now()
+      where tenant_id = ${ctx.tenantId}::uuid and id = ${e.id}::uuid`);
+    await appendAudit(tx, {
+      tenantId: ctx.tenantId,
+      actorUserId: ctx.userId,
+      action: 'pos_exception.resolved',
+      entityType: 'pos_exception',
+      entityId: e.id,
+      metadata: {
+        kind: e.kind,
+        resolution: input.resolution,
+        saleId: e.saleId,
+        cost,
+        batchId: input.batchId,
+      },
+      ip: ctx.ip,
+    });
+    await emitEvent(tx, ctx.tenantId, 'pos_exception.resolved', {
+      exceptionId: e.id,
+      kind: e.kind,
+      resolution: input.resolution,
+      saleId: e.saleId,
+      terminalId: e.terminalId,
+      cost,
+    });
+    return this.load(tx, ctx, e.id);
   }
 
   private async load(tx: Tx, ctx: TenantCtx, id: string): Promise<PosException> {
@@ -198,15 +281,6 @@ export class ExceptionsService {
     if (!rows[0]) throw new AppError('not_found');
     return toException(rows[0]);
   }
-}
-
-/** Open shortfalls on a sale block voids and returns until they are settled. */
-export async function openShortfalls(tx: Tx, ctx: TenantCtx, saleId: string): Promise<number> {
-  const rows = await tx.execute<{ n: string }>(sql`
-    select count(*) as n from pos_exceptions
-    where tenant_id = ${ctx.tenantId}::uuid and sale_id = ${saleId}::uuid and kind = 'stock_shortfall'
-      and status = 'open'`);
-  return Number(rows[0]!.n);
 }
 
 interface Row extends Record<string, unknown> {
@@ -220,6 +294,9 @@ interface Row extends Record<string, unknown> {
   branch_id: string;
   sale_line_id: string | null;
   variant_id: string | null;
+  listing_id: string | null;
+  batch_id: string | null;
+  batch_number: string | null;
   sku: string | null;
   description: string | null;
   warehouse_id: string | null;
@@ -236,14 +313,18 @@ interface Row extends Record<string, unknown> {
 
 const select = sql`
   select e.id, e.kind, e.status, e.sale_id, s.invoice_no, e.terminal_id, t.code as terminal_code, e.branch_id,
-         e.sale_line_id, e.variant_id, l.sku, l.description, e.warehouse_id, e.quantity, e.amount, e.expected_amount,
+         e.sale_line_id, e.variant_id, e.listing_id, e.batch_id, lb.number as batch_number, l.sku, l.description,
+         e.warehouse_id, e.quantity, e.amount, e.expected_amount,
          case when e.variant_id is not null then coalesce((select b.on_hand from inventory_balances b
-           where b.variant_id = e.variant_id and b.warehouse_id = e.warehouse_id), 0) end as on_hand,
+           where b.variant_id = e.variant_id and b.warehouse_id = e.warehouse_id), 0)
+              when e.listing_id is not null then coalesce((select sum(b.on_hand) from livestock_batches b
+           where b.listing_id = e.listing_id and b.warehouse_id = e.warehouse_id), 0) end as on_hand,
          e.resolution, e.note, e.created_at, e.resolved_at, u.name as resolved_by_name
   from pos_exceptions e
   join sales s on s.id = e.sale_id
   join pos_terminals t on t.id = e.terminal_id
   left join sale_lines l on l.id = e.sale_line_id
+  left join livestock_batches lb on lb.id = e.batch_id
   left join users u on u.id = e.resolved_by`;
 
 function toException(r: Row): PosException {
@@ -259,6 +340,9 @@ function toException(r: Row): PosException {
     branchId: r.branch_id,
     saleLineId: r.sale_line_id,
     variantId: r.variant_id,
+    listingId: r.listing_id,
+    batchId: r.batch_id,
+    batchNumber: r.batch_number,
     sku: r.sku,
     description: r.description,
     warehouseId: r.warehouse_id,

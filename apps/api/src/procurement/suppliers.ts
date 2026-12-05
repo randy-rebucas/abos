@@ -244,6 +244,9 @@ export class SuppliersService {
           lead: string | null;
           purchased: string | null;
           last_receipt: string | null;
+          doa: string | null;
+          doa_value: string | null;
+          doa_base: string | null;
         }>(sql`
           with r as (
             select gr.*, po.expected_date, coalesce(po.ordered_at, po.approved_at) as ordered_at
@@ -270,7 +273,11 @@ export class SuppliersService {
                where pr.tenant_id = ${ctx.tenantId}::uuid and pr.supplier_id = ${supplierId}::uuid and pr.created_at >= ${since}) as returned,
             (select avg(extract(epoch from (r.posted_at - r.ordered_at)) / 86400) from r where r.ordered_at is not null) as lead,
             (select sum(goods_total) from r) as purchased,
-            (select max(posted_at) from r) as last_receipt`);
+            (select max(posted_at) from r) as last_receipt,
+            (select sum(dead_on_arrival) from l where listing_id is not null) as doa,
+            (select sum(dead_on_arrival * unit_cost) from l where listing_id is not null) as doa_value,
+            (select sum(received_quantity + rejected_quantity + dead_on_arrival) from l
+               where listing_id is not null) as doa_base`);
         const r = rows[0]!;
         const ratio = (a: string | null, b: string | null | number) => {
           const d = Number(b ?? 0);
@@ -291,6 +298,9 @@ export class SuppliersService {
           purchasedValue: Number(r.purchased ?? 0),
           currency: await this.ledger.currency(tx, ctx),
           lastReceiptAt: r.last_receipt === null ? null : new Date(r.last_receipt).toISOString(),
+          deadOnArrival: Number(r.doa ?? 0),
+          deadOnArrivalRate: ratio(r.doa, r.doa_base),
+          deadOnArrivalValue: Number(r.doa_value ?? 0),
         };
       },
       PROCUREMENT,

@@ -112,3 +112,12 @@ export async function businessDate(tx: Tx, branchId: string): Promise<string> {
   );
   return rows[0]!.d;
 }
+
+/** Open shortfalls on a sale block voids and returns until they are settled. */
+export async function openShortfalls(tx: Tx, ctx: TenantCtx, saleId: string): Promise<number> {
+  const rows = await tx.execute<{ n: string }>(sql`
+    select count(*) as n from pos_exceptions
+    where tenant_id = ${ctx.tenantId}::uuid and sale_id = ${saleId}::uuid and kind = 'stock_shortfall'
+      and status = 'open'`);
+  return Number(rows[0]!.n);
+}

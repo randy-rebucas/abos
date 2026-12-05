@@ -13,6 +13,8 @@ export default function LivestockLayout({ children }: { children: ReactNode }) {
         { label: 'Batches', href: '/livestock' },
         { label: 'Listings', href: '/livestock/listings' },
         { label: 'Mortality', href: '/livestock/mortality' },
+        { label: 'Tank moves', href: '/livestock/transfers' },
+        { label: 'Write-downs', href: '/livestock/write-downs' },
         { label: 'Settings', href: '/livestock/settings' },
       ]
     : [];

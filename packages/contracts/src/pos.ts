@@ -235,16 +235,45 @@ export const discountInput = z
   .object({ kind: promotionKind, value: z.number().int().positive() })
   .refine((d) => d.kind !== 'percent' || d.value <= 10000, { message: 'At most 100%' });
 
-export const saleLineInput = z.object({
-  variantId: uuid,
-  quantity,
-  /** A specific lot; otherwise the lot that expires first. */
-  lotId: uuid.nullable().default(null),
-  /** A manual discount (needs pos.discount); replaces any promotion on the line. */
-  discount: discountInput.nullable().default(null),
-  /** The senior citizen or PWD discount applies to this line (needs scPwd on the sale). */
-  scPwd: z.boolean().default(false),
-});
+/**
+ * A product line (variantId) or a livestock line (listingId, whole heads). A livestock line is
+ * taken from the oldest saleable batch at the terminal's warehouse unless batchId names one, and
+ * is split over batches when one cannot cover it (each priced line has exactly one stock source).
+ * Individually tracked animals are sold one at a time by itemId.
+ */
+export const saleLineInput = z
+  .object({
+    variantId: uuid.nullable().default(null),
+    listingId: uuid.nullable().default(null),
+    quantity,
+    /** A specific lot; otherwise the lot that expires first. */
+    lotId: uuid.nullable().default(null),
+    /** Livestock: a specific saleable batch, and optionally the tank to net the animals from. */
+    batchId: uuid.nullable().default(null),
+    tankId: uuid.nullable().default(null),
+    /** Livestock: the animal, for individually tracked listings. */
+    itemId: uuid.nullable().default(null),
+    /** A manual discount (needs pos.discount); replaces any promotion on the line. */
+    discount: discountInput.nullable().default(null),
+    /** The senior citizen or PWD discount applies to this line (needs scPwd on the sale). */
+    scPwd: z.boolean().default(false),
+  })
+  .refine((l) => (l.variantId === null) !== (l.listingId === null), {
+    message: 'Choose a product or a livestock listing.',
+    path: ['variantId'],
+  })
+  .refine((l) => l.listingId !== null || (l.batchId === null && l.tankId === null && l.itemId === null), {
+    message: 'Batches, tanks and animals are for livestock lines.',
+    path: ['batchId'],
+  })
+  .refine((l) => l.listingId === null || (Number.isInteger(l.quantity) && l.lotId === null), {
+    message: 'Livestock is sold in whole heads.',
+    path: ['quantity'],
+  })
+  .refine((l) => l.itemId === null || l.quantity === 1, {
+    message: 'Sell one animal per line.',
+    path: ['quantity'],
+  });
 
 export const scPwdInput = z.object({
   kind: z.enum(['senior', 'pwd']),
@@ -289,7 +318,12 @@ export const createSaleRequest = quoteRequest.extend({
 export const discountKind = z.enum(['none', 'promotion', 'manual', 'sc_pwd']);
 
 export const pricedLine = z.object({
-  variantId: uuid,
+  variantId: uuid.nullable(),
+  /** Livestock lines: the listing, the batch the heads come from, and the animal when tracked. */
+  listingId: uuid.nullable(),
+  batchId: uuid.nullable(),
+  batchNumber: z.string().nullable(),
+  itemId: uuid.nullable(),
   sku: z.string(),
   description: z.string(),
   quantity: z.number(),
@@ -429,8 +463,15 @@ export const refundRequest = z.object({
       z.object({
         saleLineId: uuid,
         quantity,
-        /** Back into sellable stock; false for damaged goods that are thrown away. */
+        /** Back into sellable stock; false for damaged goods that are thrown away. Ignored for livestock. */
         restock: z.boolean().default(true),
+        /**
+         * Livestock: returned animals never go back into saleable stock. true puts them, alive, into
+         * a new batch in quarantine (at their original cost); false books them as a loss.
+         */
+        requarantine: z.boolean().default(false),
+        /** Livestock put back into quarantine: the tank, if any. */
+        tankId: uuid.nullable().default(null),
       }),
     )
     .min(1)
@@ -476,6 +517,8 @@ export const saleReturn = z.object({
       taxClass,
       amount: z.number().int(),
       restock: z.boolean(),
+      /** Livestock put back into quarantine: the new batch. */
+      requarantineBatchId: uuid.nullable(),
     }),
   ),
   createdAt: isoDateTime,
@@ -623,18 +666,22 @@ export const posItemQuery = z.object({
 });
 
 export const posItem = z.object({
-  variantId: uuid,
-  productId: uuid,
+  /** Products and services have a variant; livestock has a species listing instead. */
+  variantId: uuid.nullable(),
+  listingId: uuid.nullable(),
+  productId: uuid.nullable(),
   sku: z.string(),
   productName: z.string(),
   variantName: z.string().nullable(),
   /** The terminal branch's price, else the variant's price; VAT included. */
   price: z.number().int(),
   taxClass,
-  kind: z.enum(['product', 'service']),
+  kind: z.enum(['product', 'service', 'livestock']),
   stockUnit: z.string(),
   trackExpiry: z.boolean(),
-  /** In the terminal's warehouse; null for services. */
+  /** Livestock sold one named animal at a time. */
+  individualTracking: z.boolean(),
+  /** In the terminal's warehouse (livestock: saleable heads); null for services. */
   onHand: z.number().nullable(),
   /** True when the code matched a barcode or SKU exactly. */
   exact: z.boolean(),
@@ -714,6 +761,18 @@ export const offlinePack = z.object({
     }),
   ),
   promotions: z.array(promotion),
+  /** Saleable livestock batches at the terminal's warehouse, oldest first (ADR-029). */
+  livestockBatches: z.array(
+    z.object({
+      batchId: uuid,
+      listingId: uuid,
+      number: z.string(),
+      acquiredOn: isoDate,
+      onHand: z.number().int(),
+      /** Live animals of individually tracked listings. */
+      items: z.array(z.object({ itemId: uuid, tag: z.string(), name: z.string().nullable() })),
+    }),
+  ),
   blocks: invoiceBlocks,
   /** The cashier's permissions, so the till enforces discounts offline. */
   permissions: z.array(z.string()),
@@ -721,7 +780,11 @@ export const offlinePack = z.object({
 export type OfflinePack = z.infer<typeof offlinePack>;
 
 export const offlineSaleLine = z.object({
-  variantId: uuid,
+  /** Exactly one of variantId or listingId with batchId (the batch the till sold from). */
+  variantId: uuid.nullable().default(null),
+  listingId: uuid.nullable().default(null),
+  batchId: uuid.nullable().default(null),
+  itemId: uuid.nullable().default(null),
   quantity,
   lotId: uuid.nullable().default(null),
   /** The price the till charged, VAT included. */
@@ -778,6 +841,10 @@ export const posException = z.object({
   branchId: uuid,
   saleLineId: uuid.nullable(),
   variantId: uuid.nullable(),
+  /** Livestock shortfalls: the listing and the batch the till sold from. */
+  listingId: uuid.nullable(),
+  batchId: uuid.nullable(),
+  batchNumber: z.string().nullable(),
   sku: z.string().nullable(),
   description: z.string().nullable(),
   warehouseId: uuid.nullable(),
@@ -812,6 +879,13 @@ export const resolveExceptionRequest = z.object({
    */
   resolution: exceptionResolution,
   note: z.string().trim().max(500).nullable().default(null),
+  /**
+   * Livestock shortfalls: posted_from_stock takes the heads from this batch of the same listing at
+   * the warehouse (default: the batch the till sold from), whatever its status, because the animals
+   * already left; acknowledged closes it without stock (the animals cannot be traced). stock_found
+   * does not apply to livestock.
+   */
+  batchId: uuid.nullable().default(null),
   /** For stock_found on a product that tracks expiry. */
   lot: z
     .object({ code: z.string().trim().min(1).max(40), expiryDate: isoDate })

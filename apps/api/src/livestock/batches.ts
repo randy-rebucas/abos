@@ -283,6 +283,7 @@ export class BatchesService {
       item_id: string | null;
       source_type: Batch['movements'][number]['sourceType'];
       source_id: string;
+      source_line_id: string | null;
       actor_name: string | null;
       created_at: string;
     }>(sql`
@@ -328,6 +329,7 @@ export class BatchesService {
         itemId: m.item_id,
         sourceType: m.source_type,
         sourceId: m.source_id,
+        sourceLineId: m.source_line_id,
         actorName: m.actor_name,
         createdAt: iso(m.created_at),
       })),

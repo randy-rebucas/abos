@@ -37,6 +37,7 @@ import {
   usePosSettings,
   useTerminals,
 } from '@/lib/pos';
+import { useTanks } from '@/lib/livestock';
 import { useIdempotencyKey } from '@/lib/queries';
 
 const TAX_LABEL = { vat: 'VAT', vat_exempt: 'VAT exempt', zero_rated: 'Zero rated' } as const;
@@ -210,6 +211,17 @@ export default function SalePage() {
                 <Td>
                   <div className="font-medium">{l.description}</div>
                   <div className="font-mono text-xs text-ink-muted">{l.sku}</div>
+                  {l.batchId && (
+                    <div className="text-xs text-ink-muted">
+                      Batch{' '}
+                      <Link
+                        href={`/livestock/batches/${l.batchId}`}
+                        className="font-mono text-brand-700 hover:underline"
+                      >
+                        {l.batchNumber}
+                      </Link>
+                    </div>
+                  )}
                 </Td>
                 <Td>{formatQty(l.quantity)}</Td>
                 <Td className="whitespace-nowrap">{money(l.unitPrice)}</Td>
@@ -333,6 +345,11 @@ function RefundForm({
   const [reference, setReference] = useState('');
   const [qty, setQty] = useState<Record<string, string>>({});
   const [restock, setRestock] = useState<Record<string, boolean>>({});
+  // Livestock: returned animals never go back on sale; alive, they go into quarantine (with a tank).
+  const [requarantine, setRequarantine] = useState<Record<string, boolean>>({});
+  const [tank, setTank] = useState<Record<string, string>>({});
+  const hasLivestock = s.lines.some((l) => l.listingId);
+  const tanks = useTanks(s.warehouseId, hasLivestock);
   const [error, setError] = useState<string | null>(null);
   const [key, renewKey] = useIdempotencyKey();
 
@@ -343,7 +360,13 @@ function RefundForm({
       if (!reason.trim()) throw new Error('Enter the reason for the return.');
       if (REFERENCE_REQUIRED.includes(method) && !reference.trim())
         throw new Error(`Enter the ${PAYMENT_LABELS[method]} reference number for the refund.`);
-      const lines: { saleLineId: string; quantity: number; restock: boolean }[] = [];
+      const lines: {
+        saleLineId: string;
+        quantity: number;
+        restock: boolean;
+        requarantine: boolean;
+        tankId: string | null;
+      }[] = [];
       for (const l of s.lines) {
         const text = qty[l.id]?.trim();
         if (!text) continue;
@@ -352,7 +375,24 @@ function RefundForm({
         if (n === null) throw new Error(`${l.sku}: enter a quantity.`);
         if (n === 0) continue;
         if (n > left) throw new Error(`${l.sku}: at most ${formatQty(left)} can be returned.`);
-        lines.push({ saleLineId: l.id, quantity: n, restock: restock[l.id] ?? true });
+        if (l.listingId) {
+          if (!Number.isInteger(n)) throw new Error(`${l.sku}: livestock is returned in whole heads.`);
+          const back = requarantine[l.id] ?? false;
+          lines.push({
+            saleLineId: l.id,
+            quantity: n,
+            restock: false,
+            requarantine: back,
+            tankId: back ? tank[l.id] || null : null,
+          });
+        } else
+          lines.push({
+            saleLineId: l.id,
+            quantity: n,
+            restock: restock[l.id] ?? true,
+            requarantine: false,
+            tankId: null,
+          });
       }
       if (lines.length === 0) throw new Error('Enter the quantity returned for at least one line.');
       return api<SaleReturn>(`/sales/${s.id}/refund`, {
@@ -447,13 +487,40 @@ function RefundForm({
                   />
                 </Td>
                 <Td>
-                  <Checkbox
-                    label="Restock"
-                    description="Untick for damaged goods"
-                    checked={restock[l.id] ?? true}
-                    disabled={left <= 0}
-                    onChange={(e) => setRestock({ ...restock, [l.id]: e.target.checked })}
-                  />
+                  {l.listingId ? (
+                    <div className="space-y-2">
+                      <Checkbox
+                        label="Put back into quarantine"
+                        description="Alive and healthy enough to keep. Otherwise it is a loss."
+                        checked={requarantine[l.id] ?? false}
+                        disabled={left <= 0}
+                        onChange={(e) => setRequarantine({ ...requarantine, [l.id]: e.target.checked })}
+                      />
+                      {(requarantine[l.id] ?? false) && tanks.data && (
+                        <Select
+                          aria-label={`Tank for the returned ${l.sku}`}
+                          value={tank[l.id] ?? ''}
+                          onChange={(e) => setTank({ ...tank, [l.id]: e.target.value })}
+                          className="w-48"
+                        >
+                          <option value="">No tank yet</option>
+                          {tanks.data.items.map((t) => (
+                            <option key={t.id} value={t.id}>
+                              {t.code} · {t.name}
+                            </option>
+                          ))}
+                        </Select>
+                      )}
+                    </div>
+                  ) : (
+                    <Checkbox
+                      label="Restock"
+                      description="Untick for damaged goods"
+                      checked={restock[l.id] ?? true}
+                      disabled={left <= 0}
+                      onChange={(e) => setRestock({ ...restock, [l.id]: e.target.checked })}
+                    />
+                  )}
                 </Td>
               </tr>
             );

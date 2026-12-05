@@ -278,7 +278,7 @@ Later milestones add pair compatibility rules, diseases and care guides (Milesto
 
 ## 4. Livestock, tanks, health and breeding
 
-Built in Milestone 6a: `tanks`, `livestock_settings`, `quarantine_policies`, `livestock_batches`, `livestock_positions`, `livestock_items`, `livestock_movements`, `livestock_mortalities`, `livestock_status_events` (ADR-027). The rest is the plan for Milestones 7 and 12.
+Built in Milestone 6a: `tanks`, `livestock_settings`, `quarantine_policies`, `livestock_batches`, `livestock_positions`, `livestock_items`, `livestock_movements`, `livestock_mortalities`, `livestock_status_events` (ADR-027). Milestone 6b added `livestock_transfers` and `livestock_write_downs`, and livestock references on purchase order, goods receipt, sale, return and POS exception lines (ADR-029). The rest is the plan for Milestones 7 and 12.
 
 ```mermaid
 erDiagram
@@ -292,6 +292,10 @@ erDiagram
   livestock_batches ||--o{ livestock_status_events : status
   livestock_batches ||--o{ livestock_mortalities : loses
   livestock_mortalities ||--|{ livestock_movements : posts
+  livestock_batches ||--o{ livestock_transfers : "moved between tanks"
+  livestock_batches ||--o{ livestock_write_downs : "written down"
+  goods_receipt_lines |o--o| livestock_batches : "creates"
+  sale_lines }o--o| livestock_batches : "sold from"
   livestock_batches ||--o{ livestock_health_records : "health (M7)"
   tank_systems ||--o{ tanks : "shared water (M7)"
   tanks ||--o{ water_parameter_readings : "readings (M7)"
@@ -386,6 +390,24 @@ erDiagram
     uuid dam_id
     uuid tank_id
     text status "alive|dead|sold"
+  }
+  livestock_transfers {
+    uuid id PK
+    uuid tenant_id FK
+    text number UK "LT-000001"
+    uuid batch_id FK
+    uuid from_tank_id FK "null: no tank"
+    uuid to_tank_id FK "null: no tank"
+    uuid item_id FK "tracked animal"
+    int quantity
+  }
+  livestock_write_downs {
+    uuid id PK
+    uuid tenant_id FK
+    text number UK "LW-000001"
+    uuid batch_id FK
+    bigint amount
+    text reason
   }
   tanks {
     uuid id PK

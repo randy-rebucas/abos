@@ -72,6 +72,7 @@ export const STATUS: Record<ErrorCode, number> = {
   invoice_has_payments: 409,
   setup_code_invalid: 403,
   quarantine_not_complete: 409,
+  batch_not_saleable: 409,
   tank_not_empty: 409,
   facts_uncited: 422,
   internal_error: 500,
@@ -139,6 +140,8 @@ const DEFAULT_MESSAGES: Partial<Record<ErrorCode, string>> = {
   account_in_use:
     'This account already has entries, so its type cannot change. Archive it and add a new one.',
   invoice_has_payments: 'Payments are recorded against this invoice. Void them first.',
+  batch_not_saleable:
+    'This livestock batch is not saleable: animals in quarantine, on hold or sick are never sold.',
   quarantine_not_complete:
     'The quarantine period has not ended. Releasing early needs the early-release permission and a reason.',
   tank_not_empty: 'This tank still holds livestock. Move or record them first.',

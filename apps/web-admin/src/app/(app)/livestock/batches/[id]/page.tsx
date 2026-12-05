@@ -4,6 +4,8 @@ import {
   BATCH_STATUSES,
   MORTALITY_CAUSES,
   type Batch,
+  type LivestockTransfer,
+  type LivestockWriteDown,
   type BatchStatus,
   type Mortality,
   type MortalityCause,
@@ -33,17 +35,18 @@ import {
 } from '@/components/ui';
 import { api, errorMessage, failureMessage } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
-import { formatDate, formatDateTime, formatMoney, humanize, todayIso } from '@/lib/format';
-import { parseHeads, SEX_LABELS, useLivestockAccess } from '@/lib/livestock';
+import { formatDate, formatDateTime, formatMoney, humanize, parseMoney, todayIso } from '@/lib/format';
+import {
+  LIVESTOCK_MOVEMENT_LABELS,
+  livestockSourceHref,
+  parseHeads,
+  SEX_LABELS,
+  useLivestockAccess,
+  useTanks,
+} from '@/lib/livestock';
 import { useIdempotencyKey } from '@/lib/queries';
 
 type Target = 'quarantine' | 'saleable' | 'on_hold' | 'sick';
-
-const MOVEMENT_LABELS: Record<string, string> = {
-  opening: 'Opening stock',
-  mortality: 'Mortality',
-  mortality_void: 'Mortality voided',
-};
 
 export default function BatchPage() {
   const { id } = useParams<{ id: string }>();
@@ -60,6 +63,8 @@ export default function BatchPage() {
     void qc.invalidateQueries({ queryKey: ['livestock-listings', tenantId] });
     void qc.invalidateQueries({ queryKey: ['livestock-mortality', tenantId] });
     void qc.invalidateQueries({ queryKey: ['tanks', tenantId] });
+    void qc.invalidateQueries({ queryKey: ['livestock-transfers', tenantId] });
+    void qc.invalidateQueries({ queryKey: ['livestock-write-downs', tenantId] });
   };
 
   if (doc.isLoading) return <Loading />;
@@ -133,6 +138,10 @@ export default function BatchPage() {
 
         <MortalityForm batch={b} onRecorded={refresh} />
 
+        <MoveForm batch={b} onMoved={refresh} />
+
+        <WriteDownForm batch={b} onWrittenDown={refresh} />
+
         <Card
           title="Movements"
           description="The batch's ledger. Entries are never changed; a void adds a reversing entry."
@@ -142,16 +151,7 @@ export default function BatchPage() {
               <tr key={m.id}>
                 <Td className="whitespace-nowrap text-xs">{formatDateTime(m.createdAt)}</Td>
                 <Td>
-                  {m.sourceType === 'livestock_mortality' ? (
-                    <Link
-                      href={`/livestock/mortality/${m.sourceId}`}
-                      className="text-brand-700 hover:underline"
-                    >
-                      {MOVEMENT_LABELS[m.type] ?? humanize(m.type)}
-                    </Link>
-                  ) : (
-                    (MOVEMENT_LABELS[m.type] ?? humanize(m.type))
-                  )}
+                  <MovementLabel type={m.type} sourceType={m.sourceType} sourceId={m.sourceId} />
                 </Td>
                 <Td className="font-mono text-xs">{m.tankCode ?? '—'}</Td>
                 <Td className={`font-medium ${m.quantity < 0 ? 'text-danger' : 'text-success'}`}>
@@ -495,6 +495,271 @@ function MortalityForm({ batch, onRecorded }: { batch: Batch; onRecorded: () => 
             </div>
             <Button type="submit" variant="danger" busy={record.isPending}>
               Record mortality
+            </Button>
+          </FormShell>
+        )}
+      </div>
+    </Card>
+  );
+}
+
+function MovementLabel({
+  type,
+  sourceType,
+  sourceId,
+}: {
+  type: string;
+  sourceType: string;
+  sourceId: string;
+}) {
+  const label = LIVESTOCK_MOVEMENT_LABELS[type] ?? humanize(type);
+  const href = livestockSourceHref(sourceType, sourceId);
+  if (!href) return <>{label}</>;
+  return (
+    <Link href={href} className="text-brand-700 hover:underline">
+      {label}
+    </Link>
+  );
+}
+
+function MoveForm({ batch, onMoved }: { batch: Batch; onMoved: () => void }) {
+  const access = useLivestockAccess();
+  const allowed = access.transfer && access.tanks && batch.status !== 'depleted';
+  const tanks = useTanks(batch.warehouseId, allowed);
+  const [from, setFrom] = useState('');
+  const [to, setTo] = useState('');
+  const [quantity, setQuantity] = useState('');
+  const [itemId, setItemId] = useState('');
+  const [note, setNote] = useState('');
+  const [error, setError] = useState<string | null>(null);
+  const [result, setResult] = useState<LivestockTransfer | null>(null);
+  const [key, renewKey] = useIdempotencyKey();
+
+  const places = batch.tanks.filter((t) => t.onHand > 0);
+  const live = batch.items.filter((i) => i.status === 'alive');
+  // With one place, the animals come from there.
+  const fromValue = places.length === 1 ? (places[0]!.tankId ?? 'none') : from;
+  const item = live.find((i) => i.id === itemId);
+
+  const move = useMutation({
+    mutationFn: () => {
+      let fromTankId: string | null;
+      let qty: number;
+      if (batch.individualTracking) {
+        if (!item) throw new Error('Choose the animal to move.');
+        fromTankId = item.tankId;
+        qty = 1;
+      } else {
+        if (!fromValue) throw new Error('Choose the tank to move from.');
+        fromTankId = fromValue === 'none' ? null : fromValue;
+        const n = parseHeads(quantity);
+        if (n === null) throw new Error('Quantity: enter a whole number of heads above zero.');
+        const there = places.find((t) => (t.tankId ?? 'none') === fromValue)?.onHand ?? 0;
+        if (n > there) throw new Error(`Only ${there} animals are in that place.`);
+        qty = n;
+      }
+      if (!to) throw new Error('Choose the tank to move to.');
+      const toTankId = to === 'none' ? null : to;
+      if (toTankId === fromTankId) throw new Error('Choose a different tank to move to.');
+      return api<LivestockTransfer>('/livestock/transfers', {
+        method: 'POST',
+        idempotencyKey: key,
+        body: {
+          batchId: batch.id,
+          fromTankId,
+          toTankId,
+          quantity: qty,
+          itemId: batch.individualTracking ? itemId : null,
+          note: note.trim() || null,
+        },
+      });
+    },
+    onSuccess: (t) => {
+      renewKey();
+      setResult(t);
+      setQuantity('');
+      setItemId('');
+      setNote('');
+      setTo('');
+      onMoved();
+    },
+    onError: (e) => setError(failureMessage(e)),
+  });
+
+  if (!allowed && !result) return null;
+
+  return (
+    <Card title="Move to tank" description="Moves animals of this batch between tanks of its warehouse.">
+      <div className="space-y-4">
+        {error && <Alert>{error}</Alert>}
+        {result && (
+          <Alert kind="success">
+            Moved{' '}
+            <Link href={`/livestock/transfers/${result.id}`} className="font-medium underline">
+              {result.number}
+            </Link>
+            : {result.quantity} head{result.quantity === 1 ? '' : 's'} from {result.fromTankCode ?? 'no tank'}{' '}
+            to {result.toTankCode ?? 'no tank'}.
+          </Alert>
+        )}
+        {allowed && (
+          <FormShell
+            onSubmit={() => {
+              setError(null);
+              setResult(null);
+              move.mutate();
+            }}
+          >
+            <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+              {batch.individualTracking ? (
+                <Field label="Animal">
+                  <Select value={itemId} onChange={(e) => setItemId(e.target.value)} required>
+                    <option value="">Choose…</option>
+                    {live.map((i) => (
+                      <option key={i.id} value={i.id}>
+                        {i.tag}
+                        {i.name ? ` · ${i.name}` : ''} ({i.tankCode ?? 'no tank'})
+                      </option>
+                    ))}
+                  </Select>
+                </Field>
+              ) : (
+                <>
+                  <Field label="From">
+                    <Select
+                      value={fromValue}
+                      onChange={(e) => setFrom(e.target.value)}
+                      required
+                      disabled={places.length === 1}
+                    >
+                      <option value="">Choose…</option>
+                      {places.map((t) => (
+                        <option key={t.tankId ?? 'none'} value={t.tankId ?? 'none'}>
+                          {t.tankCode ?? 'No tank'} ({t.onHand} on hand)
+                        </option>
+                      ))}
+                    </Select>
+                  </Field>
+                  <Field label="Quantity (heads)">
+                    <Input
+                      value={quantity}
+                      onChange={(e) => setQuantity(e.target.value)}
+                      inputMode="numeric"
+                      required
+                    />
+                  </Field>
+                </>
+              )}
+              <Field label="To">
+                <Select value={to} onChange={(e) => setTo(e.target.value)} required>
+                  <option value="">Choose…</option>
+                  {tanks.data?.items.map((t) => (
+                    <option key={t.id} value={t.id}>
+                      {t.code} · {t.name}
+                    </option>
+                  ))}
+                  <option value="none">No tank</option>
+                </Select>
+              </Field>
+              <Field label="Note (optional)">
+                <Input value={note} onChange={(e) => setNote(e.target.value)} maxLength={500} />
+              </Field>
+            </div>
+            {tanks.isError && <Alert>{errorMessage(tanks.error)}</Alert>}
+            <Button type="submit" busy={move.isPending}>
+              Move
+            </Button>
+          </FormShell>
+        )}
+      </div>
+    </Card>
+  );
+}
+
+function WriteDownForm({ batch, onWrittenDown }: { batch: Batch; onWrittenDown: () => void }) {
+  const access = useLivestockAccess();
+  const allowed = access.adjust && batch.status !== 'depleted' && batch.value > 0;
+  const [amount, setAmount] = useState('');
+  const [reason, setReason] = useState('');
+  const [error, setError] = useState<string | null>(null);
+  const [result, setResult] = useState<LivestockWriteDown | null>(null);
+  const [key, renewKey] = useIdempotencyKey();
+
+  const writeDown = useMutation({
+    mutationFn: () => {
+      const minor = parseMoney(amount);
+      if (minor === null || minor <= 0) throw new Error('Amount: enter an amount above zero.');
+      if (minor > batch.value)
+        throw new Error(
+          `The batch is carried at ${formatMoney(batch.value, batch.currency)}; enter at most that.`,
+        );
+      if (!reason.trim()) throw new Error('Give a reason.');
+      return api<LivestockWriteDown>('/livestock/write-downs', {
+        method: 'POST',
+        idempotencyKey: key,
+        body: { batchId: batch.id, amount: minor, reason: reason.trim() },
+      });
+    },
+    onSuccess: (w) => {
+      renewKey();
+      setResult(w);
+      setAmount('');
+      setReason('');
+      onWrittenDown();
+    },
+    onError: (e) => setError(failureMessage(e)),
+  });
+
+  if (!allowed && !result) return null;
+
+  return (
+    <Card
+      title="Write down value"
+      description={`Lowers what the batch is carried at without removing animals. Carried at ${formatMoney(batch.value, batch.currency)} now.`}
+    >
+      <div className="space-y-4">
+        {error && <Alert>{error}</Alert>}
+        {result && (
+          <Alert kind="success">
+            Written down{' '}
+            <Link href={`/livestock/write-downs/${result.id}`} className="font-medium underline">
+              {result.number}
+            </Link>
+            : {formatMoney(result.amount, result.currency)}. The batch is now carried at{' '}
+            {formatMoney(result.valueAfter, result.currency)}.
+          </Alert>
+        )}
+        {allowed && (
+          <FormShell
+            onSubmit={() => {
+              setError(null);
+              setResult(null);
+              writeDown.mutate();
+            }}
+          >
+            <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+              <Field label="Amount">
+                <Input
+                  value={amount}
+                  onChange={(e) => setAmount(e.target.value)}
+                  inputMode="decimal"
+                  required
+                />
+              </Field>
+              <div className="sm:col-span-1 lg:col-span-2">
+                <Field label="Reason">
+                  <Textarea
+                    value={reason}
+                    onChange={(e) => setReason(e.target.value)}
+                    maxLength={500}
+                    rows={2}
+                    required
+                  />
+                </Field>
+              </div>
+            </div>
+            <Button type="submit" variant="danger" busy={writeDown.isPending}>
+              Write down
             </Button>
           </FormShell>
         )}

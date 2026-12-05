@@ -76,18 +76,25 @@ export class PurchaseReturnsService {
         const lines = await tx.execute<{
           id: string;
           variant_id: string;
+          listing_id: string | null;
           lot_id: string | null;
           received_quantity: string;
           returned_quantity: string;
           unit_cost: string;
         }>(sql`
-          select id, variant_id, lot_id, received_quantity, returned_quantity, unit_cost from goods_receipt_lines
+          select id, variant_id, listing_id, lot_id, received_quantity, returned_quantity, unit_cost from goods_receipt_lines
           where receipt_id = ${input.goodsReceiptId}::uuid for update`);
         const byId = new Map(lines.map((l) => [l.id, l]));
         const want = new Map<string, number>();
         for (const l of input.lines) {
           if (!byId.has(l.goodsReceiptLineId))
             throw new AppError('not_found', 'A receipt line was not found.');
+          // Live animals are refused at inspection or recorded dead on arrival, never returned later.
+          if (byId.get(l.goodsReceiptLineId)!.listing_id)
+            throw new AppError(
+              'validation_failed',
+              'Livestock is not returned to the supplier after receiving.',
+            );
           want.set(l.goodsReceiptLineId, (want.get(l.goodsReceiptLineId) ?? 0) + toMilli(l.quantity));
         }
         let credit = 0;
