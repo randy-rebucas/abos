@@ -29,7 +29,7 @@ module.exports = {
       severity: 'error',
       from: { path: '^apps/api/src/common' },
       to: {
-        path: '^apps/api/src/(identity|tenancy|access|audit|openapi|billing|catalog|platform|inventory|procurement|imports)',
+        path: '^apps/api/src/(identity|tenancy|access|audit|openapi|billing|catalog|platform|inventory|procurement|imports|pos)',
       },
     },
     {
@@ -48,7 +48,9 @@ module.exports = {
     {
       name: 'tenant-modules-do-not-use-the-control-plane',
       severity: 'error',
-      from: { path: '^apps/api/src/(tenancy|access|audit|catalog|billing|inventory|procurement|imports)' },
+      from: {
+        path: '^apps/api/src/(tenancy|access|audit|catalog|billing|inventory|procurement|imports|pos)',
+      },
       to: { path: '^apps/api/src/platform' },
     },
     {
@@ -56,7 +58,7 @@ module.exports = {
       comment: 'Stock and procurement build on the catalog, never the other way round.',
       severity: 'error',
       from: { path: '^apps/api/src/catalog' },
-      to: { path: '^apps/api/src/(inventory|procurement|imports)' },
+      to: { path: '^apps/api/src/(inventory|procurement|imports|pos)' },
     },
     {
       name: 'inventory-owns-the-ledger',
@@ -64,13 +66,27 @@ module.exports = {
         'Procurement posts stock through the inventory ledger service (ADR-004); inventory never depends on procurement.',
       severity: 'error',
       from: { path: '^apps/api/src/inventory' },
-      to: { path: '^apps/api/src/(procurement|imports)' },
+      to: { path: '^apps/api/src/(procurement|imports|pos)' },
     },
     {
       name: 'procurement-does-not-use-imports',
       severity: 'error',
       from: { path: '^apps/api/src/procurement' },
       to: { path: '^apps/api/src/imports' },
+    },
+    {
+      name: 'pos-sells-through-the-ledger',
+      comment:
+        'The POS takes stock out through the inventory ledger service; procurement and imports never depend on the POS.',
+      severity: 'error',
+      from: { path: '^apps/api/src/(procurement|imports)' },
+      to: { path: '^apps/api/src/pos' },
+    },
+    {
+      name: 'pos-does-not-use-procurement-or-imports',
+      severity: 'error',
+      from: { path: '^apps/api/src/pos' },
+      to: { path: '^apps/api/src/(procurement|imports)' },
     },
   ],
   options: {

@@ -1,0 +1,421 @@
+import { Body, Controller, Get, Inject, Injectable, Param, Post, Req } from '@nestjs/common';
+import {
+  refundRequest,
+  formatDocNo,
+  REFERENCE_REQUIRED,
+  type Receipt,
+  type SaleReturn,
+  uuid,
+} from '@abos/contracts';
+import { appendAudit, emitEvent, type Tx } from '@abos/database';
+import { sql } from 'drizzle-orm';
+import type { z } from 'zod';
+import { RequireIdempotency } from '../common/decorators.js';
+import { AppError } from '../common/errors.js';
+import type { AppRequest } from '../common/request.js';
+import { type TenantCtx, TenantScope } from '../common/tenant-scope.js';
+import { ZodPipe } from '../common/zod.pipe.js';
+import { LedgerService, qtyText, toMilli } from '../inventory/ledger.js';
+import { iso, loadSettings, loadTerminal, lockKey, nextPosNumber, openSessionOf, POS } from './common.js';
+import { mulDiv, refundShare } from './pricing.js';
+import { receiptHeader } from './sales.js';
+
+type CreateReturn = z.infer<typeof refundRequest> & { saleId: string };
+
+const READ = ['pos.read', 'pos.sell', 'pos.refund'] as const;
+
+/**
+ * Sales returns and refunds (spec §3.1). A return has its own per-terminal number, refunds each
+ * line's share of what was paid (VAT included, so the VAT breakdown is reversed too) and, unless the
+ * goods are damaged, puts them back into the returning terminal's warehouse at the cost they left at.
+ */
+@Injectable()
+export class ReturnsService {
+  constructor(
+    @Inject(TenantScope) private readonly scope: TenantScope,
+    @Inject(LedgerService) private readonly ledger: LedgerService,
+  ) {}
+
+  create(req: AppRequest, input: CreateReturn): Promise<SaleReturn> {
+    return this.scope.run(
+      req,
+      'pos.refund',
+      async (tx, ctx) => {
+        const settings = await loadSettings(tx, ctx);
+        if (!settings.paymentMethods.includes(input.refundMethod))
+          throw new AppError('payment_invalid', `${input.refundMethod} is not accepted here.`);
+        if (REFERENCE_REQUIRED.includes(input.refundMethod) && !input.refundReference)
+          throw new AppError('payment_invalid', 'Enter the reference number for this refund.');
+        if (new Set(input.lines.map((l) => l.saleLineId)).size !== input.lines.length)
+          throw new AppError('validation_failed', 'List each sale line once.');
+
+        const terminal = await loadTerminal(tx, ctx, input.terminalId, { active: true });
+        const session = await openSessionOf(tx, ctx, terminal.id);
+        await lockKey(tx, input.saleId);
+        const sales = await tx.execute<{ status: string; terminal_id: string }>(sql`
+          select status, terminal_id from sales
+          where tenant_id = ${ctx.tenantId}::uuid and id = ${input.saleId}::uuid and app_pos_visible(branch_id)`);
+        const sale = sales[0];
+        if (!sale) throw new AppError('not_found', 'Sale not found.');
+        if (sale.status !== 'completed')
+          throw new AppError('validation_failed', 'A voided sale cannot be returned.');
+
+        const lines = await tx.execute<LineRow>(sql`
+          select l.id, l.variant_id, l.quantity, l.net, l.vatable, l.vat, l.vat_exempt, l.zero_rated, p.kind,
+                 coalesce(r.quantity, 0) as r_quantity, coalesce(r.net, 0) as r_net,
+                 coalesce(r.vatable, 0) as r_vatable, coalesce(r.vat, 0) as r_vat,
+                 coalesce(r.vat_exempt, 0) as r_vat_exempt, coalesce(r.zero_rated, 0) as r_zero_rated
+          from sale_lines l
+          join product_variants v on v.id = l.variant_id
+          join products p on p.id = v.product_id
+          left join lateral (
+            select sum(rl.quantity) as quantity, sum(rl.amount) as net, sum(rl.vatable) as vatable, sum(rl.vat) as vat,
+                   sum(rl.vat_exempt) as vat_exempt, sum(rl.zero_rated) as zero_rated
+            from sale_return_lines rl where rl.sale_line_id = l.id) r on true
+          where l.tenant_id = ${ctx.tenantId}::uuid and l.sale_id = ${input.saleId}::uuid`);
+        const byId = new Map(lines.map((l) => [l.id, l]));
+
+        const planned = input.lines.map((i) => {
+          const l = byId.get(i.saleLineId);
+          if (!l)
+            throw new AppError('not_found', 'That line is not on this sale.', { saleLineId: i.saleLineId });
+          const milli = toMilli(i.quantity);
+          const left = toMilli(l.quantity) - toMilli(l.r_quantity);
+          if (milli > left)
+            throw new AppError('return_exceeds_sale', undefined, { saleLineId: l.id, left: left / 1000 });
+          const share = refundShare(
+            {
+              milli: toMilli(l.quantity),
+              net: Number(l.net),
+              vatable: Number(l.vatable),
+              vat: Number(l.vat),
+              vatExempt: Number(l.vat_exempt),
+              zeroRated: Number(l.zero_rated),
+            },
+            {
+              milli: toMilli(l.r_quantity),
+              net: Number(l.r_net),
+              vatable: Number(l.r_vatable),
+              vat: Number(l.r_vat),
+              vatExempt: Number(l.r_vat_exempt),
+              zeroRated: Number(l.r_zero_rated),
+            },
+            milli,
+          );
+          return { input: i, line: l, milli, share };
+        });
+        const sum = (f: (p: (typeof planned)[number]) => number) => planned.reduce((a, p) => a + f(p), 0);
+
+        const returnNo = await nextPosNumber(tx, terminal.id, 'return');
+        const rows = await tx.execute<{ id: string }>(sql`
+          insert into sale_returns (tenant_id, sale_id, terminal_id, session_id, branch_id, warehouse_id, return_no,
+            reason, refund_method, refund_reference, refund_total, vatable_sales, vat_amount, vat_exempt_sales,
+            zero_rated_sales, created_by)
+          values (${ctx.tenantId}::uuid, ${input.saleId}::uuid, ${terminal.id}::uuid, ${session.id}::uuid,
+            ${terminal.branch_id}::uuid, ${terminal.warehouse_id}::uuid, ${returnNo}, ${input.reason},
+            ${input.refundMethod}, ${input.refundReference}, ${sum((p) => p.share.net)},
+            ${sum((p) => p.share.vatable)}, ${sum((p) => p.share.vat)}, ${sum((p) => p.share.vatExempt)},
+            ${sum((p) => p.share.zeroRated)}, ${ctx.userId}::uuid)
+          returning id`);
+        const returnId = rows[0]!.id;
+
+        let restockValue = 0;
+        for (const p of planned) {
+          const lr = await tx.execute<{ id: string }>(sql`
+            insert into sale_return_lines (tenant_id, return_id, sale_line_id, quantity, amount, vatable, vat,
+              vat_exempt, zero_rated, restock)
+            values (${ctx.tenantId}::uuid, ${returnId}::uuid, ${p.line.id}::uuid, ${qtyText(p.milli)}::numeric,
+              ${p.share.net}, ${p.share.vatable}, ${p.share.vat}, ${p.share.vatExempt}, ${p.share.zeroRated},
+              ${p.input.restock})
+            returning id`);
+          if (!p.input.restock || p.line.kind !== 'product') continue;
+          restockValue += await this.restock(tx, ctx, {
+            saleId: input.saleId,
+            saleLineId: p.line.id,
+            variantId: p.line.variant_id,
+            warehouseId: terminal.warehouse_id,
+            returnId,
+            returnLineId: lr[0]!.id,
+            milli: p.milli,
+          });
+        }
+
+        const refundTotal = sum((p) => p.share.net);
+        await appendAudit(tx, {
+          tenantId: ctx.tenantId,
+          actorUserId: ctx.userId,
+          action: 'sale.returned',
+          entityType: 'sale_return',
+          entityId: returnId,
+          metadata: {
+            returnNo,
+            saleId: input.saleId,
+            refundTotal,
+            refundMethod: input.refundMethod,
+            lines: planned.length,
+          },
+          ip: ctx.ip,
+        });
+        await emitEvent(tx, ctx.tenantId, 'sale.returned', {
+          returnId,
+          saleId: input.saleId,
+          terminalId: terminal.id,
+          refundTotal,
+          vatAmount: sum((p) => p.share.vat),
+          refundMethod: input.refundMethod,
+          restockValue,
+        });
+        return this.load(tx, ctx, returnId);
+      },
+      POS,
+    );
+  }
+
+  /**
+   * Puts returned units back, lot by lot, at the cost they left at. Lots are taken in the order
+   * the sale took them, less what earlier returns of the line already put back.
+   */
+  private async restock(
+    tx: Tx,
+    ctx: TenantCtx,
+    r: {
+      saleId: string;
+      saleLineId: string;
+      variantId: string;
+      warehouseId: string;
+      returnId: string;
+      returnLineId: string;
+      milli: number;
+    },
+  ): Promise<number> {
+    const lots = await tx.execute<{
+      lot_id: string | null;
+      taken: string;
+      value: string;
+      back: string;
+      back_value: string;
+    }>(sql`
+      select m.lot_id, -sum(m.quantity) as taken, -sum(m.value) as value,
+             coalesce((select sum(b.quantity) from inventory_movements b
+               join sale_return_lines rl on rl.id = b.source_line_id
+               where b.source_type = 'sale_return' and rl.sale_line_id = ${r.saleLineId}::uuid
+                 and b.lot_id is not distinct from m.lot_id), 0) as back,
+             coalesce((select sum(b.value) from inventory_movements b
+               join sale_return_lines rl on rl.id = b.source_line_id
+               where b.source_type = 'sale_return' and rl.sale_line_id = ${r.saleLineId}::uuid
+                 and b.lot_id is not distinct from m.lot_id), 0) as back_value
+      from inventory_movements m
+      where m.tenant_id = ${ctx.tenantId}::uuid and m.source_type = 'sale' and m.source_id = ${r.saleId}::uuid
+        and m.source_line_id = ${r.saleLineId}::uuid and m.type = 'sale'
+      group by m.lot_id
+      order by min(m.created_at), m.lot_id`);
+    let left = r.milli;
+    let total = 0;
+    for (const lot of lots) {
+      if (left <= 0) break;
+      const taken = toMilli(lot.taken);
+      const room = taken - toMilli(lot.back);
+      if (room <= 0) continue;
+      const take = Math.min(left, room);
+      const value =
+        take === room ? Number(lot.value) - Number(lot.back_value) : mulDiv(Number(lot.value), take, taken);
+      await this.ledger.post(tx, {
+        variantId: r.variantId,
+        warehouseId: r.warehouseId,
+        lotId: lot.lot_id,
+        type: 'sale_return',
+        milli: take,
+        inValue: value,
+        sourceType: 'sale_return',
+        sourceId: r.returnId,
+        sourceLineId: r.returnLineId,
+      });
+      total += value;
+      left -= take;
+    }
+    return total;
+  }
+
+  get(req: AppRequest, id: string): Promise<SaleReturn> {
+    return this.scope.run(req, READ, (tx, ctx) => this.load(tx, ctx, id), POS);
+  }
+
+  receipt(req: AppRequest, id: string): Promise<Receipt> {
+    return this.scope.run(
+      req,
+      READ,
+      async (tx, ctx) => {
+        const r = await this.load(tx, ctx, id);
+        const settings = await loadSettings(tx, ctx);
+        const header = await receiptHeader(tx, ctx, r.terminalId, settings);
+        const extra = await tx.execute<{
+          customer_name: string | null;
+          customer_tin: string | null;
+          customer_address: string | null;
+        }>(sql`select customer_name, customer_tin, customer_address from sales where id = ${r.saleId}::uuid`);
+        const s = extra[0]!;
+        return {
+          kind: 'return',
+          ...header,
+          number: r.returnNumber,
+          originalInvoiceNumber: r.saleInvoiceNumber,
+          issuedAt: r.createdAt,
+          cashierName: r.createdByName,
+          customerName: s.customer_name,
+          customerTin: s.customer_tin,
+          customerAddress: s.customer_address,
+          scPwd: null,
+          lines: r.lines.map((l) => ({
+            description: l.description,
+            quantity: l.quantity,
+            unitPrice: l.unitPrice,
+            amount: l.amount,
+            discount: 0,
+            taxClass: l.taxClass,
+          })),
+          totals: {
+            currency: r.currency,
+            subtotal: r.refundTotal,
+            discountTotal: 0,
+            scPwdDiscount: 0,
+            vatExemption: 0,
+            vatableSales: r.vatableSales,
+            vatAmount: r.vatAmount,
+            vatExemptSales: r.vatExemptSales,
+            zeroRatedSales: r.zeroRatedSales,
+            total: r.refundTotal,
+          },
+          payments: [{ method: r.refundMethod, amount: r.refundTotal, reference: r.refundReference }],
+          tendered: r.refundTotal,
+          change: 0,
+          voided: false,
+          footer: settings.receiptFooter,
+        };
+      },
+      POS,
+    );
+  }
+
+  private async load(tx: Tx, ctx: TenantCtx, id: string): Promise<SaleReturn> {
+    const rows = await tx.execute<{
+      id: string;
+      return_no: string;
+      sale_id: string;
+      invoice_no: string;
+      terminal_id: string;
+      terminal_code: string;
+      session_id: string;
+      reason: string;
+      currency: string;
+      refund_method: SaleReturn['refundMethod'];
+      refund_reference: string | null;
+      refund_total: string;
+      vatable_sales: string;
+      vat_amount: string;
+      vat_exempt_sales: string;
+      zero_rated_sales: string;
+      created_at: string;
+      created_by_name: string | null;
+    }>(sql`
+      select r.id, r.return_no, r.sale_id, s.invoice_no, r.terminal_id, t.code as terminal_code, r.session_id,
+             r.reason, s.currency, r.refund_method, r.refund_reference, r.refund_total, r.vatable_sales,
+             r.vat_amount, r.vat_exempt_sales, r.zero_rated_sales, r.created_at, u.name as created_by_name
+      from sale_returns r
+      join sales s on s.id = r.sale_id
+      join pos_terminals t on t.id = r.terminal_id
+      left join users u on u.id = r.created_by
+      where r.tenant_id = ${ctx.tenantId}::uuid and r.id = ${id}::uuid and app_pos_visible(r.branch_id)`);
+    const r = rows[0];
+    if (!r) throw new AppError('not_found');
+    const lines = await tx.execute<{
+      id: string;
+      sale_line_id: string;
+      sku: string;
+      description: string;
+      quantity: string;
+      unit_price: string;
+      tax_class: 'vat' | 'vat_exempt' | 'zero_rated';
+      amount: string;
+      restock: boolean;
+    }>(sql`
+      select rl.id, rl.sale_line_id, l.sku, l.description, rl.quantity, l.unit_price, l.tax_class, rl.amount, rl.restock
+      from sale_return_lines rl join sale_lines l on l.id = rl.sale_line_id
+      where rl.tenant_id = ${ctx.tenantId}::uuid and rl.return_id = ${id}::uuid
+      order by l.line_no`);
+    return {
+      id: r.id,
+      returnNumber: formatDocNo(Number(r.return_no)),
+      saleId: r.sale_id,
+      saleInvoiceNumber: formatDocNo(Number(r.invoice_no)),
+      terminalId: r.terminal_id,
+      terminalCode: r.terminal_code,
+      sessionId: r.session_id,
+      reason: r.reason,
+      currency: r.currency,
+      refundMethod: r.refund_method,
+      refundReference: r.refund_reference,
+      refundTotal: Number(r.refund_total),
+      vatableSales: Number(r.vatable_sales),
+      vatAmount: Number(r.vat_amount),
+      vatExemptSales: Number(r.vat_exempt_sales),
+      zeroRatedSales: Number(r.zero_rated_sales),
+      lines: lines.map((l) => ({
+        id: l.id,
+        saleLineId: l.sale_line_id,
+        sku: l.sku,
+        description: l.description,
+        quantity: Number(l.quantity),
+        unitPrice: Number(l.unit_price),
+        taxClass: l.tax_class,
+        amount: Number(l.amount),
+        restock: l.restock,
+      })),
+      createdAt: iso(r.created_at)!,
+      createdByName: r.created_by_name,
+    };
+  }
+}
+
+interface LineRow extends Record<string, unknown> {
+  id: string;
+  variant_id: string;
+  quantity: string;
+  net: string;
+  vatable: string;
+  vat: string;
+  vat_exempt: string;
+  zero_rated: string;
+  kind: 'product' | 'service';
+  r_quantity: string;
+  r_net: string;
+  r_vatable: string;
+  r_vat: string;
+  r_vat_exempt: string;
+  r_zero_rated: string;
+}
+
+@Controller()
+export class ReturnsController {
+  constructor(@Inject(ReturnsService) private readonly svc: ReturnsService) {}
+
+  /** Spec §9: POST /sales/:id/refund. */
+  @Post('sales/:id/refund')
+  @RequireIdempotency()
+  create(
+    @Param('id', new ZodPipe(uuid)) id: string,
+    @Body(new ZodPipe(refundRequest)) body: z.infer<typeof refundRequest>,
+    @Req() req: AppRequest,
+  ) {
+    return this.svc.create(req, { ...body, saleId: id });
+  }
+
+  @Get('sale-returns/:id')
+  get(@Param('id', new ZodPipe(uuid)) id: string, @Req() req: AppRequest) {
+    return this.svc.get(req, id);
+  }
+
+  @Get('sale-returns/:id/receipt')
+  receipt(@Param('id', new ZodPipe(uuid)) id: string, @Req() req: AppRequest) {
+    return this.svc.receipt(req, id);
+  }
+}

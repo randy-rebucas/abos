@@ -23,6 +23,14 @@ import { ReceiptsController, ReceiptsService } from './procurement/receipts.js';
 import { PurchaseReturnsController, PurchaseReturnsService } from './procurement/returns.js';
 import { ShipmentsController, ShipmentsService } from './procurement/shipments.js';
 import { SuppliersController, SuppliersService } from './procurement/suppliers.js';
+import { PaymentGatewayController, PaymentGatewayService } from './pos/gateway.js';
+import { PromotionsController, PromotionsService } from './pos/promotions.js';
+import { ReadingsController, ReadingsService } from './pos/readings.js';
+import { ReturnsController, ReturnsService } from './pos/returns.js';
+import { SalesController, SalesService } from './pos/sales.js';
+import { SessionsController, SessionsService } from './pos/sessions.js';
+import { PosSettingsController, PosSettingsService } from './pos/settings.js';
+import { TerminalsController, TerminalsService } from './pos/terminals.js';
 import { StorageService } from './common/storage.js';
 import { PlatformPlansController, PlatformPlansService } from './platform/platform-plans.js';
 import { PlatformScope } from './platform/platform-scope.js';
@@ -82,6 +90,14 @@ class AppModule {
         SupplierInvoicesController,
         PurchaseReturnsController,
         ImportsController,
+        PosSettingsController,
+        TerminalsController,
+        PromotionsController,
+        SessionsController,
+        SalesController,
+        ReturnsController,
+        ReadingsController,
+        PaymentGatewayController,
         PlatformTenantsController,
         PlatformPlansController,
         SupportAccessController,
@@ -114,6 +130,14 @@ class AppModule {
         SupplierInvoicesService,
         PurchaseReturnsService,
         ImportsService,
+        PosSettingsService,
+        TerminalsService,
+        PromotionsService,
+        SessionsService,
+        SalesService,
+        ReturnsService,
+        ReadingsService,
+        PaymentGatewayService,
         PlatformScope,
         PlatformTenantsService,
         PlatformPlansService,

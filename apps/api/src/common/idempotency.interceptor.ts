@@ -13,6 +13,7 @@ import { createHash } from 'node:crypto';
 import type { Response } from 'express';
 import { and, eq } from 'drizzle-orm';
 import { catchError, from, mergeMap, type Observable, of } from 'rxjs';
+import { IDEMPOTENT_KEY } from './decorators.js';
 import { AppError } from './errors.js';
 import type { AppRequest } from './request.js';
 import { DB } from './tokens.js';
@@ -33,6 +34,11 @@ export class IdempotencyInterceptor implements NestInterceptor {
   intercept(context: ExecutionContext, next: CallHandler): Observable<unknown> {
     const req = context.switchToHttp().getRequest<AppRequest>();
     const key = req.headers[IDEMPOTENCY_HEADER];
+    if (
+      typeof key !== 'string' &&
+      this.reflector.get<boolean | undefined>(IDEMPOTENT_KEY, context.getHandler())
+    )
+      throw new AppError('idempotency_required');
     if (typeof key !== 'string' || !req.auth || req.method === 'GET') return next.handle();
     if (key.length < 8 || key.length > 200)
       throw new AppError('validation_failed', 'Idempotency-Key must be 8–200 characters.');

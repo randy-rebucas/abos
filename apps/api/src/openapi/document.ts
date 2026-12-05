@@ -6,7 +6,7 @@ import { z } from 'zod';
  * A test fails if a registered route is missing here or a listed route does not exist.
  */
 export interface RouteDoc {
-  method: 'get' | 'post' | 'patch' | 'delete';
+  method: 'get' | 'post' | 'put' | 'patch' | 'delete';
   /** OpenAPI form, under /api/v1: `/tenants/{id}`. */
   path: string;
   summary: string;
@@ -22,6 +22,7 @@ export interface RouteDoc {
     | 'inventory'
     | 'procurement'
     | 'imports'
+    | 'pos'
     | 'platform'
     | 'system';
   /**
@@ -30,6 +31,8 @@ export interface RouteDoc {
    */
   auth: 'public' | 'user' | 'tenant' | 'platform';
   permission?: c.Permission | readonly c.Permission[] | c.PlatformPermission;
+  /** The route refuses a request without an Idempotency-Key header. */
+  idempotent?: boolean;
   /** The plan feature the route needs (ADR-019). */
   feature?: c.Feature;
   body?: z.ZodType;
@@ -1149,6 +1152,151 @@ function schema(s: z.ZodType, io: 'input' | 'output') {
   return z.toJSONSchema(s, { io, unrepresentable: 'any', target: 'openapi-3.0' });
 }
 
+// Milestone 4a: POS -------------------------------------------------------------------------------
+const pos = route('pos', 'pos');
+const SELL = 'pos.sell' as const;
+const POS_READ = ['pos.read', 'pos.sell'] as const;
+const POS_MANAGE = 'pos.manage' as const;
+const once = { idempotent: true } as const;
+
+ROUTES.push(
+  pos('get', '/pos/settings', 'Tax and receipt settings (registered name, TIN, VAT, senior/PWD, methods)', {
+    response: c.posSettings,
+  }),
+  pos('put', '/pos/settings', 'Change the tax and receipt settings', {
+    permission: POS_MANAGE,
+    body: c.updatePosSettingsRequest,
+    response: c.posSettings,
+  }),
+  pos('get', '/pos/terminals', 'Terminals in the branches the caller can see', {
+    response: z.object({ items: z.array(c.terminal) }),
+  }),
+  pos('post', '/pos/terminals', 'Add a terminal (BIR machine) to a branch', {
+    permission: POS_MANAGE,
+    body: c.createTerminalRequest,
+    response: c.terminal,
+  }),
+  pos('get', '/pos/terminals/{id}', 'A terminal, with its last invoice, return and Z numbers', {
+    response: c.terminal,
+  }),
+  pos('patch', '/pos/terminals/{id}', 'Edit or retire a terminal', {
+    permission: POS_MANAGE,
+    body: c.updateTerminalRequest,
+    response: c.terminal,
+  }),
+  pos('get', '/pos/promotions', 'Promotions', { response: z.object({ items: z.array(c.promotion) }) }),
+  pos('post', '/pos/promotions', 'Create a promotion', {
+    permission: POS_MANAGE,
+    body: c.promotionRequest,
+    response: c.promotion,
+  }),
+  pos('patch', '/pos/promotions/{id}', 'Edit or archive a promotion', {
+    permission: POS_MANAGE,
+    body: c.promotionRequest,
+    response: c.promotion,
+  }),
+  pos('get', '/pos/items', 'Find items to sell by barcode, SKU or name, with price and stock', {
+    permission: SELL,
+    query: c.posItemQuery,
+    response: z.object({ items: z.array(c.posItem) }),
+  }),
+  pos('get', '/cash-sessions', 'Cash sessions, newest first', {
+    permission: POS_READ,
+    query: c.sessionQuery,
+    response: c.page(c.cashSessionSummary),
+  }),
+  pos('post', '/cash-sessions', 'Open a cash session on a terminal with an opening float', {
+    permission: SELL,
+    body: c.openSessionRequest,
+    response: c.cashSession,
+    ...once,
+  }),
+  pos('get', '/cash-sessions/{id}', 'A cash session with its pay-ins, pay-outs and expected cash', {
+    permission: POS_READ,
+    response: c.cashSession,
+  }),
+  pos('post', '/cash-sessions/{id}/cash-movements', 'Record a pay-in or pay-out', {
+    permission: SELL,
+    body: c.cashMovementRequest,
+    response: c.cashSession,
+    ...once,
+  }),
+  pos('post', '/cash-sessions/{id}/close', 'Close a cash session with the counted cash', {
+    permission: SELL,
+    body: c.closeSessionRequest,
+    response: c.cashSession,
+    status: 200,
+    ...once,
+  }),
+  pos('get', '/cash-sessions/{id}/x-reading', 'X reading: the totals of one cash session', {
+    permission: POS_READ,
+    response: c.xReading,
+  }),
+  pos('post', '/sales/quote', 'Price a cart without selling it', {
+    permission: SELL,
+    body: c.quoteRequest,
+    response: c.quote,
+    status: 200,
+  }),
+  pos('get', '/sales', 'Sales, newest first', {
+    permission: POS_READ,
+    query: c.saleQuery,
+    response: c.page(c.saleSummary),
+  }),
+  pos('post', '/sales', 'Complete a sale: invoice number, stock out and payments in one step', {
+    permission: SELL,
+    body: c.createSaleRequest,
+    response: c.sale,
+    ...once,
+  }),
+  pos('get', '/sales/{id}', 'A sale with its lines, payments and returns', {
+    permission: POS_READ,
+    response: c.sale,
+  }),
+  pos('get', '/sales/{id}/receipt', 'What the printed sales invoice shows', {
+    permission: POS_READ,
+    response: c.receipt,
+  }),
+  pos('post', '/sales/{id}/void', 'Void a sale while its cash session is open', {
+    permission: 'pos.void',
+    body: c.voidSaleRequest,
+    response: c.sale,
+    status: 200,
+    ...once,
+  }),
+  pos('post', '/sales/{id}/refund', 'Return goods from a sale and refund them', {
+    permission: 'pos.refund',
+    body: c.refundRequest,
+    response: c.saleReturn,
+    ...once,
+  }),
+  pos('get', '/sale-returns/{id}', 'A sales return', {
+    permission: ['pos.read', 'pos.sell', 'pos.refund'],
+    response: c.saleReturn,
+  }),
+  pos('get', '/sale-returns/{id}/receipt', 'What the printed return slip shows', {
+    permission: ['pos.read', 'pos.sell', 'pos.refund'],
+    response: c.receipt,
+  }),
+  pos('post', '/pos/z-readings', 'Post the Z reading for a terminal (no open session)', {
+    permission: 'pos.z_reading',
+    body: c.zReadingRequest,
+    response: c.zReading,
+    ...once,
+  }),
+  pos('get', '/pos/z-readings', 'Z readings, newest first', {
+    permission: 'pos.read',
+    query: c.zReadingQuery,
+    response: c.page(c.zReading),
+  }),
+  pos('get', '/pos/z-readings/{id}', 'A Z reading', { permission: 'pos.read', response: c.zReading }),
+  pos('post', '/pos/payment-intents', 'Take a payment through a gateway (none configured yet)', {
+    permission: SELL,
+    body: c.paymentIntentRequest,
+    ...once,
+  }),
+);
+
 function queryParams(s: z.ZodType) {
   const json = schema(s, 'input') as { properties?: Record<string, unknown>; required?: string[] };
   return Object.entries(json.properties ?? {}).map(([name, sch]) => ({
@@ -1185,7 +1333,7 @@ export function buildOpenApiDocument() {
       parameters.push({
         name: 'Idempotency-Key',
         in: 'header',
-        required: false,
+        required: r.idempotent ?? false,
         schema: { type: 'string', minLength: 8, maxLength: 200 },
       });
     }
@@ -1239,7 +1387,7 @@ export function buildOpenApiDocument() {
     info: {
       title: 'ABOS API',
       version: '1.0.0',
-      description: 'Aquatic Business Operating System. Milestone 3: inventory, procurement and import.',
+      description: 'Aquatic Business Operating System. Milestone 4a: point of sale.',
     },
     servers: [{ url: '/api/v1' }],
     components: { securitySchemes: { bearer: { type: 'http', scheme: 'bearer', bearerFormat: 'JWT' } } },

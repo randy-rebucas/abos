@@ -15,3 +15,7 @@ export interface RateLimitRule {
 
 export const RATE_LIMIT_KEY = 'abos:rate-limit';
 export const RateLimit = (...rules: RateLimitRule[]) => SetMetadata(RATE_LIMIT_KEY, rules);
+
+export const IDEMPOTENT_KEY = 'abos:idempotent';
+/** The route refuses a request without an Idempotency-Key header (POS, payments, stock; spec §9). */
+export const RequireIdempotency = () => SetMetadata(IDEMPOTENT_KEY, true);

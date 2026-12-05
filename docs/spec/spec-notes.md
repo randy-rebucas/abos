@@ -13,15 +13,18 @@
 | §11 customer data stays private | Customer app data is owned by the customer and shared to shops by grant | ADR-008 |
 | §4.3 compatibility engine | Deterministic rules decide the verdict; the LLM only explains | ai-and-safety §3 |
 | §15 separate control plane | A protected area of web-admin with its own API surface, at first | ADR-006 |
+| §3.1 "Multiple payment methods" | Recorded with a reference (cash, card on the shop's terminal, GCash, Maya, QR Ph, bank transfer); a gateway comes later (D-3) | ADR-022 |
+| §9 POS endpoints | The spec's paths are kept (`/sales`, `/sales/:id/refund`, `/cash-sessions`, `/cash-sessions/:id/close`); setup, lookup and readings sit under `/pos/` | ADR-022 |
+| §3.1 "Discounts and promotions", §1 "Volume-based discounts" | Promotions by scope with a minimum quantity; the best one per line applies, or a permitted manual discount | ADR-022 |
 | §9 `POST /species/identify` and `POST /ai/fish-identification` | Same capability; one route is kept, the other becomes an alias or is dropped when Phase 4 is designed | Phase 4 |
 
 ## Gaps the spec does not cover
 
-1. **Philippine tax and receipts.** BIR invoicing (sequential invoices, VAT breakdown, senior citizen and PWD discounts, X/Z readings, accumulated grand total, POS/CAS registration, e-invoicing). Needed before Phase 2 ships. ADR-012, decision D-4.
+1. **Philippine tax and receipts.** BIR invoicing (sequential invoices, VAT breakdown, senior citizen and PWD discounts, X/Z readings, accumulated grand total, POS/CAS registration, e-invoicing). Built in Milestone 4a with each tenant registering its own terminals (D-4, ADR-012, ADR-022). Still to confirm with a tax adviser: which goods qualify for the senior/PWD discount, the grand total definition, the receipt wording, and e-invoicing. The electronic journal export comes with Milestone 4b.
 2. **Philippine privacy law.** The Data Privacy Act of 2012 (RA 10173) and NPC registration duties for ABOS as processor and tenants as controllers. Spec §13 says "applicable local and international privacy compliance".
 3. **Live animal and wildlife regulation.** BFAR rules on importing and moving live aquatic animals, and CITES for corals and some species (spec §3.3 "where legally permitted", §3.10 shipping restrictions). The knowledge model has `legal_notes` and storefront `shipping_rules`; the data itself needs a source and an owner. Decision D-8.
 4. **Payment gateways and subscription billing.** The spec names neither. Philippine options (PayMongo, Xendit, Maya, GCash) differ on recurring billing; a merchant of record such as Paddle is another route. Decision D-3.
-5. **Offline overselling of livestock.** Not addressed. Handled with a reconciliation queue. Overview §7.
+5. **Offline overselling of livestock.** Not addressed. Handled with a reconciliation queue (Milestone 4b). Overview §7.
 6. **Units of sale.** Plants and coral frags are often sold by bunch, portion, length or weight, not head count. Stock units are declared per listing. Overview §6.
 7. **Returns of livestock.** Refund rules for live animals (dead on arrival at the customer's home, guarantees) are not in the spec. A return movement exists; policy is per tenant. To design in Phase 3.
 8. **Data migration for new tenants.** Importing existing products, customers and opening stock from spreadsheets. Needed for onboarding; planned with Phase 2. Products, opening stock, suppliers and supplier prices import from CSV or XLSX since Milestone 3 (preview first; all rows or none). Customers follow with the CRM module.

@@ -85,6 +85,37 @@ export interface EventPayloads {
   'supplier_invoice.recorded': { invoiceId: string; supplierId: string; total: number; dueDate: string };
   'supplier_invoice.voided': { invoiceId: string; supplierId: string };
   'purchase_order.approved': { purchaseOrderId: string; supplierId: string; total: number };
+  /**
+   * POS (Milestone 4a). Finance (Milestone 5) posts revenue, VAT, cost of goods sold and cash from
+   * these; amounts are minor units of the tenant's base currency.
+   */
+  'sale.completed': {
+    saleId: string;
+    terminalId: string;
+    branchId: string;
+    total: number;
+    vatAmount: number;
+    discountTotal: number;
+    cost: number;
+    payments: { method: string; amount: number }[];
+  };
+  'sale.voided': { saleId: string; terminalId: string; total: number; cost: number };
+  'sale.returned': {
+    returnId: string;
+    saleId: string;
+    terminalId: string;
+    refundTotal: number;
+    vatAmount: number;
+    refundMethod: string;
+    restockValue: number;
+  };
+  'cash_session.closed': {
+    sessionId: string;
+    terminalId: string;
+    expectedCash: number;
+    countedCash: number;
+  };
+  'z_reading.posted': { zReadingId: string; terminalId: string; businessDate: string; netSales: number };
   /** A movement took a variant to or below its reorder level in a warehouse. */
   'inventory.low_stock': { variantId: string; warehouseId: string; onHand: number; reorderLevel: number };
 }

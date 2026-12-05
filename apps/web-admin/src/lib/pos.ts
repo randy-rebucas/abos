@@ -1,0 +1,122 @@
+'use client';
+
+import type { PAYMENT_METHODS, PosSettings, Terminal } from '@abos/contracts';
+import { useQuery } from '@tanstack/react-query';
+import { api, ApiError } from './api';
+import { useAuth } from './auth';
+
+export type PaymentMethod = (typeof PAYMENT_METHODS)[number];
+
+export const PAYMENT_LABELS: Record<PaymentMethod, string> = {
+  cash: 'Cash',
+  card: 'Card',
+  gcash: 'GCash',
+  maya: 'Maya',
+  qrph: 'QR Ph',
+  bank_transfer: 'Bank transfer',
+  other: 'Other',
+};
+
+/** The tenant's tax and receipt settings (any member may read them). */
+export function usePosSettings() {
+  const tenantId = useAuth().tenant?.tenant.id;
+  return useQuery({
+    queryKey: ['pos-settings', tenantId],
+    queryFn: () => api<PosSettings>('/pos/settings'),
+  });
+}
+
+/** Terminals in the branches the caller can see. */
+export function useTerminals() {
+  const tenantId = useAuth().tenant?.tenant.id;
+  return useQuery({
+    queryKey: ['pos-terminals', tenantId],
+    queryFn: () => api<{ items: Terminal[] }>('/pos/terminals'),
+  });
+}
+
+/** Any POS permission lets a member into the module; each page checks the one it needs. */
+export function usePosAccess() {
+  const auth = useAuth();
+  return {
+    read: auth.can('pos.read'),
+    sell: auth.can('pos.sell'),
+    discount: auth.can('pos.discount'),
+    void: auth.can('pos.void'),
+    refund: auth.can('pos.refund'),
+    zReading: auth.can('pos.z_reading'),
+    manage: auth.can('pos.manage'),
+    /** Sales and cash sessions: pos.read or pos.sell. */
+    history: auth.can('pos.read') || auth.can('pos.sell'),
+  };
+}
+
+/** "12" or "12.5" (percent) → 1200 or 1250 basis points. Null when invalid or above 100%. */
+export function parsePercent(text: string): number | null {
+  const clean = text.replace(/[%\s]/g, '');
+  if (!/^\d+(\.\d{1,2})?$/.test(clean)) return null;
+  const bp = Math.round(Number(clean) * 100);
+  return bp > 10000 ? null : bp;
+}
+
+/** 1250 → "12.5". */
+export function percentInput(bp: number | null | undefined): string {
+  if (bp === null || bp === undefined) return '';
+  return String(bp / 100);
+}
+
+/** 1250 → "12.5%". */
+export function formatBp(bp: number): string {
+  return `${bp / 100}%`;
+}
+
+/** The API's message, with a plain next step for the errors a cashier meets. */
+export function posErrorMessage(e: unknown): string {
+  if (!(e instanceof ApiError)) return e instanceof Error ? e.message : 'Something went wrong.';
+  switch (e.code) {
+    case 'insufficient_stock':
+      return 'Not enough stock in this terminal’s warehouse for one of the items. Lower the quantity or remove it.';
+    case 'session_required':
+      return 'This terminal has no open cash session. Open one first.';
+    case 'payment_short':
+      return 'The payments do not cover the amount due. Add another payment.';
+    case 'forbidden':
+      return e.message || 'Your role does not allow this.';
+    case 'network_error':
+      return `${e.message} Nothing was lost: try again and the same request is sent.`;
+    default:
+      return e.message;
+  }
+}
+
+// Receipt printer preferences (this device only) --------------------------------------------------
+
+export interface PrinterPrefs {
+  /** Thermal paper width in millimetres. */
+  paper: 58 | 80;
+  /** Print through a paired USB (ESC/POS) printer when it is available. */
+  useUsb: boolean;
+  /** Kick the cash drawer after a sale paid (partly) in cash. */
+  openDrawer: boolean;
+}
+
+const PREFS_KEY = 'abos.printer';
+const DEFAULT_PREFS: PrinterPrefs = { paper: 80, useUsb: false, openDrawer: false };
+
+export function loadPrinterPrefs(): PrinterPrefs {
+  if (typeof window === 'undefined') return DEFAULT_PREFS;
+  try {
+    const raw = JSON.parse(localStorage.getItem(PREFS_KEY) ?? '{}') as Partial<PrinterPrefs>;
+    return {
+      paper: raw.paper === 58 ? 58 : 80,
+      useUsb: raw.useUsb === true,
+      openDrawer: raw.openDrawer === true,
+    };
+  } catch {
+    return DEFAULT_PREFS;
+  }
+}
+
+export function savePrinterPrefs(prefs: PrinterPrefs): void {
+  localStorage.setItem(PREFS_KEY, JSON.stringify(prefs));
+}

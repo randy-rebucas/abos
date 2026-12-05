@@ -291,6 +291,7 @@ describe('platform staff and support access', () => {
       'billing.read',
       'inventory.read',
       'members.read',
+      'pos.read',
       'procurement.read',
     ]);
 

@@ -51,6 +51,22 @@ export const PERMISSIONS = {
     module: 'procurement',
     description: 'Receive goods into stock and return goods to suppliers',
   },
+  'pos.read': {
+    module: 'pos',
+    description: 'See sales, returns, cash sessions and readings for the branches they can see',
+  },
+  'pos.sell': {
+    module: 'pos',
+    description: 'Open and close cash sessions, record pay-ins and pay-outs, and make sales',
+  },
+  'pos.discount': { module: 'pos', description: 'Give manual discounts at the POS' },
+  'pos.void': { module: 'pos', description: 'Void a sale while its cash session is open' },
+  'pos.refund': { module: 'pos', description: 'Take returns and give refunds' },
+  'pos.z_reading': { module: 'pos', description: 'Post the end-of-day Z reading for a terminal' },
+  'pos.manage': {
+    module: 'pos',
+    description: 'Set up terminals, tax and receipt settings, payment methods and promotions',
+  },
 } as const satisfies Record<string, { module: string; description: string }>;
 
 export type Permission = keyof typeof PERMISSIONS;
@@ -87,6 +103,13 @@ export const SYSTEM_ROLES = {
       'procurement.manage',
       'procurement.approve',
       'procurement.receive',
+      'pos.read',
+      'pos.sell',
+      'pos.discount',
+      'pos.void',
+      'pos.refund',
+      'pos.z_reading',
+      'pos.manage',
     ],
   },
   branch_manager: {
@@ -100,9 +123,15 @@ export const SYSTEM_ROLES = {
       'procurement.read',
       'procurement.approve',
       'procurement.receive',
+      'pos.read',
+      'pos.sell',
+      'pos.discount',
+      'pos.void',
+      'pos.refund',
+      'pos.z_reading',
     ],
   },
-  cashier: { name: 'Cashier', description: 'Sells at the POS', permissions: [] },
+  cashier: { name: 'Cashier', description: 'Sells at the POS', permissions: ['pos.sell'] },
   inventory_manager: {
     name: 'Inventory manager',
     description: 'Looks after stock, transfers and receiving',
@@ -128,7 +157,7 @@ export const SYSTEM_ROLES = {
   accountant: {
     name: 'Accountant',
     description: 'Reads finance and the audit log',
-    permissions: ['audit.read', 'billing.read', 'inventory.read', 'procurement.read'],
+    permissions: ['audit.read', 'billing.read', 'inventory.read', 'procurement.read', 'pos.read'],
   },
 } as const satisfies Record<
   string,

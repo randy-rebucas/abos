@@ -61,6 +61,9 @@ export const MOVEMENT_TYPES = [
   'transfer_shortage',
   'receipt',
   'purchase_return',
+  'sale',
+  'sale_void',
+  'sale_return',
 ] as const;
 export const movementType = z.enum(MOVEMENT_TYPES);
 
@@ -70,6 +73,8 @@ export const SOURCE_TYPES = [
   'stock_transfer',
   'goods_receipt',
   'purchase_return',
+  'sale',
+  'sale_return',
 ] as const;
 export const sourceType = z.enum(SOURCE_TYPES);
 

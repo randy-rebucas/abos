@@ -114,7 +114,7 @@ The POS uses keyboard-wedge scanners, WebUSB, WebSerial and WebHID where Chrome 
 
 ## ADR-012: BIR compliance is a first-class POS requirement
 
-**Status:** Proposed (needs a tax adviser, open decision D-4)
+**Status:** Accepted in part (D-4, 2026-12-05): each tenant registers its own terminals with BIR; ABOS provides the features below (built in Milestone 4a, ADR-022). The details still need a tax adviser before the first live tenant.
 
 Because ABOS launches in the Philippines, the POS design includes BIR invoice rules from Phase 2: per-terminal sequential numbering that never resets, pre-allocated blocks for offline sales, VAT breakdowns, senior citizen and PWD discounts, X- and Z-readings, an accumulated grand total and an electronic journal. Tax rules are data (per jurisdiction), so other countries can be added later (spec §18, Phase 7).
 
@@ -225,4 +225,25 @@ Choices that follow from it:
 
 **Why:** a single writer in the database makes the ledger invariants (balance equals the sum of movements, never negative, insert-only) hold for every code path, including ones not written yet. Weighted average is the domain model's default (domain-model.md §5) and suits shops that restock the same items often; FIFO costing stays an open option.
 
-**Consequences:** callers pass quantities as exact decimals (thousandths) and values as integers; the API does that arithmetic with integers and BigInt. Offline POS sales (Milestone 4) will need a reconciliation path, because this function refuses negative stock.
+**Consequences:** callers pass quantities as exact decimals (thousandths) and values as integers; the API does that arithmetic with integers and BigInt. Offline POS sales (Milestone 4b) will need a reconciliation path, because this function refuses negative stock.
+
+---
+
+## ADR-022: POS sales are priced by the server and numbered per terminal by the database
+
+**Status:** Accepted (Milestone 4a; decisions D-3 sales part and D-4, 2026-12-05)
+
+A sale is completed in one API call and one transaction: the API prices the cart, checks the payments, takes the terminal's next invoice number, writes the sale, its lines and payments, and takes stock out through the inventory ledger (ADR-021). Nothing the client computes is trusted; it shows totals from `POST /sales/quote`, which runs the same pricing without writing.
+
+- **Pricing** (`apps/api/src/pos/pricing.ts`, pure functions): prices include VAT. The unit price is the branch price, else the variant price. A line gets the manual discount if the cashier has `pos.discount`, else the best promotion it qualifies for (percent or amount off each unit, by scope, minimum quantity, dates and branch). VAT is the VAT inside the line's net amount, for VAT-registered tenants and VAT-class products. All rounding is half up on integers.
+- **Senior citizen and PWD** (RA 9994, RA 10754): on lines the cashier marks, for a VAT-registered seller and a VAT item, the VAT is removed first and the discount (20% by default) is taken from the VAT-exclusive price; the line becomes a VAT-exempt sale. It does not stack with promotions or manual discounts. The holder's ID number and name are stored on the sale. Which goods qualify is left to the tenant and its tax adviser.
+- **Payments** are recorded, not taken (D-3): cash, card on the shop's own terminal, GCash, Maya, QR Ph, bank transfer and other, each non-cash one with a reference. Only cash may exceed the amount due; the excess is change. A gateway interface exists and answers `provider_not_configured`.
+- **Numbers (BIR, ADR-012, D-4):** each terminal has its own invoice, return and Z-reading counters in `pos_terminal_sequences`, written only by `app_pos_next()` (a definer function that checks the tenant, the permission for the kind and the `pos` plan feature). Insert triggers make each sale, return and Z reading carry the number just issued in the same transaction, so numbers are unique, gap-free (a failed sale rolls its number back) and never reset.
+- **Records:** sales, lines, payments, returns, return lines, cash movements and Z readings are insert-only. A sale changes once, when it is voided, and only its void columns may change; a cash session changes once, when it is closed.
+- **Voids** are allowed only while the sale's cash session is open and before any return; the stock goes back at exactly the value it left at. **Returns** have their own numbers, refund each line's share of what was paid (proportional, with the last units refunding exactly what is left, so the VAT breakdown reverses exactly), and put restocked goods back into the returning terminal's warehouse at the cost they left at, lot by lot. Damaged goods are refunded without restocking.
+- **Readings:** an X reading is computed for one cash session at any time and stored nowhere. A Z reading covers a terminal's sales and returns since the previous Z (by invoice and return number, not by time), needs no open session, and is stored with its totals. Its closing grand total is the opening one (the previous Z's closing total) plus net sales. Net sales are sales after discounts, the senior/PWD VAT exemption, and returns. Voided sales are counted apart and excluded.
+- **Visibility:** POS rows are visible per branch (`app_pos_visible`: the caller's branch access, or support with a live grant). Writes check the permission (`pos.sell`, `pos.void`, `pos.refund`, `pos.z_reading`, `pos.manage`) and the `pos` feature in RLS as well as in the API. POS writes require an `Idempotency-Key`, so a retried sale is replayed, not sold twice.
+
+**Why:** server-side pricing keeps discounts, VAT and the senior/PWD rules consistent and auditable; per-terminal numbering in the database is what BIR's sequential, non-resetting invoices need, and holds even for code paths not written yet.
+
+**Consequences:** online sales refuse to oversell (`insufficient_stock`). Offline sales (Milestone 4b) need invoice numbers allocated to the terminal in advance and a reconciliation queue for stock that sold out elsewhere. The definition of the accumulated grand total and of which goods qualify for the senior/PWD discount must be confirmed with a tax adviser before the first live tenant.

@@ -52,6 +52,13 @@ export const ERROR_CODES = [
   'invoice_number_taken',
   'file_invalid',
   'provider_not_configured',
+  'idempotency_required',
+  'session_required',
+  'session_open',
+  'payment_short',
+  'payment_invalid',
+  'sale_not_voidable',
+  'return_exceeds_sale',
   'internal_error',
 ] as const;
 

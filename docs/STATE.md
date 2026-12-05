@@ -14,7 +14,8 @@ Where the build stands, so work can resume in any session. Update this file at t
 | 1 | Platform foundation | Done (2026-12-04) |
 | 2 | Subscriptions and catalog | Done (2026-12-05) |
 | 3 | Inventory and procurement | Done (2026-12-05) |
-| 4–13 | See roadmap | Not started |
+| 4a | POS: sales, payments, BIR readings | Done (2026-12-05) |
+| 4b–13 | See roadmap | Not started |
 
 ## Decisions confirmed
 
@@ -28,6 +29,9 @@ Where the build stands, so work can resume in any session. Update this file at t
 | 2026-12-05 | D-3 (billing part): ABOS bills its subscribers by manual invoicing; staff record payments in the control plane (status active, paid-through date, note). Online payment stays open for M4. |
 | 2026-12-05 | D-10: the four launch plans from spec §14 (Starter, Professional, Business, Enterprise) are seeded as data with limits below; the 14-day trial uses Business. **Prices are not set**: the owner sets them in the control plane (Plans). |
 | 2026-12-05 | M3 scope: core (ledger, balances, adjustments, transfers, reorder levels, expiry lots, suppliers, POs, shipments, goods receipts, import) plus stock counts, purchase returns, landed costs and supplier invoices (payables stay in M5). Transfers are two-step (dispatch, then receive with shortages). Purchase orders need approval by a separate permission. Import accepts CSV and XLSX. |
+| 2026-12-05 | D-3 (sales part): the POS records payments only: cash with change, card on the shop's own terminal, GCash, Maya, QR Ph and bank transfer with a reference number. A gateway interface exists and answers `provider_not_configured` until a gateway is chosen. |
+| 2026-12-05 | D-4: each tenant registers its own terminals with BIR (PTU per machine). ABOS provides the features: per-terminal invoice numbers that never reset, VAT breakdown, senior citizen and PWD discounts, X and Z readings, accumulated grand total. Tax settings are data. **The owner confirms the details with a tax adviser before the first live tenant.** |
+| 2026-12-05 | Milestone 4 is split: 4a terminals, cash sessions, sales, payments, voids, refunds, discounts and promotions, BIR invoices and X/Z readings, receipt printing; 4b offline sales with pre-allocated invoice blocks and the hardware bridge. Receipts print both ways: browser print by default, and ESC/POS over WebUSB (with the cash-drawer kick) when Chrome has a paired printer. |
 
 ## Open decisions
 
@@ -35,8 +39,7 @@ Each lists the recommended default. Confirm or change it before the milestone th
 
 | ID | Question | Recommended | Needed by |
 |---|---|---|---|
-| D-3 | Payment gateway for sales and storefront, and online subscription payments | Research PayMongo, Xendit, Maya and GCash (sales and recurring billing) before M4 | M4 |
-| D-4 | BIR route: ABOS accredited as a POS/CAS, or each tenant registers its own machines; e-invoicing requirements | Ask a Philippine tax adviser before M4 | M4 |
+| D-3 | Payment gateway for card and e-wallet payments, the storefront, and online subscription payments (the POS records payments meanwhile) | Research PayMongo, Xendit, Maya and GCash before the storefront (M9) | M9 |
 | D-5 | Livestock mortality accounting: expense as loss (default) or absorb as normal loss, per tenant | Offer both, default expense; confirm with an accountant | M6 |
 | D-6 | MQTT broker (EMQX or Mosquitto) and device credentials (password or client certificate) | EMQX with per-device passwords at first, certificates for commercial gateways | M12 |
 | D-7 | AI providers: LLM, vision and embeddings | Choose in M8, behind the model gateway | M8 |
@@ -137,10 +140,39 @@ Known limits:
 - API gaps found while building the web pages: a shipment does not list its receipts; there is no stock lookup by variant id; the product list does not return variant ids; supplier prices have no currency of their own (the tenant currency is assumed).
 - Branch-scoped users cannot transfer to a warehouse they cannot see (RLS). Transfers can be cancelled only as drafts. Lines not counted are skipped when a count is posted.
 - Imports assume currencies with 2 decimals.
-- Offline POS reconciliation against this ledger is still to design (Milestone 4).
+- Offline POS reconciliation against this ledger is still to design (Milestone 4b).
 - Weighted average only; FIFO costing (domain-model §5) is not built.
 - `.env.example` has a working-tree change outside this milestone (its two development secrets replaced with random values). It was not committed; the owner decides.
 - Carried over from Milestone 2: no ESLint, no end-to-end suite, no clean-up jobs.
+
+## Milestone 4a: POS (2026-12-05)
+
+Built:
+
+- **Setup:** tax and receipt settings (registered name, TIN, VAT registration and rate, senior/PWD discount and rate, enabled payment methods, footer); terminals per branch selling from one of its warehouses, with BIR machine id, serial number and PTU; promotions (percent or amount off each unit, by everything, category, product or variant, minimum quantity, dates, branch).
+- **Selling (ADR-022):** item lookup by barcode, SKU or name; the server prices every cart (`/sales/quote`, then `/sales`): branch price, best promotion or a manual discount with `pos.discount`, senior citizen / PWD discount with VAT exemption, VAT breakdown. Split payments recorded with references; change only from cash. Per-terminal invoice numbers from `app_pos_next()`, gap-free and never reset. Stock leaves through the ledger (first expiry first). Every POS write needs an `Idempotency-Key`.
+- **After the sale:** receipts as data; voids while the session is open (stock back at the exact value it left at); returns with their own numbers, proportional refunds that add up exactly, restocking at the original cost lot by lot, or no restock for damaged goods.
+- **Cash and readings:** cash sessions (float, pay-ins, pay-outs, counted cash at close), X reading per session, Z reading per terminal by invoice and return number with the accumulated grand total. Closing a session waits for sales and voids in flight.
+- **Web-admin:** POS home (terminals and sessions), cashier screen (scan or search, cart, SC/PWD, customer, split payments, keyboard shortcuts, change and receipt), cash sessions, sales with void and refund, returns, Z readings, terminals, promotions, Settings › POS with the receipt printer. Receipts print through the browser (58 or 80 mm) or as ESC/POS over WebUSB with a cash-drawer kick, set per device.
+- **Database:** migrations 0007 (12 tables) and 0008 (`app_pos_next`, number, void and session guards, `app_post_movement` widened to sales, voids and returns, grants, RLS by branch); 68 tables. Seven `pos.*` permissions; cashiers get `pos.sell`, branch managers all but `pos.manage`, accountants and support `pos.read`.
+
+Checked:
+
+- `pnpm test`: 177 tests pass (contracts 7, security 4, database 30, API 131, worker 5). New: API pos 14 (sessions, pricing, idempotent replay, refused payments and stock without using a number, promotions, senior discount and receipt, services, partial and full refunds at cost, voids, cash drawer and X reading, Z readings and grand total, insert-only records, branch visibility, parallel sales numbered without gaps and never oversold, gateway stub), pricing 8, database pos 1.
+- `pnpm typecheck` clean; `pnpm depcheck` no violations (249 modules); web build makes 56 routes; Prettier clean; `docs/api/openapi.json` regenerated.
+- The web agent ran the stack and drove headless Chrome at 1366×768: all 14 POS pages loaded, and a full sale (scan twice, promotion applied, cash with change, receipt) completed. Not tried: a real USB printer, cash drawer or scanner, and the browser print dialog's layout.
+- Fixed while building: locking reads (`FOR UPDATE`) apply RLS update policies, which hid terminals from cashiers and sales from refunders, so those locks are advisory locks; Postgres has no `min(uuid)`; a sale or void could land in a session being closed, so sessions now take a shared lock for sales and an exclusive one for closing; the web screens counted the senior/PWD discount twice (it is part of `discountTotal`; the contract now says so).
+
+Known limits:
+
+- **For a tax adviser before the first live tenant:** which goods qualify for the senior/PWD discount (the cashier marks them), the definition of the accumulated grand total (net sales after discounts, the VAT exemption and returns), the receipt wording, e-invoicing.
+- No offline selling, invoice blocks or electronic journal export yet (Milestone 4b). Online sales refuse to oversell.
+- No gateway payments (D-3); `POST /pos/payment-intents` answers `provider_not_configured`.
+- No list of returns (`GET /sale-returns`); returns are reached from their sale. The X reading is computed, not stored.
+- Z readings print through the browser only, not ESC/POS. On Windows, WebUSB printing usually needs the printer switched to the WinUSB driver (for example with Zadig); otherwise the app falls back to browser print.
+- Customers on a sale are text (name, TIN, address); loyalty, customer accounts and wholesale price lists come with Milestone 5. Livestock lines come with Milestone 6.
+- Sale list date filters use UTC days, not the branch's time zone.
+- Carried over: no ESLint, no end-to-end suite in the repo, no clean-up jobs.
 
 ## Environment facts (checked 2026-12-04)
 
@@ -156,3 +188,4 @@ Known limits:
 | 2026-12-04 | Milestone 1 platform foundation (D-1 and D-2 confirmed with the recommended defaults) | Code above, 78 tests pass; commit "Milestone 1: platform foundation" |
 | 2026-12-05 | Milestone 2 subscriptions and catalog (D-3 billing part and D-10 confirmed with the recommended defaults) | Code above, 121 tests pass; commit "Milestone 2: subscriptions, entitlements, control plane and catalog" |
 | 2026-12-05 | Milestone 3 inventory and procurement (scope confirmed: core plus counts, returns, landed costs, supplier invoices) | Code above, 154 tests pass; commit "Milestone 3: inventory and procurement" |
+| 2026-12-05 | Milestone 4a POS (D-3 sales part and D-4 confirmed; Milestone 4 split; hybrid receipt printing) | Code above, 177 tests pass; commit "Milestone 4a: point of sale" |

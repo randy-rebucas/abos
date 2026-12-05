@@ -9,7 +9,9 @@ import { SETTINGS_NAV } from '@/lib/nav';
 export default function SettingsLayout({ children }: { children: ReactNode }) {
   const pathname = usePathname();
   const auth = useAuth();
-  const items = SETTINGS_NAV.filter((s) => !s.permission || auth.can(s.permission));
+  const items = SETTINGS_NAV.filter(
+    (s) => (!s.permission || auth.can(s.permission)) && (!s.feature || auth.has(s.feature)),
+  );
   return (
     <div className="grid gap-8 md:grid-cols-[180px_1fr]">
       <nav aria-label="Settings">

@@ -11,6 +11,7 @@ import {
   LayoutDashboard,
   type LucideIcon,
   Package,
+  Printer,
   ReceiptText,
   ScrollText,
   Settings,
@@ -41,10 +42,9 @@ export const NAV: NavItem[] = [
   { label: 'Dashboard', href: '/dashboard', icon: LayoutDashboard },
   {
     label: 'POS',
-    href: '/m/pos',
+    href: '/pos',
     icon: ShoppingCart,
     feature: 'pos',
-    milestone: 4,
     summary:
       'Retail and wholesale sales, payments, refunds, cash sessions, BIR invoices and offline selling.',
   },
@@ -163,12 +163,20 @@ export const NAV: NavItem[] = [
   { label: 'Settings', href: '/settings/business', icon: Settings },
 ];
 
-export const SETTINGS_NAV: { label: string; href: string; icon: LucideIcon; permission?: Permission }[] = [
+export const SETTINGS_NAV: {
+  label: string;
+  href: string;
+  icon: LucideIcon;
+  permission?: Permission;
+  /** Hidden when the tenant's plan lacks this feature. */
+  feature?: Feature;
+}[] = [
   { label: 'Business', href: '/settings/business', icon: Building2 },
   { label: 'Branches', href: '/settings/branches', icon: Store },
   { label: 'Warehouses', href: '/settings/warehouses', icon: Warehouse },
   { label: 'Members', href: '/settings/members', icon: Users },
   { label: 'Roles', href: '/settings/roles', icon: ScrollText },
+  { label: 'POS (tax and receipts)', href: '/settings/pos', icon: Printer, feature: 'pos' },
   { label: 'Import', href: '/settings/import', icon: Upload },
   { label: 'Audit log', href: '/settings/audit', icon: ReceiptText },
   { label: 'Plan and usage', href: '/settings/plan', icon: CreditCard, permission: 'billing.read' },

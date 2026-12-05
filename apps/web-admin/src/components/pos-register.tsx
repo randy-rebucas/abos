@@ -1,0 +1,888 @@
+'use client';
+
+import type { PosItem, PosSettings, Quote, Receipt, Sale, Terminal } from '@abos/contracts';
+import { REFERENCE_REQUIRED } from '@abos/contracts';
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { Minus, Plus, Printer, Search, Tag, Trash2, X } from 'lucide-react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { ReceiptView, useReceiptPrinter } from '@/components/receipt';
+import { Alert, Button, Checkbox, Field, Input, Select } from '@/components/ui';
+import { api, ApiError, failureMessage } from '@/lib/api';
+import { useAuth } from '@/lib/auth';
+import { formatMoney, formatQty, moneyInput, parseMoney, parseQty } from '@/lib/format';
+import {
+  loadPrinterPrefs,
+  PAYMENT_LABELS,
+  type PaymentMethod,
+  parsePercent,
+  posErrorMessage,
+  usePosAccess,
+} from '@/lib/pos';
+import { useIdempotencyKey } from '@/lib/queries';
+
+interface CartLine {
+  key: string;
+  item: PosItem;
+  quantity: string;
+  discount: { kind: 'percent' | 'amount'; value: string } | null;
+  scPwd: boolean;
+}
+
+interface Tender {
+  key: string;
+  method: PaymentMethod;
+  amount: number;
+  reference: string | null;
+}
+
+const TIN_RE = /^\d{3}-\d{3}-\d{3}(-\d{3,5})?$/;
+const BIG = 'min-h-11 text-base';
+
+function itemLabel(i: { productName: string; variantName: string | null }) {
+  return i.variantName ? `${i.productName} · ${i.variantName}` : i.productName;
+}
+
+/** Turns the cart into the API's line input; problems are reported per line. */
+function buildLines(lines: CartLine[], applyScPwd: boolean) {
+  const problems: Record<string, string> = {};
+  const out = lines.map((l) => {
+    const qty = parseQty(l.quantity);
+    if (qty === null || qty <= 0) problems[l.key] = 'Enter a quantity above zero.';
+    let discount: { kind: 'percent' | 'amount'; value: number } | null = null;
+    if (l.discount) {
+      const v = l.discount.kind === 'percent' ? parsePercent(l.discount.value) : parseMoney(l.discount.value);
+      if (v === null || v <= 0)
+        problems[l.key] =
+          l.discount.kind === 'percent' ? 'Enter a discount from 0.01 to 100%.' : 'Enter a discount amount.';
+      else discount = { kind: l.discount.kind, value: v };
+    }
+    return {
+      variantId: l.item.variantId,
+      quantity: qty ?? 0,
+      lotId: null,
+      discount,
+      scPwd: applyScPwd && l.scPwd,
+    };
+  });
+  return { lines: out, problems };
+}
+
+/** Bills a customer is likely to hand over for this amount (in centavos). */
+function cashSuggestions(due: number): number[] {
+  if (due <= 0) return [];
+  const out = new Set<number>();
+  for (const bill of [2000, 5000, 10000, 50000, 100000]) {
+    const v = Math.ceil(due / bill) * bill;
+    if (v > due) out.add(v);
+  }
+  return [...out].sort((a, b) => a - b).slice(0, 3);
+}
+
+export function PosRegister({ terminal, settings }: { terminal: Terminal; settings: PosSettings }) {
+  const auth = useAuth();
+  const tenantId = auth.tenant?.tenant.id;
+  const qc = useQueryClient();
+  const access = usePosAccess();
+  const currency = settings.currency;
+  const money = (v: number) => formatMoney(v, currency);
+
+  const [lines, setLines] = useState<CartLine[]>([]);
+  const [tenders, setTenders] = useState<Tender[]>([]);
+  const [method, setMethod] = useState<PaymentMethod>('cash');
+  const [amountText, setAmountText] = useState('');
+  const [reference, setReference] = useState('');
+  const [customer, setCustomer] = useState({ name: '', tin: '', address: '' });
+  const [showCustomer, setShowCustomer] = useState(false);
+  const [holder, setHolder] = useState({
+    kind: 'senior' as 'senior' | 'pwd',
+    idNumber: '',
+    name: '',
+    tin: '',
+  });
+  const [discountOpen, setDiscountOpen] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [done, setDone] = useState<{ sale: Sale; receipt: Receipt | null } | null>(null);
+  const [saleKey, renewSaleKey] = useIdempotencyKey();
+  const printer = useReceiptPrinter();
+
+  const searchRef = useRef<HTMLInputElement>(null);
+  const amountRef = useRef<HTMLInputElement>(null);
+  const newSaleRef = useRef<HTMLButtonElement>(null);
+
+  // Search and scan ------------------------------------------------------------------------------
+  const [text, setText] = useState('');
+  const [q, setQ] = useState('');
+  const [highlight, setHighlight] = useState(-1);
+  useEffect(() => {
+    const t = setTimeout(() => setQ(text.trim()), 200);
+    return () => clearTimeout(t);
+  }, [text]);
+  const itemsKey = (term: string) => ['pos-items', tenantId, terminal.id, term];
+  const fetchItems = (term: string) =>
+    api<{ items: PosItem[] }>('/pos/items', { query: { terminalId: terminal.id, q: term, limit: 20 } });
+  const results = useQuery({
+    queryKey: itemsKey(q),
+    queryFn: () => fetchItems(q),
+    enabled: q.length > 0,
+    staleTime: 5_000,
+  });
+  const showResults = text.trim() !== '' && q === text.trim();
+  const found = showResults ? (results.data?.items ?? []) : [];
+
+  const addItem = (item: PosItem) => {
+    setError(null);
+    setLines((cur) => {
+      const same = cur.findIndex((l) => l.item.variantId === item.variantId && !l.discount);
+      if (same >= 0) {
+        return cur.map((l, i) => {
+          if (i !== same) return l;
+          const n = parseQty(l.quantity) ?? 0;
+          return { ...l, quantity: String(Math.round((n + 1) * 1000) / 1000) };
+        });
+      }
+      return [...cur, { key: crypto.randomUUID(), item, quantity: '1', discount: null, scPwd: false }];
+    });
+    setText('');
+    setQ('');
+    setHighlight(-1);
+    searchRef.current?.focus();
+  };
+
+  const onSearchEnter = async () => {
+    const term = text.trim();
+    if (!term) return;
+    if (highlight >= 0 && found[highlight]) return addItem(found[highlight]);
+    try {
+      const res = await qc.fetchQuery({ queryKey: itemsKey(term), queryFn: () => fetchItems(term) });
+      const first = res.items[0];
+      if (first?.exact) addItem(first);
+      else setQ(term);
+    } catch (e) {
+      setError(failureMessage(e));
+    }
+  };
+
+  // Pricing --------------------------------------------------------------------------------------
+  const anyScPwd = settings.scPwdEnabled && lines.some((l) => l.scPwd);
+  const holderReady =
+    holder.idNumber.trim() !== '' &&
+    holder.name.trim() !== '' &&
+    (!holder.tin.trim() || TIN_RE.test(holder.tin.trim()));
+  const applyScPwd = anyScPwd && holderReady;
+  const built = useMemo(() => buildLines(lines, applyScPwd), [lines, applyScPwd]);
+  const quoteBody = useMemo(
+    () => ({
+      terminalId: terminal.id,
+      lines: built.lines,
+      scPwd: applyScPwd
+        ? {
+            kind: holder.kind,
+            idNumber: holder.idNumber.trim(),
+            name: holder.name.trim(),
+            tin: holder.tin.trim() || null,
+          }
+        : null,
+    }),
+    [terminal.id, built.lines, applyScPwd, holder],
+  );
+  const bodyJson = JSON.stringify(quoteBody);
+  const [debouncedJson, setDebouncedJson] = useState(bodyJson);
+  useEffect(() => {
+    const t = setTimeout(() => setDebouncedJson(bodyJson), 300);
+    return () => clearTimeout(t);
+  }, [bodyJson]);
+  const linesValid = lines.length > 0 && Object.keys(built.problems).length === 0;
+  const quote = useQuery({
+    queryKey: ['pos-quote', tenantId, debouncedJson],
+    queryFn: () => api<Quote>('/sales/quote', { method: 'POST', body: JSON.parse(debouncedJson) as unknown }),
+    enabled: linesValid && debouncedJson === bodyJson,
+    placeholderData: keepPreviousData,
+    staleTime: 0,
+  });
+  const quoteCurrent =
+    linesValid &&
+    debouncedJson === bodyJson &&
+    !quote.isFetching &&
+    !quote.isError &&
+    quote.data !== undefined;
+  const priced = linesValid ? quote.data : undefined;
+  const total = priced?.total ?? 0;
+
+  // Payments -------------------------------------------------------------------------------------
+  const pendingAmount = parseMoney(amountText);
+  const paidAdded = tenders.reduce((a, t) => a + t.amount, 0);
+  const remaining = Math.max(0, total - paidAdded);
+  const pending: Tender | null =
+    pendingAmount && pendingAmount > 0
+      ? { key: 'pending', method, amount: pendingAmount, reference: reference.trim() || null }
+      : null;
+  const allTenders = pending ? [...tenders, pending] : tenders;
+  const paidTotal = allTenders.reduce((a, t) => a + t.amount, 0);
+  const hasCash = allTenders.some((t) => t.method === 'cash');
+  const change = quoteCurrent && hasCash && paidTotal > total ? paidTotal - total : 0;
+  const refNeeded = REFERENCE_REQUIRED.includes(method);
+
+  const addTender = () => {
+    if (!pending) return setError('Enter the amount received.');
+    if (refNeeded && !pending.reference)
+      return setError(`Enter the ${PAYMENT_LABELS[method]} reference number.`);
+    setError(null);
+    setTenders([...tenders, { ...pending, key: crypto.randomUUID() }]);
+    setAmountText('');
+    setReference('');
+    setMethod('cash');
+    amountRef.current?.focus();
+  };
+
+  const resetSale = () => {
+    setLines([]);
+    setTenders([]);
+    setAmountText('');
+    setReference('');
+    setMethod('cash');
+    setCustomer({ name: '', tin: '', address: '' });
+    setShowCustomer(false);
+    setHolder({ kind: 'senior', idNumber: '', name: '', tin: '' });
+    setDiscountOpen(null);
+    setError(null);
+    setDone(null);
+    setTimeout(() => searchRef.current?.focus(), 0);
+  };
+
+  // Completing the sale --------------------------------------------------------------------------
+  const complete = useMutation({
+    mutationFn: async () => {
+      if (!linesValid) throw new Error('Fix the highlighted lines first.');
+      if (!quoteCurrent) throw new Error('Wait for the prices to update.');
+      if (anyScPwd && !holderReady)
+        throw new Error(
+          'Enter the senior citizen or PWD holder’s ID number and name (TIN as 123-456-789-00000).',
+        );
+      for (const t of allTenders) {
+        if (REFERENCE_REQUIRED.includes(t.method) && !t.reference)
+          throw new Error(`Enter the ${PAYMENT_LABELS[t.method]} reference number.`);
+      }
+      if (total > 0 && paidTotal < total)
+        throw new Error(`The payments are ${money(total - paidTotal)} short of the amount due.`);
+      const cust = customer.name.trim();
+      if (customer.tin.trim() && !TIN_RE.test(customer.tin.trim()))
+        throw new Error('Customer TIN: use the format 123-456-789-00000.');
+      return api<Sale>('/sales', {
+        method: 'POST',
+        idempotencyKey: saleKey,
+        body: {
+          ...quoteBody,
+          customer: cust
+            ? { name: cust, tin: customer.tin.trim() || null, address: customer.address.trim() || null }
+            : null,
+          payments:
+            total === 0
+              ? []
+              : allTenders.map((t) => ({ method: t.method, amount: t.amount, reference: t.reference })),
+        },
+      });
+    },
+    onSuccess: async (sale) => {
+      renewSaleKey();
+      setError(null);
+      setDone({ sale, receipt: null });
+      void qc.invalidateQueries({ queryKey: ['cash-session', tenantId, sale.sessionId] });
+      void qc.invalidateQueries({ queryKey: ['pos-sales', tenantId] });
+      void qc.invalidateQueries({ queryKey: ['pos-items', tenantId] });
+      const cash = sale.payments.some((p) => p.method === 'cash');
+      try {
+        const receipt = await api<Receipt>(`/sales/${sale.id}/receipt`);
+        setDone({ sale, receipt });
+        await printer.print('sale', sale.id, { cash, receipt });
+      } catch {
+        // The sale is complete either way; Print stays available.
+      }
+      setTimeout(() => newSaleRef.current?.focus(), 0);
+    },
+    onError: (e) => {
+      setError(posErrorMessage(e));
+      if (e instanceof ApiError && e.code === 'session_required')
+        void qc.invalidateQueries({ queryKey: ['pos-terminal', tenantId, terminal.id] });
+    },
+  });
+
+  // Keyboard: F2 search, F4 amount, F9 complete.
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'F2') {
+        e.preventDefault();
+        searchRef.current?.focus();
+      } else if (e.key === 'F4') {
+        e.preventDefault();
+        amountRef.current?.focus();
+      } else if (e.key === 'F9' && !done) {
+        e.preventDefault();
+        if (!complete.isPending) complete.mutate();
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  });
+
+  const updateLine = (key: string, patch: Partial<CartLine>) =>
+    setLines((cur) => cur.map((l) => (l.key === key ? { ...l, ...patch } : l)));
+  const stepQty = (l: CartLine, delta: number) => {
+    const n = (parseQty(l.quantity) ?? 0) + delta;
+    if (n <= 0) return;
+    updateLine(l.key, { quantity: String(Math.round(n * 1000) / 1000) });
+  };
+
+  // After a sale ---------------------------------------------------------------------------------
+  if (done) {
+    return (
+      <div className="grid gap-6 lg:grid-cols-[1fr_auto]">
+        <div className="space-y-4">
+          <Alert kind="success">
+            Sale complete: invoice <span className="font-mono">{done.sale.invoiceNumber}</span>,{' '}
+            {money(done.sale.total)}.
+          </Alert>
+          {done.sale.change > 0 && (
+            <div className="rounded-lg border border-success/20 bg-success-soft p-6 text-center">
+              <p className="text-sm uppercase tracking-wide text-success">Change</p>
+              <p className="text-5xl font-bold tabular-nums text-success">{money(done.sale.change)}</p>
+            </div>
+          )}
+          {printer.error && <Alert>{printer.error}</Alert>}
+          <div className="flex flex-wrap gap-3">
+            <Button ref={newSaleRef} className={`${BIG} px-6`} onClick={resetSale}>
+              New sale
+            </Button>
+            <Button
+              variant="secondary"
+              className={BIG}
+              busy={printer.printing}
+              onClick={() => void printer.print('sale', done.sale.id, { receipt: done.receipt ?? undefined })}
+            >
+              <Printer className="size-4" aria-hidden /> Print receipt
+            </Button>
+          </div>
+        </div>
+        {done.receipt && (
+          <div className="justify-self-center rounded-md border border-line shadow-sm">
+            <ReceiptView receipt={done.receipt} paper={loadPrinterPrefs().paper} />
+          </div>
+        )}
+        {printer.area}
+      </div>
+    );
+  }
+
+  // The register ---------------------------------------------------------------------------------
+  const enabledMethods = settings.paymentMethods;
+  return (
+    <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_340px]">
+      {/* Left: search and cart */}
+      <div className="min-w-0 space-y-3">
+        <div className="relative">
+          <Search className="pointer-events-none absolute left-3 top-3.5 size-5 text-ink-faint" aria-hidden />
+          <Input
+            ref={searchRef}
+            autoFocus
+            type="search"
+            aria-label="Scan a barcode or search for an item"
+            placeholder="Scan a barcode, or type a SKU or name (F2)"
+            className={`${BIG} pl-10`}
+            value={text}
+            onChange={(e) => {
+              setText(e.target.value);
+              setHighlight(-1);
+            }}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter') {
+                e.preventDefault();
+                void onSearchEnter();
+              } else if (e.key === 'ArrowDown') {
+                e.preventDefault();
+                setHighlight((h) => Math.min(h + 1, found.length - 1));
+              } else if (e.key === 'ArrowUp') {
+                e.preventDefault();
+                setHighlight((h) => Math.max(h - 1, -1));
+              } else if (e.key === 'Escape') {
+                setText('');
+                setQ('');
+              }
+            }}
+          />
+          {showResults && (
+            <div className="absolute z-20 mt-1 max-h-80 w-full overflow-y-auto rounded-md border border-line bg-surface shadow-lg">
+              {results.isError ? (
+                <p className="px-3 py-2 text-sm text-danger">{failureMessage(results.error)}</p>
+              ) : results.isFetching && found.length === 0 ? (
+                <p className="px-3 py-2 text-sm text-ink-muted">Searching…</p>
+              ) : found.length === 0 ? (
+                <p className="px-3 py-2 text-sm text-ink-muted">No items match “{q}”.</p>
+              ) : (
+                <ul role="listbox" aria-label="Matching items" className="divide-y divide-line">
+                  {found.map((item, i) => (
+                    <li key={item.variantId} role="option" aria-selected={i === highlight}>
+                      <button
+                        type="button"
+                        onClick={() => addItem(item)}
+                        className={`flex w-full items-center gap-3 px-3 py-2.5 text-left text-sm hover:bg-canvas ${
+                          i === highlight ? 'bg-brand-50' : ''
+                        }`}
+                      >
+                        <Plus className="size-4 shrink-0 text-ink-faint" aria-hidden />
+                        <span className="min-w-0 flex-1">
+                          <span className="block truncate font-medium">{itemLabel(item)}</span>
+                          <span className="font-mono text-xs text-ink-muted">
+                            {item.sku}
+                            {item.exact && ' · exact match'}
+                          </span>
+                        </span>
+                        <span className="text-right">
+                          <span className="block font-medium tabular-nums">{money(item.price)}</span>
+                          <span
+                            className={`text-xs ${
+                              item.onHand !== null && item.onHand <= 0 ? 'text-danger' : 'text-ink-muted'
+                            }`}
+                          >
+                            {item.onHand === null
+                              ? 'service'
+                              : `${formatQty(item.onHand)} ${item.stockUnit} on hand`}
+                          </span>
+                        </span>
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
+          )}
+        </div>
+
+        {error && <Alert>{error}</Alert>}
+
+        <div className="rounded-lg border border-line bg-surface">
+          {lines.length === 0 ? (
+            <p className="px-4 py-12 text-center text-sm text-ink-muted">
+              Scan or search for an item to start a sale.
+            </p>
+          ) : (
+            <ul className="divide-y divide-line">
+              {lines.map((l, i) => {
+                // While a new quote loads, keep showing the last prices of lines that are still in place.
+                const cand = priced?.lines[i];
+                const p = cand && cand.variantId === l.item.variantId ? cand : undefined;
+                const qty = parseQty(l.quantity);
+                const over = l.item.onHand !== null && qty !== null && qty > l.item.onHand;
+                return (
+                  <li key={l.key} className="px-3 py-2.5">
+                    <div className="flex items-start gap-3">
+                      <div className="min-w-0 flex-1">
+                        <p className="truncate font-medium">{itemLabel(l.item)}</p>
+                        <p className="font-mono text-xs text-ink-muted">
+                          {l.item.sku} · {money(p?.unitPrice ?? l.item.price)} each
+                        </p>
+                        {p && p.discount > 0 && (
+                          <p className="text-xs text-success">
+                            {p.discountKind === 'promotion'
+                              ? (p.promotionName ?? 'Promotion')
+                              : p.discountKind === 'manual'
+                                ? 'Manual discount'
+                                : 'SC/PWD discount'}{' '}
+                            −{money(p.discount)}
+                            {p.vatExemption > 0 && ` · VAT exempt −${money(p.vatExemption)}`}
+                          </p>
+                        )}
+                        {over && (
+                          <p className="text-xs text-warn">
+                            Only {formatQty(l.item.onHand)} {l.item.stockUnit} on hand when searched.
+                          </p>
+                        )}
+                        {built.problems[l.key] && (
+                          <p className="text-xs text-danger">{built.problems[l.key]}</p>
+                        )}
+                      </div>
+                      <div className="flex items-center gap-1">
+                        <Button
+                          variant="secondary"
+                          className="size-11 px-0"
+                          aria-label={`One less ${l.item.sku}`}
+                          onClick={() => stepQty(l, -1)}
+                        >
+                          <Minus className="size-4" aria-hidden />
+                        </Button>
+                        <div className="w-20">
+                          <Input
+                            aria-label={`Quantity of ${l.item.sku}`}
+                            inputMode="decimal"
+                            value={l.quantity}
+                            onChange={(e) => updateLine(l.key, { quantity: e.target.value })}
+                            onFocus={(e) => e.target.select()}
+                            className={`${BIG} text-center`}
+                          />
+                        </div>
+                        <Button
+                          variant="secondary"
+                          className="size-11 px-0"
+                          aria-label={`One more ${l.item.sku}`}
+                          onClick={() => stepQty(l, 1)}
+                        >
+                          <Plus className="size-4" aria-hidden />
+                        </Button>
+                      </div>
+                      <div className="w-28 text-right">
+                        <p className="text-base font-semibold tabular-nums">{p ? money(p.net) : '…'}</p>
+                        {p && p.gross !== p.net && (
+                          <p className="text-xs text-ink-muted line-through tabular-nums">{money(p.gross)}</p>
+                        )}
+                      </div>
+                      <Button
+                        variant="ghost"
+                        className="size-11 px-0"
+                        aria-label={`Remove ${l.item.sku}`}
+                        onClick={() => setLines(lines.filter((x) => x.key !== l.key))}
+                      >
+                        <Trash2 className="size-4" aria-hidden />
+                      </Button>
+                    </div>
+                    {(access.discount || settings.scPwdEnabled) && (
+                      <div className="mt-1.5 flex flex-wrap items-center gap-3 text-sm">
+                        {settings.scPwdEnabled && (
+                          <Checkbox
+                            label="SC/PWD"
+                            checked={l.scPwd}
+                            onChange={(e) => updateLine(l.key, { scPwd: e.target.checked })}
+                          />
+                        )}
+                        {access.discount &&
+                          (discountOpen === l.key || l.discount ? (
+                            <span className="flex items-center gap-1.5">
+                              <Select
+                                aria-label={`Discount type for ${l.item.sku}`}
+                                value={l.discount?.kind ?? 'percent'}
+                                onChange={(e) =>
+                                  updateLine(l.key, {
+                                    discount: {
+                                      kind: e.target.value as 'percent' | 'amount',
+                                      value: l.discount?.value ?? '',
+                                    },
+                                  })
+                                }
+                                className="w-32 py-1"
+                              >
+                                <option value="percent">% off</option>
+                                <option value="amount">₱ off each</option>
+                              </Select>
+                              <Input
+                                aria-label={`Discount for ${l.item.sku}`}
+                                inputMode="decimal"
+                                autoFocus={discountOpen === l.key && !l.discount}
+                                value={l.discount?.value ?? ''}
+                                onChange={(e) =>
+                                  updateLine(l.key, {
+                                    discount: { kind: l.discount?.kind ?? 'percent', value: e.target.value },
+                                  })
+                                }
+                                className="w-24 py-1"
+                              />
+                              <Button
+                                variant="ghost"
+                                className="px-2 py-1"
+                                aria-label="Remove the discount"
+                                onClick={() => {
+                                  updateLine(l.key, { discount: null });
+                                  setDiscountOpen(null);
+                                }}
+                              >
+                                <X className="size-4" aria-hidden />
+                              </Button>
+                            </span>
+                          ) : (
+                            <Button
+                              variant="ghost"
+                              className="px-2 py-1"
+                              onClick={() => setDiscountOpen(l.key)}
+                            >
+                              <Tag className="size-4" aria-hidden /> Discount
+                            </Button>
+                          ))}
+                      </div>
+                    )}
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+        </div>
+
+        {anyScPwd && (
+          <div className="rounded-lg border border-line bg-surface p-4">
+            <p className="mb-3 text-sm font-medium">
+              Senior citizen or PWD discount ({settings.scPwdRateBp / 100}% and VAT exempt on the ticked
+              lines)
+            </p>
+            <div className="grid gap-3 sm:grid-cols-2">
+              <Field label="Discount for">
+                <Select
+                  value={holder.kind}
+                  onChange={(e) => setHolder({ ...holder, kind: e.target.value as 'senior' | 'pwd' })}
+                >
+                  <option value="senior">Senior citizen</option>
+                  <option value="pwd">Person with disability</option>
+                </Select>
+              </Field>
+              <Field label={holder.kind === 'senior' ? 'OSCA / senior citizen ID number' : 'PWD ID number'}>
+                <Input
+                  value={holder.idNumber}
+                  onChange={(e) => setHolder({ ...holder, idNumber: e.target.value })}
+                  maxLength={40}
+                />
+              </Field>
+              <Field label="Name on the ID">
+                <Input
+                  value={holder.name}
+                  onChange={(e) => setHolder({ ...holder, name: e.target.value })}
+                  maxLength={120}
+                />
+              </Field>
+              <Field
+                label="TIN (optional)"
+                error={
+                  holder.tin.trim() && !TIN_RE.test(holder.tin.trim()) ? 'Use 123-456-789-00000' : undefined
+                }
+              >
+                <Input
+                  value={holder.tin}
+                  onChange={(e) => setHolder({ ...holder, tin: e.target.value })}
+                  placeholder="123-456-789-00000"
+                />
+              </Field>
+            </div>
+            {!holderReady && (
+              <p className="mt-2 text-xs text-warn">
+                The discount is applied once the ID number and name are entered.
+              </p>
+            )}
+          </div>
+        )}
+
+        <div className="rounded-lg border border-line bg-surface p-4">
+          {showCustomer ? (
+            <div className="grid gap-3 sm:grid-cols-3">
+              <Field label="Customer name">
+                <Input
+                  value={customer.name}
+                  onChange={(e) => setCustomer({ ...customer, name: e.target.value })}
+                  maxLength={200}
+                />
+              </Field>
+              <Field
+                label="TIN"
+                error={
+                  customer.tin.trim() && !TIN_RE.test(customer.tin.trim())
+                    ? 'Use 123-456-789-00000'
+                    : undefined
+                }
+              >
+                <Input
+                  value={customer.tin}
+                  onChange={(e) => setCustomer({ ...customer, tin: e.target.value })}
+                  placeholder="123-456-789-00000"
+                />
+              </Field>
+              <Field label="Address">
+                <Input
+                  value={customer.address}
+                  onChange={(e) => setCustomer({ ...customer, address: e.target.value })}
+                  maxLength={300}
+                />
+              </Field>
+            </div>
+          ) : (
+            <Button variant="ghost" onClick={() => setShowCustomer(true)}>
+              <Plus className="size-4" aria-hidden /> Customer name, TIN and address (optional)
+            </Button>
+          )}
+        </div>
+      </div>
+
+      {/* Right: totals and payment */}
+      <div className="space-y-3">
+        <div className="rounded-lg border border-line bg-surface p-4">
+          <dl className="space-y-1 text-sm">
+            <div className="flex justify-between">
+              <dt className="text-ink-muted">Subtotal</dt>
+              <dd className="tabular-nums">{priced ? money(priced.subtotal) : '—'}</dd>
+            </div>
+            {priced && priced.discountTotal > priced.scPwdDiscount && (
+              <div className="flex justify-between">
+                <dt className="text-ink-muted">Discounts</dt>
+                <dd className="tabular-nums">−{money(priced.discountTotal - priced.scPwdDiscount)}</dd>
+              </div>
+            )}
+            {priced && priced.scPwdDiscount > 0 && (
+              <div className="flex justify-between">
+                <dt className="text-ink-muted">SC/PWD discount</dt>
+                <dd className="tabular-nums">−{money(priced.scPwdDiscount)}</dd>
+              </div>
+            )}
+            {priced && priced.vatExemption > 0 && (
+              <div className="flex justify-between">
+                <dt className="text-ink-muted">VAT exemption</dt>
+                <dd className="tabular-nums">−{money(priced.vatExemption)}</dd>
+              </div>
+            )}
+            {priced && settings.vatRegistered && (
+              <div className="flex justify-between text-xs">
+                <dt className="text-ink-muted">VAT included</dt>
+                <dd className="tabular-nums">{money(priced.vatAmount)}</dd>
+              </div>
+            )}
+          </dl>
+          <div className="mt-3 flex items-end justify-between border-t border-line pt-3">
+            <span className="text-sm font-medium">Total</span>
+            <span className="text-3xl font-bold tabular-nums">
+              {priced ? money(priced.total) : money(0)}
+              {quote.isFetching && <span className="sr-only"> updating</span>}
+            </span>
+          </div>
+          {quote.isError && linesValid && (
+            <p className="mt-2 text-sm text-danger">{posErrorMessage(quote.error)}</p>
+          )}
+          {lines.length > 0 && !quoteCurrent && !quote.isError && (
+            <p className="mt-1 text-right text-xs text-ink-muted">Updating prices…</p>
+          )}
+        </div>
+
+        <div className="space-y-3 rounded-lg border border-line bg-surface p-4">
+          <div className="grid grid-cols-3 gap-1.5" role="radiogroup" aria-label="Payment method">
+            {enabledMethods.map((m) => (
+              <button
+                key={m}
+                type="button"
+                role="radio"
+                aria-checked={method === m}
+                onClick={() => {
+                  setMethod(m);
+                  amountRef.current?.focus();
+                }}
+                className={`min-h-11 rounded-md border px-2 text-sm font-medium ${
+                  method === m
+                    ? 'border-brand-600 bg-brand-50 text-brand-700'
+                    : 'border-line text-ink hover:bg-canvas'
+                }`}
+              >
+                {PAYMENT_LABELS[m]}
+              </button>
+            ))}
+          </div>
+          <Field label={`${PAYMENT_LABELS[method]} amount (F4)`}>
+            <Input
+              ref={amountRef}
+              inputMode="decimal"
+              value={amountText}
+              placeholder={remaining > 0 ? moneyInput(remaining) : '0.00'}
+              onChange={(e) => setAmountText(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key !== 'Enter') return;
+                e.preventDefault();
+                if (total > 0 && paidTotal < total) addTender();
+                else complete.mutate();
+              }}
+              className={`${BIG} text-right tabular-nums`}
+            />
+          </Field>
+          <div className="flex flex-wrap gap-1.5">
+            {remaining > 0 && (
+              <Button
+                variant="secondary"
+                className="px-2.5 py-1.5"
+                onClick={() => setAmountText(moneyInput(remaining))}
+              >
+                Exact {money(remaining)}
+              </Button>
+            )}
+            {method === 'cash' &&
+              cashSuggestions(remaining).map((v) => (
+                <Button
+                  key={v}
+                  variant="secondary"
+                  className="px-2.5 py-1.5"
+                  onClick={() => setAmountText(moneyInput(v))}
+                >
+                  {money(v)}
+                </Button>
+              ))}
+          </div>
+          {(refNeeded || method === 'other') && (
+            <Field label={refNeeded ? 'Reference number (required)' : 'Reference (optional)'}>
+              <Input value={reference} onChange={(e) => setReference(e.target.value)} maxLength={80} />
+            </Field>
+          )}
+          <Button variant="secondary" className="w-full" onClick={addTender}>
+            Add payment (split)
+          </Button>
+
+          {tenders.length > 0 && (
+            <ul className="divide-y divide-line rounded-md border border-line text-sm">
+              {tenders.map((t) => (
+                <li key={t.key} className="flex items-center gap-2 px-3 py-1.5">
+                  <span className="flex-1">
+                    {PAYMENT_LABELS[t.method]}
+                    {t.reference && (
+                      <span className="block font-mono text-xs text-ink-muted">{t.reference}</span>
+                    )}
+                  </span>
+                  <span className="tabular-nums">{money(t.amount)}</span>
+                  <Button
+                    variant="ghost"
+                    className="px-1.5 py-1"
+                    aria-label="Remove payment"
+                    onClick={() => setTenders(tenders.filter((x) => x.key !== t.key))}
+                  >
+                    <X className="size-4" aria-hidden />
+                  </Button>
+                </li>
+              ))}
+            </ul>
+          )}
+
+          <dl className="space-y-1 text-sm">
+            <div className="flex justify-between">
+              <dt className="text-ink-muted">Paid</dt>
+              <dd className="tabular-nums">{money(paidTotal)}</dd>
+            </div>
+            <div className="flex justify-between font-medium">
+              <dt>Amount due</dt>
+              <dd className="tabular-nums">{money(Math.max(0, total - paidTotal))}</dd>
+            </div>
+            {change > 0 && (
+              <div className="flex justify-between text-lg font-bold text-success">
+                <dt>Change</dt>
+                <dd className="tabular-nums">{money(change)}</dd>
+              </div>
+            )}
+          </dl>
+
+          <Button
+            className="min-h-14 w-full text-lg"
+            busy={complete.isPending}
+            disabled={lines.length === 0 || !quoteCurrent}
+            onClick={() => complete.mutate()}
+          >
+            Complete sale (F9)
+          </Button>
+          {lines.length > 0 && (
+            <Button
+              variant="ghost"
+              className="w-full"
+              onClick={() => {
+                if (confirm('Clear this sale?')) resetSale();
+              }}
+            >
+              Clear sale
+            </Button>
+          )}
+        </div>
+      </div>
+      {printer.area}
+    </div>
+  );
+}

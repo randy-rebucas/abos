@@ -17,3 +17,4 @@ export const TENANT_HEADER = 'x-tenant-id';
 export const BRANCH_HEADER = 'x-branch-id';
 /** Header that makes a write safe to retry. */
 export const IDEMPOTENCY_HEADER = 'idempotency-key';
+export * from './pos.js';

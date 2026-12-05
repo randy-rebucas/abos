@@ -923,17 +923,17 @@ export const inventoryMovements = pgTable(
     }),
     check(
       'inventory_movements_type_check',
-      sql`${t.type} in ('opening','adjustment','count','transfer_out','transfer_in','transfer_shortage','receipt','purchase_return')`,
+      sql`${t.type} in ('opening','adjustment','count','transfer_out','transfer_in','transfer_shortage','receipt','purchase_return','sale','sale_void','sale_return')`,
     ),
     check(
       'inventory_movements_source_check',
-      sql`${t.sourceType} in ('stock_adjustment','stock_count','stock_transfer','goods_receipt','purchase_return')`,
+      sql`${t.sourceType} in ('stock_adjustment','stock_count','stock_transfer','goods_receipt','purchase_return','sale','sale_return')`,
     ),
     check(
       'inventory_movements_sign_check',
       sql`${t.quantity} <> 0 and (${t.value} = 0 or sign(${t.value}) = sign(${t.quantity}))
-        and (${t.type} not in ('opening','transfer_in','receipt') or ${t.quantity} > 0)
-        and (${t.type} not in ('transfer_out','transfer_shortage','purchase_return') or ${t.quantity} < 0)`,
+        and (${t.type} not in ('opening','transfer_in','receipt','sale_void','sale_return') or ${t.quantity} > 0)
+        and (${t.type} not in ('transfer_out','transfer_shortage','purchase_return','sale') or ${t.quantity} < 0)`,
     ),
     check('inventory_movements_unit_cost_check', sql`${t.unitCost} >= 0`),
   ],
@@ -1596,5 +1596,495 @@ export const purchaseReturnLines = pgTable(
       foreignColumns: [stockLots.tenantId, stockLots.id],
     }),
     check('purchase_return_lines_quantity_check', sql`${t.quantity} > 0`),
+  ],
+);
+
+// POS (Milestone 4a, ADR-012, ADR-022) -----------------------------------------------------------
+// Money is integer minor units of the tenant's base currency; prices include VAT. Sales, their
+// lines and payments, returns, cash movements and Z readings are insert-only. Invoice, return and
+// Z numbers are per terminal, issued by app_pos_next() and never reset (migration 0008).
+
+/** Tax and receipt settings, one row per tenant; absent means the defaults. */
+export const posSettings = pgTable(
+  'pos_settings',
+  {
+    tenantId: tenantRef().primaryKey(),
+    registeredName: text('registered_name'),
+    tin: text('tin'),
+    businessAddress: text('business_address'),
+    vatRegistered: boolean('vat_registered').notNull().default(false),
+    vatRateBp: integer('vat_rate_bp').notNull().default(1200),
+    scPwdEnabled: boolean('sc_pwd_enabled').notNull().default(false),
+    scPwdRateBp: integer('sc_pwd_rate_bp').notNull().default(2000),
+    paymentMethods: text('payment_methods')
+      .array()
+      .notNull()
+      .default(sql`array['cash','card','gcash','maya','qrph','bank_transfer']`),
+    receiptFooter: text('receipt_footer'),
+    updatedAt: updatedAt(),
+  },
+  (t) => [
+    check(
+      'pos_settings_rates_check',
+      sql`${t.vatRateBp} between 0 and 10000 and ${t.scPwdRateBp} between 0 and 10000`,
+    ),
+    check(
+      'pos_settings_methods_check',
+      sql`${t.paymentMethods} <@ array['cash','card','gcash','maya','qrph','bank_transfer','other'] and 'cash' = any(${t.paymentMethods})`,
+    ),
+  ],
+);
+
+export const posTerminals = pgTable(
+  'pos_terminals',
+  {
+    id: id(),
+    tenantId: tenantRef(),
+    branchId: uuid('branch_id').notNull(),
+    warehouseId: uuid('warehouse_id').notNull(),
+    code: text('code').notNull(),
+    name: text('name').notNull(),
+    machineId: text('machine_id'),
+    serialNumber: text('serial_number'),
+    ptuNumber: text('ptu_number'),
+    ptuDate: date('ptu_date'),
+    status: text('status').notNull().default('active'),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [
+    unique('pos_terminals_tenant_id_key').on(t.tenantId, t.id),
+    unique('pos_terminals_tenant_code_key').on(t.tenantId, t.code),
+    foreignKey({
+      name: 'pos_terminals_branch_fk',
+      columns: [t.tenantId, t.branchId],
+      foreignColumns: [branches.tenantId, branches.id],
+    }),
+    foreignKey({
+      name: 'pos_terminals_warehouse_fk',
+      columns: [t.tenantId, t.warehouseId],
+      foreignColumns: [warehouses.tenantId, warehouses.id],
+    }),
+    check('pos_terminals_status_check', sql`${t.status} in ('active','retired')`),
+  ],
+);
+
+/** Per-terminal counters for invoice, return and Z numbers. Written only by app_pos_next(). */
+export const posTerminalSequences = pgTable(
+  'pos_terminal_sequences',
+  {
+    tenantId: tenantRef(),
+    terminalId: uuid('terminal_id').notNull(),
+    kind: text('kind').notNull(),
+    lastValue: bigint('last_value', { mode: 'number' }).notNull().default(0),
+  },
+  (t) => [
+    primaryKey({ columns: [t.terminalId, t.kind] }),
+    foreignKey({
+      name: 'pos_terminal_sequences_terminal_fk',
+      columns: [t.tenantId, t.terminalId],
+      foreignColumns: [posTerminals.tenantId, posTerminals.id],
+    }),
+    check('pos_terminal_sequences_kind_check', sql`${t.kind} in ('invoice','return','z')`),
+  ],
+);
+
+export const cashSessions = pgTable(
+  'cash_sessions',
+  {
+    id: id(),
+    tenantId: tenantRef(),
+    number: text('number').notNull(),
+    terminalId: uuid('terminal_id').notNull(),
+    branchId: uuid('branch_id').notNull(),
+    status: text('status').notNull().default('open'),
+    openingFloat: money('opening_float').notNull(),
+    openedBy: userRef('opened_by'),
+    openedAt: timestamp('opened_at', { withTimezone: true }).notNull().defaultNow(),
+    closedBy: userRef('closed_by'),
+    closedAt: timestamp('closed_at', { withTimezone: true }),
+    expectedCash: money('expected_cash'),
+    countedCash: money('counted_cash'),
+    note: text('note'),
+  },
+  (t) => [
+    unique('cash_sessions_tenant_id_key').on(t.tenantId, t.id),
+    unique('cash_sessions_number_key').on(t.tenantId, t.number),
+    uniqueIndex('cash_sessions_one_open')
+      .on(t.terminalId)
+      .where(sql`${t.status} = 'open'`),
+    index('cash_sessions_terminal_idx').on(t.tenantId, t.terminalId, t.id),
+    foreignKey({
+      name: 'cash_sessions_terminal_fk',
+      columns: [t.tenantId, t.terminalId],
+      foreignColumns: [posTerminals.tenantId, posTerminals.id],
+    }),
+    foreignKey({
+      name: 'cash_sessions_branch_fk',
+      columns: [t.tenantId, t.branchId],
+      foreignColumns: [branches.tenantId, branches.id],
+    }),
+    check('cash_sessions_status_check', sql`${t.status} in ('open','closed')`),
+    check('cash_sessions_float_check', sql`${t.openingFloat} >= 0 and coalesce(${t.countedCash}, 0) >= 0`),
+    check(
+      'cash_sessions_closed_check',
+      sql`(${t.status} = 'open') = (${t.closedAt} is null) and (${t.status} = 'open' or ${t.countedCash} is not null)`,
+    ),
+  ],
+);
+
+export const cashMovements = pgTable(
+  'cash_movements',
+  {
+    id: id(),
+    tenantId: tenantRef(),
+    sessionId: uuid('session_id').notNull(),
+    kind: text('kind').notNull(),
+    amount: money('amount').notNull(),
+    reason: text('reason').notNull(),
+    createdBy: userRef('created_by'),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    unique('cash_movements_tenant_id_key').on(t.tenantId, t.id),
+    index('cash_movements_session_idx').on(t.sessionId),
+    foreignKey({
+      name: 'cash_movements_session_fk',
+      columns: [t.tenantId, t.sessionId],
+      foreignColumns: [cashSessions.tenantId, cashSessions.id],
+    }),
+    check('cash_movements_kind_check', sql`${t.kind} in ('pay_in','pay_out')`),
+    check('cash_movements_amount_check', sql`${t.amount} > 0`),
+  ],
+);
+
+export const promotions = pgTable(
+  'promotions',
+  {
+    id: id(),
+    tenantId: tenantRef(),
+    name: text('name').notNull(),
+    kind: text('kind').notNull(),
+    value: money('value').notNull(),
+    scope: text('scope').notNull(),
+    targetId: uuid('target_id'),
+    minQuantity: qty('min_quantity').notNull().default('1'),
+    startsOn: date('starts_on'),
+    endsOn: date('ends_on'),
+    branchId: uuid('branch_id'),
+    status: text('status').notNull().default('active'),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [
+    unique('promotions_tenant_id_key').on(t.tenantId, t.id),
+    index('promotions_status_idx').on(t.tenantId, t.status),
+    foreignKey({
+      name: 'promotions_branch_fk',
+      columns: [t.tenantId, t.branchId],
+      foreignColumns: [branches.tenantId, branches.id],
+    }),
+    check('promotions_kind_check', sql`${t.kind} in ('percent','amount')`),
+    check('promotions_value_check', sql`${t.value} > 0 and (${t.kind} <> 'percent' or ${t.value} <= 10000)`),
+    check('promotions_scope_check', sql`${t.scope} in ('all','category','product','variant')`),
+    check('promotions_target_check', sql`(${t.scope} = 'all') = (${t.targetId} is null)`),
+    check('promotions_status_check', sql`${t.status} in ('active','archived')`),
+    check(
+      'promotions_dates_check',
+      sql`${t.startsOn} is null or ${t.endsOn} is null or ${t.startsOn} <= ${t.endsOn}`,
+    ),
+    check('promotions_min_quantity_check', sql`${t.minQuantity} > 0`),
+  ],
+);
+
+/** A completed sale (BIR sales invoice). Insert-only, except that it can be voided once. */
+export const sales = pgTable(
+  'sales',
+  {
+    id: id(),
+    tenantId: tenantRef(),
+    terminalId: uuid('terminal_id').notNull(),
+    sessionId: uuid('session_id').notNull(),
+    branchId: uuid('branch_id').notNull(),
+    warehouseId: uuid('warehouse_id').notNull(),
+    invoiceNo: bigint('invoice_no', { mode: 'number' }).notNull(),
+    currency: char('currency', { length: 3 }).notNull(),
+    customerName: text('customer_name'),
+    customerTin: text('customer_tin'),
+    customerAddress: text('customer_address'),
+    scPwdKind: text('sc_pwd_kind'),
+    scPwdIdNumber: text('sc_pwd_id_number'),
+    scPwdName: text('sc_pwd_name'),
+    scPwdTin: text('sc_pwd_tin'),
+    subtotal: money('subtotal').notNull(),
+    discountTotal: money('discount_total').notNull(),
+    scPwdDiscount: money('sc_pwd_discount').notNull(),
+    vatExemption: money('vat_exemption').notNull(),
+    vatableSales: money('vatable_sales').notNull(),
+    vatAmount: money('vat_amount').notNull(),
+    vatExemptSales: money('vat_exempt_sales').notNull(),
+    zeroRatedSales: money('zero_rated_sales').notNull(),
+    total: money('total').notNull(),
+    tendered: money('tendered').notNull(),
+    change: money('change').notNull(),
+    status: text('status').notNull().default('completed'),
+    voidedAt: timestamp('voided_at', { withTimezone: true }),
+    voidedBy: userRef('voided_by'),
+    voidReason: text('void_reason'),
+    createdBy: userRef('created_by'),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    unique('sales_tenant_id_key').on(t.tenantId, t.id),
+    unique('sales_invoice_key').on(t.terminalId, t.invoiceNo),
+    index('sales_session_idx').on(t.sessionId),
+    index('sales_branch_idx').on(t.tenantId, t.branchId, t.id),
+    foreignKey({
+      name: 'sales_terminal_fk',
+      columns: [t.tenantId, t.terminalId],
+      foreignColumns: [posTerminals.tenantId, posTerminals.id],
+    }),
+    foreignKey({
+      name: 'sales_session_fk',
+      columns: [t.tenantId, t.sessionId],
+      foreignColumns: [cashSessions.tenantId, cashSessions.id],
+    }),
+    foreignKey({
+      name: 'sales_branch_fk',
+      columns: [t.tenantId, t.branchId],
+      foreignColumns: [branches.tenantId, branches.id],
+    }),
+    foreignKey({
+      name: 'sales_warehouse_fk',
+      columns: [t.tenantId, t.warehouseId],
+      foreignColumns: [warehouses.tenantId, warehouses.id],
+    }),
+    check('sales_status_check', sql`${t.status} in ('completed','voided')`),
+    check('sales_sc_pwd_check', sql`${t.scPwdKind} is null or ${t.scPwdKind} in ('senior','pwd')`),
+    check(
+      'sales_amounts_check',
+      sql`${t.total} >= 0 and ${t.subtotal} - ${t.discountTotal} - ${t.vatExemption} = ${t.total}
+        and ${t.vatableSales} + ${t.vatAmount} + ${t.vatExemptSales} + ${t.zeroRatedSales} <= ${t.total}
+        and ${t.tendered} - ${t.change} = ${t.total} and ${t.change} >= 0`,
+    ),
+    check('sales_void_check', sql`(${t.status} = 'voided') = (${t.voidedAt} is not null)`),
+  ],
+);
+
+export const saleLines = pgTable(
+  'sale_lines',
+  {
+    id: id(),
+    tenantId: tenantRef(),
+    saleId: uuid('sale_id').notNull(),
+    lineNo: integer('line_no').notNull(),
+    variantId: uuid('variant_id').notNull(),
+    sku: text('sku').notNull(),
+    description: text('description').notNull(),
+    quantity: qty('quantity').notNull(),
+    unitPrice: money('unit_price').notNull(),
+    gross: money('gross').notNull(),
+    discountKind: text('discount_kind').notNull(),
+    promotionId: uuid('promotion_id'),
+    discount: money('discount').notNull(),
+    vatExemption: money('vat_exemption').notNull(),
+    net: money('net').notNull(),
+    taxClass: text('tax_class').notNull(),
+    vatable: money('vatable').notNull(),
+    vat: money('vat').notNull(),
+    vatExempt: money('vat_exempt').notNull(),
+    zeroRated: money('zero_rated').notNull(),
+  },
+  (t) => [
+    unique('sale_lines_tenant_id_key').on(t.tenantId, t.id),
+    unique('sale_lines_line_key').on(t.saleId, t.lineNo),
+    foreignKey({
+      name: 'sale_lines_sale_fk',
+      columns: [t.tenantId, t.saleId],
+      foreignColumns: [sales.tenantId, sales.id],
+    }),
+    // Every sale line references exactly one stock source. Livestock lines (Milestone 6) add a
+    // batch column and widen this to "exactly one of variant or batch".
+    foreignKey({
+      name: 'sale_lines_variant_fk',
+      columns: [t.tenantId, t.variantId],
+      foreignColumns: [productVariants.tenantId, productVariants.id],
+    }),
+    foreignKey({
+      name: 'sale_lines_promotion_fk',
+      columns: [t.tenantId, t.promotionId],
+      foreignColumns: [promotions.tenantId, promotions.id],
+    }),
+    check('sale_lines_discount_kind_check', sql`${t.discountKind} in ('none','promotion','manual','sc_pwd')`),
+    check('sale_lines_tax_class_check', sql`${t.taxClass} in ('vat','vat_exempt','zero_rated')`),
+    check(
+      'sale_lines_amounts_check',
+      sql`${t.quantity} > 0 and ${t.unitPrice} >= 0 and ${t.discount} >= 0 and ${t.vatExemption} >= 0
+        and ${t.gross} - ${t.discount} - ${t.vatExemption} = ${t.net} and ${t.net} >= 0
+        and ${t.vatable} + ${t.vat} + ${t.vatExempt} + ${t.zeroRated} <= ${t.net}`,
+    ),
+  ],
+);
+
+export const salePayments = pgTable(
+  'sale_payments',
+  {
+    id: id(),
+    tenantId: tenantRef(),
+    saleId: uuid('sale_id').notNull(),
+    method: text('method').notNull(),
+    amount: money('amount').notNull(),
+    tendered: money('tendered').notNull(),
+    reference: text('reference'),
+  },
+  (t) => [
+    unique('sale_payments_tenant_id_key').on(t.tenantId, t.id),
+    index('sale_payments_sale_idx').on(t.saleId),
+    foreignKey({
+      name: 'sale_payments_sale_fk',
+      columns: [t.tenantId, t.saleId],
+      foreignColumns: [sales.tenantId, sales.id],
+    }),
+    check(
+      'sale_payments_method_check',
+      sql`${t.method} in ('cash','card','gcash','maya','qrph','bank_transfer','other')`,
+    ),
+    check(
+      'sale_payments_amount_check',
+      sql`${t.amount} >= 0 and ${t.tendered} >= ${t.amount} and (${t.method} = 'cash' or ${t.tendered} = ${t.amount})`,
+    ),
+  ],
+);
+
+export const saleReturns = pgTable(
+  'sale_returns',
+  {
+    id: id(),
+    tenantId: tenantRef(),
+    saleId: uuid('sale_id').notNull(),
+    terminalId: uuid('terminal_id').notNull(),
+    sessionId: uuid('session_id').notNull(),
+    branchId: uuid('branch_id').notNull(),
+    warehouseId: uuid('warehouse_id').notNull(),
+    returnNo: bigint('return_no', { mode: 'number' }).notNull(),
+    reason: text('reason').notNull(),
+    refundMethod: text('refund_method').notNull(),
+    refundReference: text('refund_reference'),
+    refundTotal: money('refund_total').notNull(),
+    vatableSales: money('vatable_sales').notNull(),
+    vatAmount: money('vat_amount').notNull(),
+    vatExemptSales: money('vat_exempt_sales').notNull(),
+    zeroRatedSales: money('zero_rated_sales').notNull(),
+    createdBy: userRef('created_by'),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    unique('sale_returns_tenant_id_key').on(t.tenantId, t.id),
+    unique('sale_returns_number_key').on(t.terminalId, t.returnNo),
+    index('sale_returns_sale_idx').on(t.saleId),
+    index('sale_returns_session_idx').on(t.sessionId),
+    foreignKey({
+      name: 'sale_returns_sale_fk',
+      columns: [t.tenantId, t.saleId],
+      foreignColumns: [sales.tenantId, sales.id],
+    }),
+    foreignKey({
+      name: 'sale_returns_terminal_fk',
+      columns: [t.tenantId, t.terminalId],
+      foreignColumns: [posTerminals.tenantId, posTerminals.id],
+    }),
+    foreignKey({
+      name: 'sale_returns_session_fk',
+      columns: [t.tenantId, t.sessionId],
+      foreignColumns: [cashSessions.tenantId, cashSessions.id],
+    }),
+    foreignKey({
+      name: 'sale_returns_branch_fk',
+      columns: [t.tenantId, t.branchId],
+      foreignColumns: [branches.tenantId, branches.id],
+    }),
+    foreignKey({
+      name: 'sale_returns_warehouse_fk',
+      columns: [t.tenantId, t.warehouseId],
+      foreignColumns: [warehouses.tenantId, warehouses.id],
+    }),
+    check(
+      'sale_returns_method_check',
+      sql`${t.refundMethod} in ('cash','card','gcash','maya','qrph','bank_transfer','other')`,
+    ),
+    check('sale_returns_total_check', sql`${t.refundTotal} >= 0`),
+  ],
+);
+
+export const saleReturnLines = pgTable(
+  'sale_return_lines',
+  {
+    id: id(),
+    tenantId: tenantRef(),
+    returnId: uuid('return_id').notNull(),
+    saleLineId: uuid('sale_line_id').notNull(),
+    quantity: qty('quantity').notNull(),
+    amount: money('amount').notNull(),
+    vatable: money('vatable').notNull(),
+    vat: money('vat').notNull(),
+    vatExempt: money('vat_exempt').notNull(),
+    zeroRated: money('zero_rated').notNull(),
+    restock: boolean('restock').notNull(),
+  },
+  (t) => [
+    unique('sale_return_lines_tenant_id_key').on(t.tenantId, t.id),
+    index('sale_return_lines_return_idx').on(t.returnId),
+    index('sale_return_lines_sale_line_idx').on(t.saleLineId),
+    foreignKey({
+      name: 'sale_return_lines_return_fk',
+      columns: [t.tenantId, t.returnId],
+      foreignColumns: [saleReturns.tenantId, saleReturns.id],
+    }),
+    foreignKey({
+      name: 'sale_return_lines_sale_line_fk',
+      columns: [t.tenantId, t.saleLineId],
+      foreignColumns: [saleLines.tenantId, saleLines.id],
+    }),
+    check('sale_return_lines_amounts_check', sql`${t.quantity} > 0 and ${t.amount} >= 0`),
+  ],
+);
+
+/** End-of-day reading of one terminal. Insert-only; the grand total carries to the next. */
+export const zReadings = pgTable(
+  'z_readings',
+  {
+    id: id(),
+    tenantId: tenantRef(),
+    terminalId: uuid('terminal_id').notNull(),
+    branchId: uuid('branch_id').notNull(),
+    zNo: bigint('z_no', { mode: 'number' }).notNull(),
+    businessDate: date('business_date').notNull(),
+    /** Sales with invoice_no in (previous last_invoice_no, last_invoice_no] belong to this reading. */
+    lastInvoiceNo: bigint('last_invoice_no', { mode: 'number' }).notNull(),
+    lastReturnNo: bigint('last_return_no', { mode: 'number' }).notNull(),
+    totals: jsonb('totals').notNull(),
+    netSales: money('net_sales').notNull(),
+    openingGrandTotal: money('opening_grand_total').notNull(),
+    closingGrandTotal: money('closing_grand_total').notNull(),
+    createdBy: userRef('created_by'),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    unique('z_readings_tenant_id_key').on(t.tenantId, t.id),
+    unique('z_readings_number_key').on(t.terminalId, t.zNo),
+    foreignKey({
+      name: 'z_readings_terminal_fk',
+      columns: [t.tenantId, t.terminalId],
+      foreignColumns: [posTerminals.tenantId, posTerminals.id],
+    }),
+    foreignKey({
+      name: 'z_readings_branch_fk',
+      columns: [t.tenantId, t.branchId],
+      foreignColumns: [branches.tenantId, branches.id],
+    }),
+    check(
+      'z_readings_grand_total_check',
+      sql`${t.closingGrandTotal} = ${t.openingGrandTotal} + ${t.netSales}`,
+    ),
   ],
 );

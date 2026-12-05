@@ -8,8 +8,9 @@ The spec's seven phases (spec §18), split into milestones that each end in work
 | 1 | Platform foundation | 1 | Monorepo, local Docker stack, database with RLS harness, auth with MFA, tenants, branches, warehouses, memberships, roles and permissions, audit log, outbox, web-admin shell with tenant and branch switching | D-1, D-2 |
 | 2 | Subscriptions and catalog | 1 | Plans, entitlements service, usage metering, control plane basics (tenants, plans, suspension, support access), product catalog with variants, barcodes and images | M1 |
 | 3 | Inventory and procurement | 2 | Product ledger and balances, adjustments, transfers, reorder levels, expiry lots, suppliers, purchase orders, shipments, goods receipts, spreadsheet import | M2 |
-| 4 | POS | 2 | Terminals, cash sessions, sales, payments, refunds, discounts and promotions, BIR invoices and X/Z readings, offline sales, receipt printing and cash drawer, hardware bridge | M3, D-4 |
-| 5 | Customers and finance | 2 | CRM, loyalty, chart of accounts, automatic journal posting, expenses, AR and AP, cash flow, P&L, sales reports | M4 |
+| 4a | POS | 2 | Terminals, cash sessions, sales, recorded payments, voids, refunds, discounts and promotions, senior/PWD discount, BIR invoice numbers and X/Z readings, receipt printing (browser and ESC/POS over WebUSB) | M3, D-4 |
+| 4b | POS offline and hardware | 2 | Offline sales with pre-allocated invoice blocks and a reconciliation queue, hardware bridge (label printer, scale, drawer without WebUSB), electronic journal export | M4a |
+| 5 | Customers and finance | 2 | CRM, loyalty, chart of accounts, automatic journal posting, expenses, AR and AP, cash flow, P&L, sales reports | M4a |
 | 6 | Livestock core | 3 | Global species knowledge (structure and curation tools), species listings, tanks, livestock batches and ledger, receiving with inspection, quarantine, mortality with costing, livestock on the POS | M5, D-5, D-8 |
 | 7 | Aquatic care | 3 | Water readings and effective thresholds, maintenance schedules, health records and treatments, breeding pairs, events, fry batches and release | M6 |
 | 8 | AI foundation | 4 | Model gateway, metering, proposals, retrieval, evaluation runner, fish identification, compatibility engine | M7, D-7 |
@@ -76,3 +77,22 @@ Scope confirmed with the owner on 2026-12-05: the core (stock ledger and balance
 - Reorder levels live per variant and warehouse on the balance row, not on the variant.
 - Purchase orders hold products only; livestock purchasing joins with the livestock module (Milestone 6).
 - Lot and expiry are a `stock_lots` table rather than columns on each movement.
+
+## Milestone 4a: POS (done 2026-12-05)
+
+Decisions confirmed with the owner on 2026-12-05: payments are recorded, not taken through a gateway (D-3, sales part); each tenant registers its own terminals with BIR (D-4); Milestone 4 is split into 4a and 4b; receipts print through the browser by default and as ESC/POS over WebUSB when Chrome has a paired printer.
+
+1. **Setup:** tax and receipt settings (registered name, TIN, VAT registration and rate, senior/PWD discount and rate, enabled payment methods, footer), terminals per branch selling from one of its warehouses, with BIR machine id, serial number and PTU.
+2. **Selling (ADR-022):** item lookup by barcode, SKU or name; server-side pricing with branch prices, promotions (percent or amount, by scope, minimum quantity, dates, branch) or a permitted manual discount, senior citizen and PWD discount with VAT exemption, VAT breakdown; split payments with references and cash change; per-terminal invoice numbers that never reset; stock out through the ledger.
+3. **After the sale:** receipts as data for printing; voids while the session is open; returns with their own numbers, proportional refunds and restocking at the original cost.
+4. **Cash and readings:** cash sessions with float, pay-ins and pay-outs, and counted cash at close; X readings per session; Z readings per terminal with the accumulated grand total.
+5. **Tests:** pricing and rounding, refunds that add up exactly, idempotent retries, numbers not consumed by failed sales, voids and returns restoring stock at cost, session and Z rules, insert-only records, branch visibility, the gateway stub.
+
+### What changed from this plan
+
+- Customer loyalty and customer accounts on sales wait for the CRM (Milestone 5); a sale stores the customer's name, TIN and address as text.
+- Wholesale price lists wait for customer accounts (Milestone 5).
+- Payment methods are a fixed list with per-tenant switches, not a table.
+- Returns have no list of their own yet; X readings are computed, not stored.
+- Spec §9 paths are used where the spec names them (`/sales`, `/sales/:id/refund`, `/cash-sessions`, `/cash-sessions/:id/close`); the rest sit under `/pos/`.
+

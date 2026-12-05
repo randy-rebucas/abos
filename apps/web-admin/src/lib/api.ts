@@ -68,7 +68,7 @@ export function refreshSession(): Promise<boolean> {
 }
 
 interface Options {
-  method?: 'GET' | 'POST' | 'PATCH' | 'DELETE';
+  method?: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
   body?: unknown;
   query?: Record<string, string | number | undefined>;
   /** Send X-Tenant-Id (default true when a tenant is selected). */

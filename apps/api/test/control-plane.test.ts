@@ -264,6 +264,7 @@ describe('support access', () => {
       'billing.read',
       'inventory.read',
       'members.read',
+      'pos.read',
       'procurement.read',
     ]);
     await h.http().get('/api/v1/branches').set(asTenant(support, tenant)).expect(200);

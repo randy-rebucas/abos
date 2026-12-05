@@ -13,5 +13,9 @@ export function sourceHref(type: Movement['sourceType'], id: string): string {
       return `/procurement/receipts/${id}`;
     case 'purchase_return':
       return `/procurement/returns/${id}`;
+    case 'sale':
+      return `/pos/sales/${id}`;
+    case 'sale_return':
+      return `/pos/returns/${id}`;
   }
 }
