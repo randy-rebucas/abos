@@ -35,6 +35,8 @@ type Summary = Omit<
   | 'voidedByName'
   | 'voidReason'
   | 'returnIds'
+  | 'pointsEarned'
+  | 'pointsRedeemed'
 >;
 
 export default function SalesPage() {
@@ -51,6 +53,8 @@ function Sales() {
   const access = usePosAccess();
   const params = useSearchParams();
   const sessionId = params.get('session') ?? '';
+  const customerId = params.get('customer') ?? '';
+  const customerLinks = auth.has('crm') && auth.can('customers.read');
   const terminals = useTerminals();
   const [text, setText] = useState('');
   const [q, setQ] = useState('');
@@ -64,7 +68,7 @@ function Sales() {
   }, [text]);
 
   const list = useInfiniteQuery({
-    queryKey: ['pos-sales', tenantId, q, terminalId, status, from, to, sessionId],
+    queryKey: ['pos-sales', tenantId, q, terminalId, status, from, to, sessionId, customerId],
     initialPageParam: undefined as string | undefined,
     queryFn: ({ pageParam }) =>
       api<{ items: Summary[]; nextCursor: string | null }>('/sales', {
@@ -72,6 +76,7 @@ function Sales() {
           q: q || undefined,
           terminalId: terminalId || undefined,
           sessionId: sessionId || undefined,
+          customerId: customerId || undefined,
           status: status || undefined,
           from: from || undefined,
           to: to || undefined,
@@ -130,6 +135,16 @@ function Sales() {
             <Input type="date" value={to} onChange={(e) => setTo(e.target.value)} className="w-40" />
           </label>
         </div>
+        {customerId && (
+          <div className="mb-4">
+            <Alert kind="info">
+              Showing one customer’s sales only.{' '}
+              <Link href="/pos/sales" className="font-medium underline">
+                Show all sales
+              </Link>
+            </Alert>
+          </div>
+        )}
         {sessionId && (
           <div className="mb-4">
             <Alert kind="info">
@@ -163,7 +178,15 @@ function Sales() {
                   </Td>
                   <Td className="whitespace-nowrap text-xs">{formatDateTime(s.createdAt)}</Td>
                   <Td className="font-mono text-xs">{s.terminalCode}</Td>
-                  <Td>{s.customerName ?? '—'}</Td>
+                  <Td>
+                    {s.customerId && customerLinks ? (
+                      <Link href={`/customers/${s.customerId}`} className="text-brand-700 hover:underline">
+                        {s.customerName ?? 'Customer'}
+                      </Link>
+                    ) : (
+                      (s.customerName ?? '—')
+                    )}
+                  </Td>
                   <Td className="text-xs">{s.createdByName ?? '—'}</Td>
                   <Td className="whitespace-nowrap font-medium">{formatMoney(s.total, s.currency)}</Td>
                   <Td className="whitespace-nowrap text-xs">

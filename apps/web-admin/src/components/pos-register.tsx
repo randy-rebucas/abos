@@ -1,26 +1,30 @@
 'use client';
 
-import type { PosItem, PosSettings, Quote, Receipt, Sale, Terminal } from '@abos/contracts';
+import type {
+  PosCustomer,
+  PosItem,
+  PosSettings,
+  Quote,
+  Receipt,
+  Sale,
+  TenderMethod,
+  Terminal,
+} from '@abos/contracts';
 import { formatDocNo, pricing, REFERENCE_REQUIRED } from '@abos/contracts';
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Minus, Plus, Printer, Search, Tag, Trash2, X } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { OfflineBadge, type OfflineTill } from '@/components/offline-till';
 import { ReceiptView, useReceiptPrinter } from '@/components/receipt';
+import { TillCustomer } from '@/components/till-customer';
 import { Alert, Button, Checkbox, Field, Input, Select } from '@/components/ui';
 import { api, ApiError, failureMessage } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
 import { formatMoney, formatQty, moneyInput, parseMoney, parseQty } from '@/lib/format';
+import { parsePoints } from '@/lib/crm';
 import { offlineLines, offlineReceipt, type PackItem, priceOffline, searchPack } from '@/lib/offline-pricing';
 import { claimNumber, enqueue, isOfflineError, refreshTill, releaseNumber } from '@/lib/offline-till';
-import {
-  loadPrinterPrefs,
-  PAYMENT_LABELS,
-  type PaymentMethod,
-  parsePercent,
-  posErrorMessage,
-  usePosAccess,
-} from '@/lib/pos';
+import { loadPrinterPrefs, PAYMENT_LABELS, parsePercent, posErrorMessage, usePosAccess } from '@/lib/pos';
 import { useIdempotencyKey } from '@/lib/queries';
 
 interface CartLine {
@@ -33,9 +37,11 @@ interface CartLine {
 
 interface Tender {
   key: string;
-  method: PaymentMethod;
+  method: TenderMethod;
   amount: number;
   reference: string | null;
+  /** For a points payment: the points redeemed (amount = points × point value). */
+  points?: number;
 }
 
 /** What the screen shows after a sale, online or kept on the till. */
@@ -47,6 +53,8 @@ interface Done {
   saleId: string | null;
   receipt: Receipt | null;
   offline: boolean;
+  /** Loyalty points the customer earned on the sale (online sales with a customer). */
+  pointsEarned: number;
 }
 
 type Completed =
@@ -62,6 +70,12 @@ type Completed =
 
 const TIN_RE = /^\d{3}-\d{3}-\d{3}(-\d{3,5})?$/;
 const BIG = 'min-h-11 text-base';
+
+/** Methods that need the slip, wallet or bank reference (never points or account). */
+const needsReference = (m: TenderMethod) => (REFERENCE_REQUIRED as readonly string[]).includes(m);
+
+const ONLINE_ONLY =
+  'Customers, points and charging to account need a connection. Remove the customer to sell offline.';
 
 function itemLabel(i: { productName: string; variantName: string | null }) {
   return i.variantName ? `${i.productName} · ${i.variantName}` : i.productName;
@@ -136,9 +150,13 @@ export function PosRegister({
 
   const [lines, setLines] = useState<CartLine[]>([]);
   const [tenders, setTenders] = useState<Tender[]>([]);
-  const [method, setMethod] = useState<PaymentMethod>('cash');
+  const [method, setMethod] = useState<TenderMethod>('cash');
   const [amountText, setAmountText] = useState('');
   const [reference, setReference] = useState('');
+  /** The customer record on the sale (online only): price list, loyalty points and account. */
+  const [cust, setCust] = useState<PosCustomer | null>(null);
+  // An invoice number claimed for a sale whose answer was lost: sent again with the same key.
+  const lostClaim = useRef<{ saleKey: string; claim: { invoiceNo: number; previous: number } } | null>(null);
   const [customer, setCustomer] = useState({ name: '', tin: '', address: '' });
   const [showCustomer, setShowCustomer] = useState(false);
   const [holder, setHolder] = useState({
@@ -234,9 +252,11 @@ export function PosRegister({
     (!holder.tin.trim() || TIN_RE.test(holder.tin.trim()));
   const applyScPwd = anyScPwd && holderReady;
   const built = useMemo(() => buildLines(lines, applyScPwd), [lines, applyScPwd]);
+  const customerId = !offlineMode && cust ? cust.id : null;
   const quoteBody = useMemo(
     () => ({
       terminalId: terminal.id,
+      customerId,
       lines: built.lines,
       scPwd: applyScPwd
         ? {
@@ -247,7 +267,7 @@ export function PosRegister({
           }
         : null,
     }),
-    [terminal.id, built.lines, applyScPwd, holder],
+    [terminal.id, customerId, built.lines, applyScPwd, holder],
   );
   const bodyJson = JSON.stringify(quoteBody);
   const [debouncedJson, setDebouncedJson] = useState(bodyJson);
@@ -294,23 +314,76 @@ export function PosRegister({
   const total = priced?.total ?? 0;
 
   // Payments -------------------------------------------------------------------------------------
-  const pendingAmount = parseMoney(amountText);
+  // Points and account need a customer on the sale and the server (Milestone 5a).
+  const loyalty =
+    !offlineMode && cust ? (quote.data?.customerId === cust.id ? quote.data.loyalty : null) : null;
+  const pointsHeld = tenders.reduce((a, t) => a + (t.points ?? 0), 0);
+  const pointsLeft = cust ? cust.points - pointsHeld : 0;
+  const canPoints =
+    loyalty !== null && loyalty.pointValue > 0 && pointsLeft >= Math.max(1, loyalty.minRedeemPoints);
+  const accountHeld = tenders.filter((t) => t.method === 'account').reduce((a, t) => a + t.amount, 0);
+  const creditLeft = !offlineMode && cust?.creditAvailable != null ? cust.creditAvailable - accountHeld : 0;
+  const canAccount = creditLeft > 0;
+  const isPoints = method === 'points';
+  const pendingPoints = isPoints ? parsePoints(amountText) : null;
+  const pendingAmount =
+    isPoints && loyalty
+      ? pendingPoints === null
+        ? null
+        : pendingPoints * loyalty.pointValue
+      : parseMoney(amountText);
   const paidAdded = tenders.reduce((a, t) => a + t.amount, 0);
   const remaining = Math.max(0, total - paidAdded);
+  // Points and account are not cash: together with card and wallets they cannot exceed the total.
+  const nonCashAdded = tenders.filter((t) => t.method !== 'cash').reduce((a, t) => a + t.amount, 0);
+  const nonCashRoom = Math.max(0, total - nonCashAdded);
+  const maxPoints = loyalty ? Math.min(pointsLeft, Math.floor(nonCashRoom / loyalty.pointValue)) : 0;
   const pending: Tender | null =
     pendingAmount && pendingAmount > 0
-      ? { key: 'pending', method, amount: pendingAmount, reference: reference.trim() || null }
+      ? {
+          key: 'pending',
+          method,
+          amount: pendingAmount,
+          reference: isPoints || method === 'account' ? null : reference.trim() || null,
+          ...(isPoints && pendingPoints ? { points: pendingPoints } : {}),
+        }
       : null;
   const allTenders = pending ? [...tenders, pending] : tenders;
   const paidTotal = allTenders.reduce((a, t) => a + t.amount, 0);
   const hasCash = allTenders.some((t) => t.method === 'cash');
   const change = quoteCurrent && hasCash && paidTotal > total ? paidTotal - total : 0;
-  const refNeeded = REFERENCE_REQUIRED.includes(method);
+  const refNeeded = needsReference(method);
+
+  /** Checks a points or account payment against the customer's points, credit and the total. */
+  const checkTender = (t: Tender, others: Tender[]): string | null => {
+    if (t.method !== 'points' && t.method !== 'account') return null;
+    if (offlineMode || !cust) return ONLINE_ONLY;
+    const otherNonCash = others.filter((o) => o.method !== 'cash').reduce((a, o) => a + o.amount, 0);
+    if (t.amount + otherNonCash > total)
+      return 'Points and account payments cannot be more than the amount due.';
+    if (t.method === 'points') {
+      if (!loyalty) return 'Loyalty points cannot be used on this sale.';
+      const pts = t.points ?? 0;
+      const used = others.reduce((a, o) => a + (o.points ?? 0), 0);
+      if (pts < Math.max(1, loyalty.minRedeemPoints))
+        return `Redeem at least ${Math.max(1, loyalty.minRedeemPoints)} points at once.`;
+      if (pts + used > cust.points) return `${cust.name} has ${cust.points} points.`;
+    } else {
+      const used = others.filter((o) => o.method === 'account').reduce((a, o) => a + o.amount, 0);
+      if (cust.creditAvailable === null) return `${cust.name} cannot buy on account.`;
+      if (t.amount + used > cust.creditAvailable)
+        return `Only ${money(cust.creditAvailable)} of credit is available to ${cust.name}.`;
+    }
+    return null;
+  };
 
   const addTender = () => {
-    if (!pending) return setError('Enter the amount received.');
+    if (!pending)
+      return setError(isPoints ? 'Enter the number of points to redeem.' : 'Enter the amount received.');
     if (refNeeded && !pending.reference)
       return setError(`Enter the ${PAYMENT_LABELS[method]} reference number.`);
+    const problem = checkTender(pending, tenders);
+    if (problem) return setError(problem);
     setError(null);
     setTenders([...tenders, { ...pending, key: crypto.randomUUID() }]);
     setAmountText('');
@@ -319,12 +392,25 @@ export function PosRegister({
     amountRef.current?.focus();
   };
 
+  /** Attaches or removes the customer; points and account payments belong to the old one. */
+  const changeCustomer = (next: PosCustomer | null) => {
+    setCust(next);
+    setTenders((cur) => cur.filter((t) => t.method !== 'points' && t.method !== 'account'));
+    if (method === 'points' || method === 'account') {
+      setMethod('cash');
+      setAmountText('');
+    }
+    setError(null);
+  };
+
   const resetSale = () => {
     setLines([]);
     setTenders([]);
     setAmountText('');
     setReference('');
     setMethod('cash');
+    setCust(null);
+    lostClaim.current = null;
     setCustomer({ name: '', tin: '', address: '' });
     setShowCustomer(false);
     setHolder({ kind: 'senior', idNumber: '', name: '', tin: '' });
@@ -344,17 +430,23 @@ export function PosRegister({
         throw new Error(
           'Enter the senior citizen or PWD holder’s ID number and name (TIN as 123-456-789-00000).',
         );
-      for (const t of allTenders) {
-        if (REFERENCE_REQUIRED.includes(t.method) && !t.reference)
+      const usesCustomer =
+        cust !== null || allTenders.some((t) => t.method === 'points' || t.method === 'account');
+      if (offlineMode && usesCustomer) throw new Error(ONLINE_ONLY);
+      for (const [i, t] of allTenders.entries()) {
+        if (needsReference(t.method) && !t.reference)
           throw new Error(`Enter the ${PAYMENT_LABELS[t.method]} reference number.`);
+        const problem = checkTender(t, allTenders.slice(0, i));
+        if (problem) throw new Error(problem);
       }
       if (total > 0 && paidTotal < total)
         throw new Error(`The payments are ${money(total - paidTotal)} short of the amount due.`);
-      const cust = customer.name.trim();
+      const invoiceName = customer.name.trim();
       if (customer.tin.trim() && !TIN_RE.test(customer.tin.trim()))
         throw new Error('Customer TIN: use the format 123-456-789-00000.');
-      const customerBody = cust
-        ? { name: cust, tin: customer.tin.trim() || null, address: customer.address.trim() || null }
+      // With a customer record and no name typed, the server prints the record's name, TIN and address.
+      const customerBody = invoiceName
+        ? { name: invoiceName, tin: customer.tin.trim() || null, address: customer.address.trim() || null }
         : null;
       const payments =
         total === 0
@@ -373,7 +465,7 @@ export function PosRegister({
       if (!till.key) throw new Error('The till is still starting. Try again.');
       if (offlineMode) {
         if (till.offlineBlocker) throw new Error(till.offlineBlocker);
-        const bad = payments.find((p) => !settings.paymentMethods.includes(p.method));
+        const bad = payments.find((p) => !(settings.paymentMethods as readonly string[]).includes(p.method));
         if (bad) throw new Error(`${PAYMENT_LABELS[bad.method]} is not accepted here.`);
         const check = pricing.applyPayments(total, payments);
         if (!check.ok)
@@ -383,7 +475,9 @@ export function PosRegister({
               : 'Card and e-wallet payments cannot exceed the amount due.',
           );
       }
-      let claim = await claimNumber(till.key);
+      // A sale whose answer was lost is sent again with the number it was sent with.
+      const kept = lostClaim.current?.saleKey === saleKey ? lostClaim.current.claim : null;
+      let claim = kept ?? (await claimNumber(till.key));
       if (!claim && !offlineMode && tenantId) {
         // No numbers yet (or used up): ask the server for a block, then try again.
         await refreshTill(tenantId, terminal.id);
@@ -406,15 +500,25 @@ export function PosRegister({
             },
           });
           till.markContact();
+          lostClaim.current = null;
           return { kind: 'online', sale } satisfies Completed;
         } catch (e) {
           const answered = e instanceof ApiError && e.status >= 400 && e.status < 500;
           if (answered && e.code !== 'idempotency_in_progress') {
             // The server refused it, so the number was not used.
-            await releaseNumber(till.key, claim);
+            if (!kept) await releaseNumber(till.key, claim);
+            lostClaim.current = null;
             throw e;
           }
           if (answered || !priced) throw e;
+          if (usesCustomer) {
+            // A sale with a customer cannot be kept on the till; the server may have it already.
+            lostClaim.current = { saleKey, claim };
+            till.reportNetworkError();
+            throw new Error(
+              'The connection dropped before the server confirmed the sale. When it is back, press Complete sale again: the same sale is sent and is not recorded twice.',
+            );
+          }
           // The answer was lost: keep the sale on the till and send it again later. If the
           // server did record it, it recognizes the clientUuid and answers duplicate.
           till.reportNetworkError();
@@ -482,6 +586,7 @@ export function PosRegister({
           saleId: null,
           receipt: res.receipt ?? null,
           offline: true,
+          pointsEarned: 0,
         });
         if (res.receipt) await printer.print('sale', '', { cash: res.cash, receipt: res.receipt });
         setTimeout(() => newSaleRef.current?.focus(), 0);
@@ -495,6 +600,7 @@ export function PosRegister({
         saleId: sale.id,
         receipt: null,
         offline: false,
+        pointsEarned: sale.pointsEarned,
       };
       setDone(base);
       void qc.invalidateQueries({ queryKey: ['cash-session', tenantId, sale.sessionId] });
@@ -552,6 +658,7 @@ export function PosRegister({
             Sale complete: invoice <span className="font-mono">{done.invoiceNumber}</span>,{' '}
             {money(done.total)}.
             {done.offline && ' It is kept on this till and sent when the connection is back.'}
+            {done.pointsEarned > 0 && ` The customer earned ${done.pointsEarned} points.`}
           </Alert>
           {done.offline && <OfflineBadge />}
           {done.change > 0 && (
@@ -589,7 +696,13 @@ export function PosRegister({
   }
 
   // The register ---------------------------------------------------------------------------------
-  const enabledMethods = settings.paymentMethods;
+  // Points and account show only when this customer can use them (online, loyalty on, credit left).
+  const enabledMethods: TenderMethod[] = [
+    ...settings.paymentMethods,
+    ...(canPoints || method === 'points' ? (['points'] as const) : []),
+    ...(canAccount || method === 'account' ? (['account'] as const) : []),
+  ];
+  const TENDER_BUTTON: Partial<Record<TenderMethod, string>> = { account: 'Charge to account' };
   return (
     <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_340px]">
       {/* Left: search and cart */}
@@ -695,6 +808,11 @@ export function PosRegister({
                         <p className="font-mono text-xs text-ink-muted">
                           {l.item.sku} · {money(p?.unitPrice ?? l.item.price)} each
                         </p>
+                        {p?.priceListId && (
+                          <p className="text-xs text-brand-700">
+                            {cust?.priceListName ?? 'Customer price list'} price
+                          </p>
+                        )}
                         {p && p.discount > 0 && (
                           <p className="text-xs text-success">
                             {p.discountKind === 'promotion'
@@ -879,7 +997,25 @@ export function PosRegister({
           </div>
         )}
 
+        {auth.has('crm') && (
+          <TillCustomer
+            customer={cust}
+            onChange={changeCustomer}
+            offline={offlineMode}
+            loyalty={loyalty}
+            currency={currency}
+          />
+        )}
+
         <div className="rounded-lg border border-line bg-surface p-4">
+          {cust && (
+            <p className="mb-2 text-xs text-ink-muted">
+              The invoice shows {cust.name}
+              {cust.tin ? `, TIN ${cust.tin}` : ''}
+              {cust.address ? ` and ${cust.address}` : ''} from the customer record unless you type other
+              details here.
+            </p>
+          )}
           {showCustomer ? (
             <div className="grid gap-3 sm:grid-cols-3">
               <Field label="Customer name">
@@ -913,7 +1049,9 @@ export function PosRegister({
             </div>
           ) : (
             <Button variant="ghost" onClick={() => setShowCustomer(true)}>
-              <Plus className="size-4" aria-hidden /> Customer name, TIN and address (optional)
+              <Plus className="size-4" aria-hidden />{' '}
+              {cust ? 'Different name, TIN or address on the invoice' : 'Customer name, TIN and address'}{' '}
+              (optional)
             </Button>
           )}
         </div>
@@ -986,16 +1124,31 @@ export function PosRegister({
                     : 'border-line text-ink hover:bg-canvas'
                 }`}
               >
-                {PAYMENT_LABELS[m]}
+                {TENDER_BUTTON[m] ?? PAYMENT_LABELS[m]}
               </button>
             ))}
           </div>
-          <Field label={`${PAYMENT_LABELS[method]} amount (F4)`}>
+          <Field
+            label={
+              isPoints
+                ? 'Points to redeem (F4)'
+                : `${TENDER_BUTTON[method] ?? PAYMENT_LABELS[method]} amount (F4)`
+            }
+            hint={
+              isPoints && loyalty
+                ? `${pointsLeft} points available · 1 point = ${money(loyalty.pointValue)}${
+                    loyalty.minRedeemPoints > 1 ? ` · at least ${loyalty.minRedeemPoints}` : ''
+                  }${pendingAmount ? ` · pays ${money(pendingAmount)}` : ''}`
+                : method === 'account'
+                  ? `Credit available: ${money(creditLeft)}`
+                  : undefined
+            }
+          >
             <Input
               ref={amountRef}
-              inputMode="decimal"
+              inputMode={isPoints ? 'numeric' : 'decimal'}
               value={amountText}
-              placeholder={remaining > 0 ? moneyInput(remaining) : '0.00'}
+              placeholder={isPoints ? String(maxPoints) : remaining > 0 ? moneyInput(remaining) : '0.00'}
               onChange={(e) => setAmountText(e.target.value)}
               onKeyDown={(e) => {
                 if (e.key !== 'Enter') return;
@@ -1007,15 +1160,29 @@ export function PosRegister({
             />
           </Field>
           <div className="flex flex-wrap gap-1.5">
-            {remaining > 0 && (
-              <Button
-                variant="secondary"
-                className="px-2.5 py-1.5"
-                onClick={() => setAmountText(moneyInput(remaining))}
-              >
-                Exact {money(remaining)}
-              </Button>
-            )}
+            {isPoints
+              ? maxPoints > 0 && (
+                  <Button
+                    variant="secondary"
+                    className="px-2.5 py-1.5"
+                    onClick={() => setAmountText(String(maxPoints))}
+                  >
+                    Use {maxPoints} points
+                  </Button>
+                )
+              : remaining > 0 && (
+                  <Button
+                    variant="secondary"
+                    className="px-2.5 py-1.5"
+                    onClick={() =>
+                      setAmountText(
+                        moneyInput(method === 'account' ? Math.min(remaining, creditLeft) : remaining),
+                      )
+                    }
+                  >
+                    Exact {money(method === 'account' ? Math.min(remaining, creditLeft) : remaining)}
+                  </Button>
+                )}
             {method === 'cash' &&
               cashSuggestions(remaining).map((v) => (
                 <Button
@@ -1043,6 +1210,9 @@ export function PosRegister({
                 <li key={t.key} className="flex items-center gap-2 px-3 py-1.5">
                   <span className="flex-1">
                     {PAYMENT_LABELS[t.method]}
+                    {t.points !== undefined && (
+                      <span className="block text-xs text-ink-muted">{t.points} points</span>
+                    )}
                     {t.reference && (
                       <span className="block font-mono text-xs text-ink-muted">{t.reference}</span>
                     )}

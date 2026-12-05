@@ -29,7 +29,7 @@ module.exports = {
       severity: 'error',
       from: { path: '^apps/api/src/common' },
       to: {
-        path: '^apps/api/src/(identity|tenancy|access|audit|openapi|billing|catalog|platform|inventory|procurement|imports|pos)',
+        path: '^apps/api/src/(identity|tenancy|access|audit|openapi|billing|catalog|platform|inventory|procurement|imports|pos|crm)',
       },
     },
     {
@@ -49,7 +49,7 @@ module.exports = {
       name: 'tenant-modules-do-not-use-the-control-plane',
       severity: 'error',
       from: {
-        path: '^apps/api/src/(tenancy|access|audit|catalog|billing|inventory|procurement|imports|pos)',
+        path: '^apps/api/src/(tenancy|access|audit|catalog|billing|inventory|procurement|imports|pos|crm)',
       },
       to: { path: '^apps/api/src/platform' },
     },
@@ -58,7 +58,7 @@ module.exports = {
       comment: 'Stock and procurement build on the catalog, never the other way round.',
       severity: 'error',
       from: { path: '^apps/api/src/catalog' },
-      to: { path: '^apps/api/src/(inventory|procurement|imports|pos)' },
+      to: { path: '^apps/api/src/(inventory|procurement|imports|pos|crm)' },
     },
     {
       name: 'inventory-owns-the-ledger',
@@ -66,7 +66,7 @@ module.exports = {
         'Procurement posts stock through the inventory ledger service (ADR-004); inventory never depends on procurement.',
       severity: 'error',
       from: { path: '^apps/api/src/inventory' },
-      to: { path: '^apps/api/src/(procurement|imports|pos)' },
+      to: { path: '^apps/api/src/(procurement|imports|pos|crm)' },
     },
     {
       name: 'procurement-does-not-use-imports',
@@ -87,6 +87,20 @@ module.exports = {
       severity: 'error',
       from: { path: '^apps/api/src/pos' },
       to: { path: '^apps/api/src/(procurement|imports)' },
+    },
+    {
+      name: 'crm-is-below-the-till',
+      comment:
+        'Customers, loyalty, accounts and price lists are used by the POS and imports; crm never depends on them or on stock modules (ADR-024).',
+      severity: 'error',
+      from: { path: '^apps/api/src/crm' },
+      to: { path: '^apps/api/src/(pos|imports|inventory|procurement)' },
+    },
+    {
+      name: 'procurement-does-not-use-crm',
+      severity: 'error',
+      from: { path: '^apps/api/src/procurement' },
+      to: { path: '^apps/api/src/crm' },
     },
   ],
   options: {

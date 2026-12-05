@@ -17,7 +17,7 @@ describe('permission registry', () => {
   });
 
   it('uses dotted lowercase keys', () => {
-    for (const k of PERMISSION_KEYS) expect(k).toMatch(/^[a-z]+(\.[a-z_]+)+$/);
+    for (const k of PERMISSION_KEYS) expect(k).toMatch(/^[a-z][a-z_]*(\.[a-z_]+)+$/);
   });
 
   it('has unique error codes', () => {

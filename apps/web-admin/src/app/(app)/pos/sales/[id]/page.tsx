@@ -32,6 +32,7 @@ import {
   PAYMENT_LABELS,
   type PaymentMethod,
   posErrorMessage,
+  refundSplit,
   usePosAccess,
   usePosSettings,
   useTerminals,
@@ -148,7 +149,9 @@ export default function SalePage() {
               qc.invalidateQueries({ queryKey: key });
               void qc.invalidateQueries({ queryKey: ['pos-sales', tenantId] });
               setRefunding(false);
-              setNotice(`Return ${r.returnNumber} recorded: ${money(r.refundTotal)} refunded.`);
+              setNotice(
+                `Return ${r.returnNumber} recorded: ${money(r.refundTotal)} refunded (${refundSplit(r, money)}).`,
+              );
             }}
           />
         )}
@@ -159,9 +162,24 @@ export default function SalePage() {
               ['Discounts and VAT exemption', money(s.discountTotal + s.vatExemption)],
               ['Change given', money(s.change)],
               ['Refunded', money(s.returnedTotal)],
-              ['Customer', s.customerName ?? '—'],
+              [
+                'Customer',
+                s.customerId && auth.has('crm') && auth.can('customers.read') ? (
+                  <Link href={`/customers/${s.customerId}`} className="text-brand-700 hover:underline">
+                    {s.customerName ?? 'Customer record'}
+                  </Link>
+                ) : (
+                  (s.customerName ?? '—')
+                ),
+              ],
               ['Customer TIN', s.customerTin ?? '—'],
               ['Customer address', s.customerAddress ?? '—'],
+              ...(s.pointsEarned > 0 || s.pointsRedeemed > 0
+                ? ([
+                    ['Points earned', String(s.pointsEarned)],
+                    ['Points redeemed', String(s.pointsRedeemed)],
+                  ] as [string, string][])
+                : []),
               [
                 'Cash session',
                 <Link href={`/pos/sessions/${s.sessionId}`} className="text-brand-700 hover:underline">
@@ -278,7 +296,7 @@ export default function SalePage() {
                     <Td className="whitespace-nowrap text-xs">{r ? formatDateTime(r.createdAt) : '…'}</Td>
                     <Td>{r?.reason ?? ''}</Td>
                     <Td className="whitespace-nowrap">
-                      {r ? `${money(r.refundTotal)} · ${PAYMENT_LABELS[r.refundMethod]}` : ''}
+                      {r ? `${money(r.refundTotal)} · ${refundSplit(r, money)}` : ''}
                     </Td>
                   </tr>
                 );
@@ -399,6 +417,13 @@ function RefundForm({
             <Input value={reason} onChange={(e) => setReason(e.target.value)} maxLength={300} required />
           </Field>
         </div>
+        {s.payments.some((p) => p.method === 'points' || p.method === 'account') && (
+          <Alert kind="info">
+            Part of this sale was paid with loyalty points or charged to the customer&apos;s account. That
+            part of the refund goes back as points first, then as a credit to the account; only the rest is
+            paid by the refund method.
+          </Alert>
+        )}
         <Table head={['Item', 'Sold', 'Already returned', 'Return now', 'Back to stock']}>
           {s.lines.map((l) => {
             const left = l.quantity - l.returnedQuantity;

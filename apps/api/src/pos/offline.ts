@@ -348,6 +348,7 @@ export class OfflineService {
         milli,
         lotId: l.lotId,
         unitPrice: l.unitPrice,
+        priceListId: null,
         result: priceGiven(
           {
             milli,
@@ -362,6 +363,9 @@ export class OfflineService {
         ),
       };
     });
+    // Customers, points and account need the server: the till offers them only while online (ADR-024).
+    if (s.payments.some((p) => p.method === 'points' || p.method === 'account'))
+      throw new AppError('payment_invalid', 'Points and account payments need the till to be online.');
     const sum = totals(lines.map((l) => l.result));
     if (sum.total !== s.total)
       throw new AppError('validation_failed', 'The total does not match the lines.', {
@@ -377,6 +381,9 @@ export class OfflineService {
       invoiceNo: s.invoiceNo,
       currency: settings.currency,
       customer: s.customer,
+      customerId: null,
+      pointsEarned: 0,
+      pointsRedeemed: 0,
       scPwd: s.scPwd,
       lines,
       sum,
@@ -452,6 +459,9 @@ export class OfflineService {
       discountTotal: sum.discountTotal,
       cost: recorded.cost,
       payments: paid.applied.map((p) => ({ method: p.method, amount: p.amount })),
+      customerId: null,
+      pointsEarned: 0,
+      pointsRedeemed: 0,
     });
     return {
       clientUuid: s.clientUuid,

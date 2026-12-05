@@ -1,7 +1,7 @@
 import { Body, Controller, Get, Inject, Injectable, Param, Post, Query, Req } from '@nestjs/common';
 import {
   formatDocNo,
-  PAYMENT_METHODS,
+  TENDER_METHODS,
   type XReading,
   type ZReading,
   zReadingQuery,
@@ -19,7 +19,7 @@ import { ZodPipe } from '../common/zod.pipe.js';
 import { idCursor } from '../inventory/ledger.js';
 import { businessDate, iso, loadSettings, loadTerminal, nextPosNumber, POS } from './common.js';
 
-type Method = (typeof PAYMENT_METHODS)[number];
+type Method = (typeof TENDER_METHODS)[number];
 
 export interface Totals {
   currency: string;
@@ -86,8 +86,15 @@ export async function readingTotals(
       select p.method, p.amount from sale_payments p join sales s on s.id = p.sale_id
       where s.tenant_id = ${ctx.tenantId}::uuid and s.status = 'completed' and ${saleScope}
       union all
-      select r.refund_method, -r.refund_total from sale_returns r
+      select r.refund_method, -(r.refund_total - r.points_refund - r.account_refund) from sale_returns r
       where r.tenant_id = ${ctx.tenantId}::uuid and ${returnScope}
+        and (r.refund_total = 0 or r.refund_total > r.points_refund + r.account_refund)
+      union all
+      select 'points', -r.points_refund from sale_returns r
+      where r.tenant_id = ${ctx.tenantId}::uuid and r.points_refund > 0 and ${returnScope}
+      union all
+      select 'account', -r.account_refund from sale_returns r
+      where r.tenant_id = ${ctx.tenantId}::uuid and r.account_refund > 0 and ${returnScope}
     ) x group by method`);
   const n = (v: string | null | undefined) => Number(v ?? 0);
   const byMethod = new Map(pays.map((p) => [p.method, n(p.amount)]));
@@ -110,7 +117,7 @@ export async function readingTotals(
     vatAmount: n(s.vat) - n(r.vat),
     vatExemptSales: n(s.exempt) - n(r.exempt),
     zeroRatedSales: n(s.zero) - n(r.zero),
-    payments: PAYMENT_METHODS.filter((m) => byMethod.has(m)).map((m) => ({
+    payments: TENDER_METHODS.filter((m) => byMethod.has(m)).map((m) => ({
       method: m,
       amount: byMethod.get(m)!,
     })),
@@ -123,7 +130,7 @@ export async function cashOf(tx: Tx, ctx: TenantCtx, sessionId: string) {
     select cs.opening_float as float,
            (select coalesce(sum(p.amount), 0) from sale_payments p join sales s on s.id = p.sale_id
              where s.session_id = cs.id and s.status = 'completed' and p.method = 'cash') as cash_sales,
-           (select coalesce(sum(r.refund_total), 0) from sale_returns r
+           (select coalesce(sum(r.refund_total - r.points_refund - r.account_refund), 0) from sale_returns r
              where r.session_id = cs.id and r.refund_method = 'cash') as cash_refunds,
            (select coalesce(sum(m.amount), 0) from cash_movements m where m.session_id = cs.id and m.kind = 'pay_in') as pay_ins,
            (select coalesce(sum(m.amount), 0) from cash_movements m where m.session_id = cs.id and m.kind = 'pay_out') as pay_outs

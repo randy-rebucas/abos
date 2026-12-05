@@ -10,7 +10,7 @@ import { Alert, BackLink, Badge, Button, Card, Facts, Loading, PageHeader, Table
 import { api, errorMessage } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
 import { formatDateTime, formatMoney, formatQty } from '@/lib/format';
-import { PAYMENT_LABELS } from '@/lib/pos';
+import { refundSplit } from '@/lib/pos';
 
 export default function SaleReturnPage() {
   const { id } = useParams<{ id: string }>();
@@ -57,7 +57,10 @@ export default function SaleReturnPage() {
           <Facts
             items={[
               ['Refund', <span className="font-semibold">{money(r.refundTotal)}</span>],
-              ['Method', PAYMENT_LABELS[r.refundMethod]],
+              ['Paid back', refundSplit(r, money)],
+              ...(r.pointsReversed > 0
+                ? ([['Points earned taken back', String(r.pointsReversed)]] as [string, string][])
+                : []),
               ['Reference', r.refundReference ?? '—'],
               [
                 'Original invoice',

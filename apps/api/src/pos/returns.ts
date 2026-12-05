@@ -16,6 +16,7 @@ import type { AppRequest } from '../common/request.js';
 import { type TenantCtx, TenantScope } from '../common/tenant-scope.js';
 import { ZodPipe } from '../common/zod.pipe.js';
 import { LedgerService, qtyText, toMilli } from '../inventory/ledger.js';
+import { postAccount, postPoints } from '../crm/common.js';
 import { iso, loadSettings, loadTerminal, lockKey, nextPosNumber, openSessionOf, POS } from './common.js';
 import { openShortfalls } from './exceptions.js';
 import { mulDiv, refundShare } from './pricing.js';
@@ -45,8 +46,6 @@ export class ReturnsService {
         const settings = await loadSettings(tx, ctx);
         if (!settings.paymentMethods.includes(input.refundMethod))
           throw new AppError('payment_invalid', `${input.refundMethod} is not accepted here.`);
-        if (REFERENCE_REQUIRED.includes(input.refundMethod) && !input.refundReference)
-          throw new AppError('payment_invalid', 'Enter the reference number for this refund.');
         if (new Set(input.lines.map((l) => l.saleLineId)).size !== input.lines.length)
           throw new AppError('validation_failed', 'List each sale line once.');
 
@@ -108,16 +107,22 @@ export class ReturnsService {
           return { input: i, line: l, milli, share };
         });
         const sum = (f: (p: (typeof planned)[number]) => number) => planned.reduce((a, p) => a + f(p), 0);
+        const refundTotal = sum((p) => p.share.net);
+        const split = await refundSplit(tx, ctx, input.saleId, refundTotal);
+        const byMethod = refundTotal - split.pointsRefund - split.accountRefund;
+        if (byMethod > 0 && REFERENCE_REQUIRED.includes(input.refundMethod) && !input.refundReference)
+          throw new AppError('payment_invalid', 'Enter the reference number for this refund.');
 
         const returnNo = await nextPosNumber(tx, terminal.id, 'return');
         const rows = await tx.execute<{ id: string }>(sql`
           insert into sale_returns (tenant_id, sale_id, terminal_id, session_id, branch_id, warehouse_id, return_no,
-            reason, refund_method, refund_reference, refund_total, vatable_sales, vat_amount, vat_exempt_sales,
+            reason, refund_method, refund_reference, refund_total, points_refund, points_returned, account_refund,
+            points_reversed, vatable_sales, vat_amount, vat_exempt_sales,
             zero_rated_sales, created_by)
           values (${ctx.tenantId}::uuid, ${input.saleId}::uuid, ${terminal.id}::uuid, ${session.id}::uuid,
             ${terminal.branch_id}::uuid, ${terminal.warehouse_id}::uuid, ${returnNo}, ${input.reason},
-            ${input.refundMethod}, ${input.refundReference}, ${sum((p) => p.share.net)},
-            ${sum((p) => p.share.vatable)}, ${sum((p) => p.share.vat)}, ${sum((p) => p.share.vatExempt)},
+            ${input.refundMethod}, ${input.refundReference}, ${refundTotal}, ${split.pointsRefund},
+            ${split.pointsReturned}, ${split.accountRefund}, ${split.pointsReversed}, ${sum((p) => p.share.vatable)}, ${sum((p) => p.share.vat)}, ${sum((p) => p.share.vatExempt)},
             ${sum((p) => p.share.zeroRated)}, ${ctx.userId}::uuid)
           returning id`);
         const returnId = rows[0]!.id;
@@ -143,7 +148,34 @@ export class ReturnsService {
           });
         }
 
-        const refundTotal = sum((p) => p.share.net);
+        // Give points back, take back points earned, and credit the account charge (ADR-024).
+        if (split.customerId) {
+          if (split.pointsReturned > 0)
+            await postPoints(tx, {
+              customerId: split.customerId,
+              kind: 'redeem_refund',
+              points: split.pointsReturned,
+              saleId: input.saleId,
+              returnId,
+            });
+          if (split.pointsReversed > 0)
+            await postPoints(tx, {
+              customerId: split.customerId,
+              kind: 'earn_reversal',
+              points: -split.pointsReversed,
+              saleId: input.saleId,
+              returnId,
+            });
+          if (split.accountRefund > 0)
+            await postAccount(tx, {
+              customerId: split.customerId,
+              kind: 'return_credit',
+              amount: -split.accountRefund,
+              returnId,
+              appliesTo: split.chargeId,
+            });
+        }
+
         await appendAudit(tx, {
           tenantId: ctx.tenantId,
           actorUserId: ctx.userId,
@@ -155,6 +187,9 @@ export class ReturnsService {
             saleId: input.saleId,
             refundTotal,
             refundMethod: input.refundMethod,
+            pointsRefund: split.pointsRefund,
+            accountRefund: split.accountRefund,
+            pointsReversed: split.pointsReversed,
             lines: planned.length,
           },
           ip: ctx.ip,
@@ -167,6 +202,9 @@ export class ReturnsService {
           vatAmount: sum((p) => p.share.vat),
           refundMethod: input.refundMethod,
           restockValue,
+          pointsRefund: split.pointsRefund,
+          accountRefund: split.accountRefund,
+          pointsReversed: split.pointsReversed,
         });
         return this.load(tx, ctx, returnId);
       },
@@ -289,7 +327,24 @@ export class ReturnsService {
         zeroRatedSales: r.zeroRatedSales,
         total: r.refundTotal,
       },
-      payments: [{ method: r.refundMethod, amount: r.refundTotal, reference: r.refundReference }],
+      payments: [
+        ...(r.pointsRefund > 0
+          ? [{ method: 'points' as const, amount: r.pointsRefund, reference: null }]
+          : []),
+        ...(r.accountRefund > 0
+          ? [{ method: 'account' as const, amount: r.accountRefund, reference: null }]
+          : []),
+        ...(r.refundTotal - r.pointsRefund - r.accountRefund > 0 || r.refundTotal === 0
+          ? [
+              {
+                method: r.refundMethod,
+                amount: r.refundTotal - r.pointsRefund - r.accountRefund,
+                reference: r.refundReference,
+              },
+            ]
+          : []),
+      ],
+      loyalty: null,
       tendered: r.refundTotal,
       change: 0,
       voided: false,
@@ -311,6 +366,10 @@ export class ReturnsService {
       refund_method: SaleReturn['refundMethod'];
       refund_reference: string | null;
       refund_total: string;
+      points_refund: string;
+      points_returned: number;
+      account_refund: string;
+      points_reversed: number;
       vatable_sales: string;
       vat_amount: string;
       vat_exempt_sales: string;
@@ -319,7 +378,8 @@ export class ReturnsService {
       created_by_name: string | null;
     }>(sql`
       select r.id, r.return_no, r.sale_id, s.invoice_no, r.terminal_id, t.code as terminal_code, r.session_id,
-             r.reason, s.currency, r.refund_method, r.refund_reference, r.refund_total, r.vatable_sales,
+             r.reason, s.currency, r.refund_method, r.refund_reference, r.refund_total, r.points_refund, r.points_returned,
+             r.account_refund, r.points_reversed, r.vatable_sales,
              r.vat_amount, r.vat_exempt_sales, r.zero_rated_sales, r.created_at, u.name as created_by_name
       from sale_returns r
       join sales s on s.id = r.sale_id
@@ -356,6 +416,10 @@ export class ReturnsService {
       refundMethod: r.refund_method,
       refundReference: r.refund_reference,
       refundTotal: Number(r.refund_total),
+      pointsRefund: Number(r.points_refund),
+      pointsReturned: r.points_returned,
+      accountRefund: Number(r.account_refund),
+      pointsReversed: r.points_reversed,
       vatableSales: Number(r.vatable_sales),
       vatAmount: Number(r.vat_amount),
       vatExemptSales: Number(r.vat_exempt_sales),
@@ -375,6 +439,74 @@ export class ReturnsService {
       createdByName: r.created_by_name,
     };
   }
+}
+
+/**
+ * How a refund goes back when the sale had a customer (ADR-024): first as points, up to the points
+ * paid on the sale and not yet given back (whole points only); then to the customer's account, up to
+ * what is still open on the sale's charge; the rest by the refund method. Points earned on the sale
+ * are taken back in proportion to everything refunded so far, so a full return takes them all back.
+ */
+async function refundSplit(tx: Tx, ctx: TenantCtx, saleId: string, refundTotal: number) {
+  const rows = await tx.execute<{
+    customer_id: string | null;
+    total: string;
+    points_earned: number;
+    points_redeemed: number;
+    points_paid: string;
+    refunded: string;
+    points_refunded: string;
+    points_reversed: string;
+    charge_id: string | null;
+  }>(sql`
+    select s.customer_id, s.total, s.points_earned, s.points_redeemed,
+           (select coalesce(sum(p.amount), 0) from sale_payments p where p.sale_id = s.id and p.method = 'points') as points_paid,
+           (select coalesce(sum(r.refund_total), 0) from sale_returns r where r.sale_id = s.id) as refunded,
+           (select coalesce(sum(r.points_refund), 0) from sale_returns r where r.sale_id = s.id) as points_refunded,
+           (select coalesce(sum(r.points_reversed), 0) from sale_returns r where r.sale_id = s.id) as points_reversed,
+           (select e.id from customer_account_entries e where e.sale_id = s.id and e.kind = 'charge') as charge_id
+    from sales s where s.tenant_id = ${ctx.tenantId}::uuid and s.id = ${saleId}::uuid`);
+  const s = rows[0]!;
+  const none = {
+    customerId: null,
+    chargeId: null,
+    pointsRefund: 0,
+    pointsReturned: 0,
+    accountRefund: 0,
+    pointsReversed: 0,
+  };
+  if (!s.customer_id) return none;
+
+  let pointsReturned = 0;
+  let pointsRefund = 0;
+  if (s.points_redeemed > 0) {
+    const unit = Number(s.points_paid) / s.points_redeemed;
+    const left = Number(s.points_paid) - Number(s.points_refunded);
+    pointsReturned = Math.floor(Math.min(refundTotal, left) / unit);
+    pointsRefund = pointsReturned * unit;
+  }
+  let accountRefund = 0;
+  if (s.charge_id) {
+    const open = await tx.execute<{ o: string }>(sql`select app_account_open(${s.charge_id}::uuid) as o`);
+    accountRefund = Math.max(0, Math.min(refundTotal - pointsRefund, Number(open[0]!.o)));
+  }
+  let pointsReversed = 0;
+  const total = Number(s.total);
+  if (s.points_earned > 0 && total > 0) {
+    const cumulative = Math.min(
+      s.points_earned,
+      mulDiv(s.points_earned, Number(s.refunded) + refundTotal, total),
+    );
+    pointsReversed = Math.max(0, cumulative - Number(s.points_reversed));
+  }
+  return {
+    customerId: s.customer_id,
+    chargeId: s.charge_id,
+    pointsRefund,
+    pointsReturned,
+    accountRefund,
+    pointsReversed,
+  };
 }
 
 interface LineRow extends Record<string, unknown> {

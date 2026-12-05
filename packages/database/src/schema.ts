@@ -1799,6 +1799,186 @@ export const promotions = pgTable(
 );
 
 /** A completed sale (BIR sales invoice). Insert-only, except that it can be voided once. */
+// Customers (Milestone 5a, ADR-024) --------------------------------------------------------------
+
+/** Wholesale price lists (spec §2 B): a price per variant, with volume tiers by minimum quantity. */
+export const priceLists = pgTable(
+  'price_lists',
+  {
+    id: id(),
+    tenantId: tenantRef(),
+    name: text('name').notNull(),
+    description: text('description'),
+    status: text('status').notNull().default('active'),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [
+    unique('price_lists_tenant_id_key').on(t.tenantId, t.id),
+    unique('price_lists_tenant_name_key').on(t.tenantId, t.name),
+    check('price_lists_status_check', sql`${t.status} in ('active','archived')`),
+  ],
+);
+
+export const priceListItems = pgTable(
+  'price_list_items',
+  {
+    id: id(),
+    tenantId: tenantRef(),
+    priceListId: uuid('price_list_id').notNull(),
+    variantId: uuid('variant_id').notNull(),
+    minQuantity: qty('min_quantity').notNull().default('1'),
+    price: money('price').notNull(),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [
+    unique('price_list_items_tenant_id_key').on(t.tenantId, t.id),
+    unique('price_list_items_tier_key').on(t.priceListId, t.variantId, t.minQuantity),
+    index('price_list_items_variant_idx').on(t.tenantId, t.variantId),
+    foreignKey({
+      name: 'price_list_items_list_fk',
+      columns: [t.tenantId, t.priceListId],
+      foreignColumns: [priceLists.tenantId, priceLists.id],
+    }).onDelete('cascade'),
+    foreignKey({
+      name: 'price_list_items_variant_fk',
+      columns: [t.tenantId, t.variantId],
+      foreignColumns: [productVariants.tenantId, productVariants.id],
+    }),
+    check('price_list_items_amounts_check', sql`${t.price} >= 0 and ${t.minQuantity} > 0`),
+  ],
+);
+
+export const customers = pgTable(
+  'customers',
+  {
+    id: id(),
+    tenantId: tenantRef(),
+    code: text('code').notNull(),
+    name: text('name').notNull(),
+    kind: text('kind').notNull().default('individual'),
+    contactName: text('contact_name'),
+    email: text('email'),
+    phone: text('phone'),
+    tin: text('tin'),
+    classification: text('classification').notNull().default('retail'),
+    preferredChannel: text('preferred_channel').notNull().default('none'),
+    marketingOptIn: boolean('marketing_opt_in').notNull().default(false),
+    marketingOptInAt: timestamp('marketing_opt_in_at', { withTimezone: true }),
+    notes: text('notes'),
+    priceListId: uuid('price_list_id'),
+    /** Null: no credit. */
+    creditLimit: money('credit_limit'),
+    paymentTermsDays: integer('payment_terms_days').notNull().default(0),
+    creditHold: boolean('credit_hold').notNull().default(false),
+    status: text('status').notNull().default('active'),
+    createdBy: userRef('created_by'),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [
+    unique('customers_tenant_id_key').on(t.tenantId, t.id),
+    unique('customers_tenant_code_key').on(t.tenantId, t.code),
+    unique('customers_tenant_email_key').on(t.tenantId, t.email),
+    index('customers_name_idx').on(t.tenantId, t.name),
+    index('customers_phone_idx').on(t.tenantId, t.phone),
+    foreignKey({
+      name: 'customers_price_list_fk',
+      columns: [t.tenantId, t.priceListId],
+      foreignColumns: [priceLists.tenantId, priceLists.id],
+    }),
+    check('customers_kind_check', sql`${t.kind} in ('individual','business')`),
+    check(
+      'customers_classification_check',
+      sql`${t.classification} in ('retail','wholesale','vip','breeder','reseller','other')`,
+    ),
+    check(
+      'customers_channel_check',
+      sql`${t.preferredChannel} in ('none','email','sms','phone','messenger')`,
+    ),
+    check('customers_status_check', sql`${t.status} in ('active','archived')`),
+    check(
+      'customers_credit_check',
+      sql`coalesce(${t.creditLimit}, 0) >= 0 and ${t.paymentTermsDays} between 0 and 365`,
+    ),
+    check('customers_email_check', sql`${t.email} is null or ${t.email} = lower(${t.email})`),
+  ],
+);
+
+export const customerAddresses = pgTable(
+  'customer_addresses',
+  {
+    id: id(),
+    tenantId: tenantRef(),
+    customerId: uuid('customer_id').notNull(),
+    label: text('label'),
+    line1: text('line1').notNull(),
+    line2: text('line2'),
+    city: text('city'),
+    province: text('province'),
+    postalCode: text('postal_code'),
+    country: char('country', { length: 2 }).notNull().default('PH'),
+    isDefault: boolean('is_default').notNull().default(false),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [
+    unique('customer_addresses_tenant_id_key').on(t.tenantId, t.id),
+    index('customer_addresses_customer_idx').on(t.tenantId, t.customerId),
+    uniqueIndex('customer_addresses_one_default')
+      .on(t.customerId)
+      .where(sql`${t.isDefault}`),
+    foreignKey({
+      name: 'customer_addresses_customer_fk',
+      columns: [t.tenantId, t.customerId],
+      foreignColumns: [customers.tenantId, customers.id],
+    }).onDelete('cascade'),
+  ],
+);
+
+/**
+ * Each customer's loyalty points and amount owed, kept by app_post_points() and app_post_account()
+ * in the same transaction as the ledger row (ADR-024). The application role only reads it.
+ */
+export const customerBalances = pgTable(
+  'customer_balances',
+  {
+    customerId: uuid('customer_id').primaryKey(),
+    tenantId: tenantRef(),
+    points: bigint('points', { mode: 'number' }).notNull().default(0),
+    account: money('account').notNull().default(0),
+    updatedAt: updatedAt(),
+  },
+  (t) => [
+    foreignKey({
+      name: 'customer_balances_customer_fk',
+      columns: [t.tenantId, t.customerId],
+      foreignColumns: [customers.tenantId, customers.id],
+    }),
+  ],
+);
+
+export const loyaltySettings = pgTable(
+  'loyalty_settings',
+  {
+    tenantId: tenantRef().primaryKey(),
+    enabled: boolean('enabled').notNull().default(false),
+    earnAmount: money('earn_amount').notNull().default(10000),
+    pointValue: money('point_value').notNull().default(100),
+    expiryMonths: integer('expiry_months'),
+    minRedeemPoints: integer('min_redeem_points').notNull().default(0),
+    updatedAt: updatedAt(),
+  },
+  (t) => [
+    check(
+      'loyalty_settings_values_check',
+      sql`${t.earnAmount} > 0 and ${t.pointValue} > 0 and ${t.minRedeemPoints} >= 0
+        and (${t.expiryMonths} is null or ${t.expiryMonths} between 1 and 120)`,
+    ),
+  ],
+);
+
 export const sales = pgTable(
   'sales',
   {
@@ -1810,9 +1990,12 @@ export const sales = pgTable(
     warehouseId: uuid('warehouse_id').notNull(),
     invoiceNo: bigint('invoice_no', { mode: 'number' }).notNull(),
     currency: char('currency', { length: 3 }).notNull(),
+    customerId: uuid('customer_id'),
     customerName: text('customer_name'),
     customerTin: text('customer_tin'),
     customerAddress: text('customer_address'),
+    pointsEarned: integer('points_earned').notNull().default(0),
+    pointsRedeemed: integer('points_redeemed').notNull().default(0),
     scPwdKind: text('sc_pwd_kind'),
     scPwdIdNumber: text('sc_pwd_id_number'),
     scPwdName: text('sc_pwd_name'),
@@ -1845,6 +2028,12 @@ export const sales = pgTable(
     unique('sales_invoice_key').on(t.terminalId, t.invoiceNo),
     index('sales_session_idx').on(t.sessionId),
     index('sales_branch_idx').on(t.tenantId, t.branchId, t.id),
+    index('sales_customer_idx').on(t.tenantId, t.customerId, t.id),
+    foreignKey({
+      name: 'sales_customer_fk',
+      columns: [t.tenantId, t.customerId],
+      foreignColumns: [customers.tenantId, customers.id],
+    }),
     foreignKey({
       name: 'sales_terminal_fk',
       columns: [t.tenantId, t.terminalId],
@@ -1874,6 +2063,11 @@ export const sales = pgTable(
         and ${t.tendered} - ${t.change} = ${t.total} and ${t.change} >= 0`,
     ),
     check('sales_void_check', sql`(${t.status} = 'voided') = (${t.voidedAt} is not null)`),
+    check(
+      'sales_points_check',
+      sql`${t.pointsEarned} >= 0 and ${t.pointsRedeemed} >= 0
+        and (${t.customerId} is not null or (${t.pointsEarned} = 0 and ${t.pointsRedeemed} = 0))`,
+    ),
   ],
 );
 
@@ -1892,6 +2086,7 @@ export const saleLines = pgTable(
     gross: money('gross').notNull(),
     discountKind: text('discount_kind').notNull(),
     promotionId: uuid('promotion_id'),
+    priceListId: uuid('price_list_id'),
     discount: money('discount').notNull(),
     vatExemption: money('vat_exemption').notNull(),
     net: money('net').notNull(),
@@ -1920,6 +2115,11 @@ export const saleLines = pgTable(
       name: 'sale_lines_promotion_fk',
       columns: [t.tenantId, t.promotionId],
       foreignColumns: [promotions.tenantId, promotions.id],
+    }),
+    foreignKey({
+      name: 'sale_lines_price_list_fk',
+      columns: [t.tenantId, t.priceListId],
+      foreignColumns: [priceLists.tenantId, priceLists.id],
     }),
     check('sale_lines_discount_kind_check', sql`${t.discountKind} in ('none','promotion','manual','sc_pwd')`),
     check('sale_lines_tax_class_check', sql`${t.taxClass} in ('vat','vat_exempt','zero_rated')`),
@@ -1953,7 +2153,7 @@ export const salePayments = pgTable(
     }),
     check(
       'sale_payments_method_check',
-      sql`${t.method} in ('cash','card','gcash','maya','qrph','bank_transfer','other')`,
+      sql`${t.method} in ('cash','card','gcash','maya','qrph','bank_transfer','other','points','account')`,
     ),
     check(
       'sale_payments_amount_check',
@@ -1977,6 +2177,11 @@ export const saleReturns = pgTable(
     refundMethod: text('refund_method').notNull(),
     refundReference: text('refund_reference'),
     refundTotal: money('refund_total').notNull(),
+    /** Parts of refund_total given back as points and to the customer's account (ADR-024). */
+    pointsRefund: money('points_refund').notNull().default(0),
+    pointsReturned: integer('points_returned').notNull().default(0),
+    accountRefund: money('account_refund').notNull().default(0),
+    pointsReversed: integer('points_reversed').notNull().default(0),
     vatableSales: money('vatable_sales').notNull(),
     vatAmount: money('vat_amount').notNull(),
     vatExemptSales: money('vat_exempt_sales').notNull(),
@@ -1985,6 +2190,12 @@ export const saleReturns = pgTable(
     createdAt: createdAt(),
   },
   (t) => [
+    check(
+      'sale_returns_split_check',
+      sql`${t.pointsRefund} >= 0 and ${t.accountRefund} >= 0 and ${t.pointsReturned} >= 0 and ${t.pointsReversed} >= 0
+        and ${t.pointsRefund} + ${t.accountRefund} <= ${t.refundTotal}
+        and (${t.pointsRefund} = 0) = (${t.pointsReturned} = 0)`,
+    ),
     unique('sale_returns_tenant_id_key').on(t.tenantId, t.id),
     unique('sale_returns_number_key').on(t.terminalId, t.returnNo),
     index('sale_returns_sale_idx').on(t.saleId),
@@ -2257,5 +2468,192 @@ export const eJournalFiles = pgTable(
     }),
     check('e_journal_files_format_check', sql`${t.format} in ('txt','csv')`),
     check('e_journal_files_key_check', sql`${t.storageKey} like 'tenants/' || ${t.tenantId} || '/%'`),
+  ],
+);
+
+// Customer ledgers (Milestone 5a, ADR-024) ---------------------------------------------------------
+
+/** Loyalty points, insert-only; written only by app_post_points(). */
+export const loyaltyTransactions = pgTable(
+  'loyalty_transactions',
+  {
+    id: id(),
+    tenantId: tenantRef(),
+    customerId: uuid('customer_id').notNull(),
+    kind: text('kind').notNull(),
+    points: bigint('points', { mode: 'number' }).notNull(),
+    saleId: uuid('sale_id'),
+    returnId: uuid('return_id'),
+    reason: text('reason'),
+    expiresAt: timestamp('expires_at', { withTimezone: true }),
+    createdBy: userRef('created_by'),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    unique('loyalty_transactions_tenant_id_key').on(t.tenantId, t.id),
+    index('loyalty_transactions_customer_idx').on(t.tenantId, t.customerId, t.id),
+    index('loyalty_transactions_sale_idx').on(t.saleId),
+    foreignKey({
+      name: 'loyalty_transactions_customer_fk',
+      columns: [t.tenantId, t.customerId],
+      foreignColumns: [customers.tenantId, customers.id],
+    }),
+    foreignKey({
+      name: 'loyalty_transactions_sale_fk',
+      columns: [t.tenantId, t.saleId],
+      foreignColumns: [sales.tenantId, sales.id],
+    }),
+    foreignKey({
+      name: 'loyalty_transactions_return_fk',
+      columns: [t.tenantId, t.returnId],
+      foreignColumns: [saleReturns.tenantId, saleReturns.id],
+    }),
+    check(
+      'loyalty_transactions_kind_check',
+      sql`(${t.kind} in ('earn','redeem_refund','opening') and ${t.points} > 0)
+        or (${t.kind} in ('redeem','earn_reversal','expiry') and ${t.points} < 0)
+        or (${t.kind} = 'adjustment' and ${t.points} <> 0)`,
+    ),
+    check(
+      'loyalty_transactions_source_check',
+      sql`(${t.kind} in ('earn','redeem') and ${t.saleId} is not null)
+        or (${t.kind} in ('earn_reversal','redeem_refund') and ${t.saleId} is not null)
+        or (${t.kind} in ('adjustment','opening','expiry') and ${t.saleId} is null and ${t.returnId} is null)`,
+    ),
+  ],
+);
+
+/** Collections: a customer paying what they owe (spec §3.11 accounts receivable). */
+export const customerPayments = pgTable(
+  'customer_payments',
+  {
+    id: id(),
+    tenantId: tenantRef(),
+    number: text('number').notNull(),
+    customerId: uuid('customer_id').notNull(),
+    branchId: uuid('branch_id'),
+    receivedOn: date('received_on').notNull(),
+    method: text('method').notNull(),
+    reference: text('reference'),
+    amount: money('amount').notNull(),
+    note: text('note'),
+    status: text('status').notNull().default('posted'),
+    voidedAt: timestamp('voided_at', { withTimezone: true }),
+    voidedBy: userRef('voided_by'),
+    voidReason: text('void_reason'),
+    createdBy: userRef('created_by'),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    unique('customer_payments_tenant_id_key').on(t.tenantId, t.id),
+    unique('customer_payments_number_key').on(t.tenantId, t.number),
+    index('customer_payments_customer_idx').on(t.tenantId, t.customerId, t.id),
+    foreignKey({
+      name: 'customer_payments_customer_fk',
+      columns: [t.tenantId, t.customerId],
+      foreignColumns: [customers.tenantId, customers.id],
+    }),
+    foreignKey({
+      name: 'customer_payments_branch_fk',
+      columns: [t.tenantId, t.branchId],
+      foreignColumns: [branches.tenantId, branches.id],
+    }),
+    check(
+      'customer_payments_method_check',
+      sql`${t.method} in ('cash','card','gcash','maya','qrph','bank_transfer','check','other')`,
+    ),
+    check('customer_payments_amount_check', sql`${t.amount} > 0`),
+    check('customer_payments_status_check', sql`${t.status} in ('posted','voided')`),
+    check('customer_payments_void_check', sql`(${t.status} = 'voided') = (${t.voidedAt} is not null)`),
+  ],
+);
+
+/** What each customer owes, insert-only; written only by app_post_account(). */
+export const customerAccountEntries = pgTable(
+  'customer_account_entries',
+  {
+    id: id(),
+    tenantId: tenantRef(),
+    customerId: uuid('customer_id').notNull(),
+    kind: text('kind').notNull(),
+    /** Positive: owes more. Negative: owes less. */
+    amount: money('amount').notNull(),
+    saleId: uuid('sale_id'),
+    returnId: uuid('return_id'),
+    paymentId: uuid('payment_id'),
+    appliesToEntryId: uuid('applies_to_entry_id'),
+    dueDate: date('due_date'),
+    reason: text('reason'),
+    createdBy: userRef('created_by'),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    unique('customer_account_entries_tenant_id_key').on(t.tenantId, t.id),
+    index('customer_account_entries_customer_idx').on(t.tenantId, t.customerId, t.id),
+    index('customer_account_entries_applies_idx').on(t.appliesToEntryId),
+    index('customer_account_entries_sale_idx').on(t.saleId),
+    foreignKey({
+      name: 'customer_account_entries_customer_fk',
+      columns: [t.tenantId, t.customerId],
+      foreignColumns: [customers.tenantId, customers.id],
+    }),
+    foreignKey({
+      name: 'customer_account_entries_sale_fk',
+      columns: [t.tenantId, t.saleId],
+      foreignColumns: [sales.tenantId, sales.id],
+    }),
+    foreignKey({
+      name: 'customer_account_entries_return_fk',
+      columns: [t.tenantId, t.returnId],
+      foreignColumns: [saleReturns.tenantId, saleReturns.id],
+    }),
+    foreignKey({
+      name: 'customer_account_entries_payment_fk',
+      columns: [t.tenantId, t.paymentId],
+      foreignColumns: [customerPayments.tenantId, customerPayments.id],
+    }),
+    foreignKey({
+      name: 'customer_account_entries_applies_fk',
+      columns: [t.tenantId, t.appliesToEntryId],
+      foreignColumns: [t.tenantId, t.id],
+    }),
+    check(
+      'customer_account_entries_kind_check',
+      sql`(${t.kind} = 'charge' and ${t.amount} > 0 and ${t.saleId} is not null and ${t.dueDate} is not null)
+        or (${t.kind} = 'void' and ${t.amount} < 0 and ${t.saleId} is not null and ${t.appliesToEntryId} is not null)
+        or (${t.kind} = 'return_credit' and ${t.amount} < 0 and ${t.returnId} is not null and ${t.appliesToEntryId} is not null)
+        or (${t.kind} = 'payment' and ${t.amount} < 0 and ${t.paymentId} is not null)
+        or (${t.kind} = 'payment_void' and ${t.amount} > 0 and ${t.paymentId} is not null)
+        or (${t.kind} in ('adjustment','opening') and ${t.amount} > 0 and ${t.dueDate} is not null and ${t.appliesToEntryId} is null)
+        or (${t.kind} = 'adjustment' and ${t.amount} < 0 and ${t.appliesToEntryId} is not null)`,
+    ),
+  ],
+);
+
+/** Which open items a collection settled. Insert-only; a voided payment's allocations stop counting. */
+export const customerPaymentAllocations = pgTable(
+  'customer_payment_allocations',
+  {
+    id: id(),
+    tenantId: tenantRef(),
+    paymentId: uuid('payment_id').notNull(),
+    entryId: uuid('entry_id').notNull(),
+    amount: money('amount').notNull(),
+  },
+  (t) => [
+    unique('customer_payment_allocations_tenant_id_key').on(t.tenantId, t.id),
+    unique('customer_payment_allocations_key').on(t.paymentId, t.entryId),
+    index('customer_payment_allocations_entry_idx').on(t.entryId),
+    foreignKey({
+      name: 'customer_payment_allocations_payment_fk',
+      columns: [t.tenantId, t.paymentId],
+      foreignColumns: [customerPayments.tenantId, customerPayments.id],
+    }),
+    foreignKey({
+      name: 'customer_payment_allocations_entry_fk',
+      columns: [t.tenantId, t.entryId],
+      foreignColumns: [customerAccountEntries.tenantId, customerAccountEntries.id],
+    }),
+    check('customer_payment_allocations_amount_check', sql`${t.amount} > 0`),
   ],
 );

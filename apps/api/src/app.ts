@@ -10,6 +10,10 @@ import { AuditController, AuditService } from './audit/audit.js';
 import { RolesController, RolesService } from './access/roles.js';
 import { BillingController, BillingService } from './billing/entitlements.js';
 import { CategoriesController, CategoriesService } from './catalog/categories.js';
+import { AccountsController, AccountsService } from './crm/accounts.js';
+import { CustomersController, CustomersService } from './crm/customers.js';
+import { LoyaltyController, LoyaltyService } from './crm/loyalty.js';
+import { PriceListsController, PriceListsService } from './crm/price-lists.js';
 import { ProductsController, ProductsService } from './catalog/products.js';
 import { AdjustmentsController, AdjustmentsService } from './inventory/adjustments.js';
 import { CountsController, CountsService } from './inventory/counts.js';
@@ -95,6 +99,10 @@ class AppModule {
         SupplierInvoicesController,
         PurchaseReturnsController,
         ImportsController,
+        CustomersController,
+        LoyaltyController,
+        AccountsController,
+        PriceListsController,
         PosSettingsController,
         OfflineController,
         ExceptionsController,
@@ -138,6 +146,10 @@ class AppModule {
         ReceiptsService,
         SupplierInvoicesService,
         PurchaseReturnsService,
+        CustomersService,
+        LoyaltyService,
+        AccountsService,
+        PriceListsService,
         ImportsService,
         PosSettingsService,
         TerminalsService,

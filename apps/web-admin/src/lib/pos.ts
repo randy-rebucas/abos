@@ -1,6 +1,6 @@
 'use client';
 
-import type { PAYMENT_METHODS, PosSettings, Terminal } from '@abos/contracts';
+import type { PAYMENT_METHODS, PosSettings, SaleReturn, Terminal, TenderMethod } from '@abos/contracts';
 import { useQuery } from '@tanstack/react-query';
 import { api, ApiError } from './api';
 import { DEFAULT_BRIDGE_URL } from './bridge';
@@ -8,7 +8,8 @@ import { useAuth } from './auth';
 
 export type PaymentMethod = (typeof PAYMENT_METHODS)[number];
 
-export const PAYMENT_LABELS: Record<PaymentMethod, string> = {
+/** Labels for every tender, including loyalty points and the customer's account (Milestone 5a). */
+export const PAYMENT_LABELS: Record<TenderMethod, string> = {
   cash: 'Cash',
   card: 'Card',
   gcash: 'GCash',
@@ -16,6 +17,8 @@ export const PAYMENT_LABELS: Record<PaymentMethod, string> = {
   qrph: 'QR Ph',
   bank_transfer: 'Bank transfer',
   other: 'Other',
+  points: 'Points',
+  account: 'Charged to account',
 };
 
 /** The tenant's tax and receipt settings (any member may read them). */
@@ -34,6 +37,17 @@ export function useTerminals() {
     queryKey: ['pos-terminals', tenantId],
     queryFn: () => api<{ items: Terminal[] }>('/pos/terminals'),
   });
+}
+
+/** Where a refund went: points first, then the customer's account, the rest by the refund method. */
+export function refundSplit(r: SaleReturn, money: (v: number) => string): string {
+  const byMethod = r.refundTotal - r.pointsRefund - r.accountRefund;
+  const parts: string[] = [];
+  if (r.pointsRefund > 0) parts.push(`${money(r.pointsRefund)} back as ${r.pointsReturned} points`);
+  if (r.accountRefund > 0) parts.push(`${money(r.accountRefund)} credited to account`);
+  if (byMethod > 0 || parts.length === 0)
+    parts.push(`${money(byMethod)} by ${PAYMENT_LABELS[r.refundMethod]}`);
+  return parts.join(' · ');
 }
 
 /** Any POS permission lets a member into the module; each page checks the one it needs. */
@@ -91,6 +105,15 @@ export function posErrorMessage(e: unknown): string {
         e.message ||
         'Some invoice numbers of this terminal are not on a synced sale yet. Sync the till, or cancel the numbers that will never be used.'
       );
+    case 'points_insufficient':
+      return e.message || 'The customer does not have enough points for that. Lower the points payment.';
+    case 'credit_unavailable':
+      return (
+        e.message ||
+        'This customer cannot buy on account (no credit limit, or their account is on hold). Choose another payment.'
+      );
+    case 'credit_limit_exceeded':
+      return e.message || 'The amount charged to account is more than the customer’s available credit.';
     case 'network_error':
       return `${e.message} Nothing was lost: try again and the same request is sent.`;
     default:

@@ -71,6 +71,24 @@ export const PERMISSIONS = {
     module: 'pos',
     description: 'Set up terminals, tax and receipt settings, payment methods and promotions',
   },
+  'customers.read': {
+    module: 'crm',
+    description: 'See customers, their purchases, loyalty points, account balances and statements',
+  },
+  'customers.manage': {
+    module: 'crm',
+    description: 'Add and edit customers, their addresses and contact preferences, and import customers',
+  },
+  'customers.credit': {
+    module: 'crm',
+    description: 'Set credit limits, payment terms and holds, adjust account balances and void collections',
+  },
+  'customers.collect': { module: 'crm', description: 'Record customer payments against their accounts' },
+  'loyalty.manage': { module: 'crm', description: "Set the loyalty rules and adjust a customer's points" },
+  'price_lists.manage': {
+    module: 'crm',
+    description: 'Create and edit wholesale price lists and assign them to customers',
+  },
 } as const satisfies Record<string, { module: string; description: string }>;
 
 export type Permission = keyof typeof PERMISSIONS;
@@ -115,6 +133,12 @@ export const SYSTEM_ROLES = {
       'pos.z_reading',
       'pos.reconcile',
       'pos.manage',
+      'customers.read',
+      'customers.manage',
+      'customers.credit',
+      'customers.collect',
+      'loyalty.manage',
+      'price_lists.manage',
     ],
   },
   branch_manager: {
@@ -135,6 +159,9 @@ export const SYSTEM_ROLES = {
       'pos.refund',
       'pos.z_reading',
       'pos.reconcile',
+      'customers.read',
+      'customers.manage',
+      'customers.collect',
     ],
   },
   cashier: { name: 'Cashier', description: 'Sells at the POS', permissions: ['pos.sell'] },
@@ -163,7 +190,15 @@ export const SYSTEM_ROLES = {
   accountant: {
     name: 'Accountant',
     description: 'Reads finance and the audit log',
-    permissions: ['audit.read', 'billing.read', 'inventory.read', 'procurement.read', 'pos.read'],
+    permissions: [
+      'audit.read',
+      'billing.read',
+      'inventory.read',
+      'procurement.read',
+      'pos.read',
+      'customers.read',
+      'customers.collect',
+    ],
   },
 } as const satisfies Record<
   string,

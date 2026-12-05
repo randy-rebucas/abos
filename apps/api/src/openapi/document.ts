@@ -23,6 +23,7 @@ export interface RouteDoc {
     | 'procurement'
     | 'imports'
     | 'pos'
+    | 'customers'
     | 'platform'
     | 'system';
   /**
@@ -1389,6 +1390,164 @@ ROUTES.push(
   }),
 );
 
+// Milestone 5a: customers, loyalty, credit and price lists ------------------------------------------
+const crm = route('customers', 'crm');
+const wholesale = route('customers', 'wholesale');
+
+ROUTES.push(
+  crm('get', '/customers', 'Customers, searchable by name, code, email, phone or TIN', {
+    permission: 'customers.read',
+    query: c.customerQuery,
+    response: c.page(c.customerSummary),
+  }),
+  crm('post', '/customers', 'Add a customer', {
+    permission: 'customers.manage',
+    body: c.createCustomerRequest,
+    response: c.customer,
+  }),
+  crm('get', '/customers/{id}', 'A customer with addresses, credit, balances and purchase totals', {
+    permission: 'customers.read',
+    response: c.customer,
+  }),
+  crm('patch', '/customers/{id}', 'Edit, archive or move a customer to a price list', {
+    permission: ['customers.manage', 'price_lists.manage'],
+    body: c.updateCustomerRequest,
+    response: c.customer,
+  }),
+  wholesale('put', '/customers/{id}/credit', 'Set the credit limit, payment terms and credit hold', {
+    permission: 'customers.credit',
+    body: c.setCreditRequest,
+    response: c.customer,
+    status: 200,
+  }),
+  crm('post', '/customers/{id}/addresses', 'Add an address', {
+    permission: 'customers.manage',
+    body: c.addressRequest,
+    response: c.customer,
+  }),
+  crm('patch', '/customers/{id}/addresses/{addressId}', 'Edit an address or make it the default', {
+    permission: 'customers.manage',
+    body: c.updateAddressRequest,
+    response: c.customer,
+  }),
+  crm('delete', '/customers/{id}/addresses/{addressId}', 'Remove an address', {
+    permission: 'customers.manage',
+    status: 204,
+  }),
+  crm('get', '/pos/customers', 'Find a customer at the till, with points and available credit', {
+    permission: ['pos.sell', 'customers.read'],
+    query: c.posCustomerQuery,
+    response: z.object({ items: z.array(c.posCustomer) }),
+  }),
+  crm('post', '/pos/customers', 'Quickly add a customer at the till', {
+    permission: ['pos.sell', 'customers.manage'],
+    body: c.quickCustomerRequest,
+    response: c.posCustomer,
+  }),
+  crm('get', '/loyalty/settings', 'Loyalty programme: amount per point, point value, expiry', {
+    response: c.loyaltySettings,
+  }),
+  crm('put', '/loyalty/settings', 'Change the loyalty programme', {
+    permission: 'loyalty.manage',
+    body: c.updateLoyaltySettingsRequest,
+    response: c.loyaltySettings,
+  }),
+  crm('get', '/customers/{id}/loyalty', 'Points balance and history', {
+    permission: 'customers.read',
+    query: c.cursorQuery,
+    response: c.loyaltyAccount,
+  }),
+  crm('post', '/customers/{id}/loyalty/adjustments', 'Add or take away points by hand', {
+    permission: 'loyalty.manage',
+    body: c.loyaltyAdjustmentRequest,
+    response: c.loyaltyAccount,
+    status: 200,
+    idempotent: true,
+  }),
+  wholesale('get', '/customers/{id}/account', 'Account balance, open items and aging', {
+    permission: 'customers.read',
+    query: c.agingQuery,
+    response: c.customerAccount,
+  }),
+  wholesale('get', '/customers/{id}/account/statement', 'Statement of account for a period', {
+    permission: 'customers.read',
+    query: c.statementQuery,
+    response: c.statement,
+  }),
+  wholesale(
+    'post',
+    '/customers/{id}/account/adjustments',
+    'Opening balance, debit or write-off on an account',
+    {
+      permission: 'customers.credit',
+      body: c.accountAdjustmentRequest,
+      response: c.customerAccount,
+      status: 200,
+      idempotent: true,
+    },
+  ),
+  wholesale('get', '/customer-payments', 'Collections, newest first', {
+    permission: 'customers.read',
+    query: c.customerPaymentQuery,
+    response: c.page(c.customerPayment),
+  }),
+  wholesale(
+    'post',
+    '/customer-payments',
+    'Record a collection against open charges (oldest first unless given)',
+    {
+      permission: 'customers.collect',
+      body: c.customerPaymentRequest,
+      response: c.customerPayment,
+      idempotent: true,
+    },
+  ),
+  wholesale('get', '/customer-payments/{id}', 'A collection with its allocations', {
+    permission: 'customers.read',
+    response: c.customerPayment,
+  }),
+  wholesale('post', '/customer-payments/{id}/void', 'Void a collection; the charges it paid open again', {
+    permission: 'customers.credit',
+    body: c.voidCustomerPaymentRequest,
+    response: c.customerPayment,
+    status: 200,
+    idempotent: true,
+  }),
+  wholesale('get', '/receivables/aging', 'Receivables aging across customers', {
+    permission: 'customers.read',
+    query: c.agingQuery,
+    response: c.agingReport,
+  }),
+  wholesale('get', '/price-lists', 'Wholesale price lists', {
+    permission: ['customers.read', 'price_lists.manage'],
+    query: z.object({ status: c.customerStatus.optional() }),
+    response: z.object({ items: z.array(c.priceList) }),
+  }),
+  wholesale('post', '/price-lists', 'Create a price list', {
+    permission: 'price_lists.manage',
+    body: c.createPriceListRequest,
+    response: c.priceListDetail,
+  }),
+  wholesale('get', '/price-lists/{id}', 'A price list with its prices and volume tiers', {
+    permission: ['customers.read', 'price_lists.manage'],
+    response: c.priceListDetail,
+  }),
+  wholesale('patch', '/price-lists/{id}', 'Rename or archive a price list', {
+    permission: 'price_lists.manage',
+    body: c.updatePriceListRequest,
+    response: c.priceListDetail,
+  }),
+  wholesale('post', '/price-lists/{id}/items', 'Set the price of a variant at a minimum quantity', {
+    permission: 'price_lists.manage',
+    body: c.setPriceListItemRequest,
+    response: c.priceListDetail,
+  }),
+  wholesale('delete', '/price-lists/{id}/items/{itemId}', 'Remove a price from a list', {
+    permission: 'price_lists.manage',
+    response: c.priceListDetail,
+  }),
+);
+
 function queryParams(s: z.ZodType) {
   const json = schema(s, 'input') as { properties?: Record<string, unknown>; required?: string[] };
   return Object.entries(json.properties ?? {}).map(([name, sch]) => ({
@@ -1482,7 +1641,8 @@ export function buildOpenApiDocument() {
     info: {
       title: 'ABOS API',
       version: '1.0.0',
-      description: 'Aquatic Business Operating System. Milestone 4b: point of sale offline and hardware.',
+      description:
+        'Aquatic Business Operating System. Milestone 5a: customers, loyalty, credit and price lists.',
     },
     servers: [{ url: '/api/v1' }],
     components: { securitySchemes: { bearer: { type: 'http', scheme: 'bearer', bearerFormat: 'JWT' } } },

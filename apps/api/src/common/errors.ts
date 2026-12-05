@@ -60,6 +60,12 @@ export const STATUS: Record<ErrorCode, number> = {
   number_unavailable: 409,
   sync_pending: 409,
   setup_complete: 409,
+  customer_exists: 409,
+  points_insufficient: 409,
+  credit_unavailable: 409,
+  credit_limit_exceeded: 409,
+  allocation_invalid: 422,
+  balance_outstanding: 409,
   setup_code_invalid: 403,
   internal_error: 500,
 };
@@ -114,6 +120,12 @@ const DEFAULT_MESSAGES: Partial<Record<ErrorCode, string>> = {
   sync_pending: 'Some invoice numbers have not reached the server yet. Sync the till first.',
   setup_complete: 'This installation is already set up. Sign in instead.',
   setup_code_invalid: 'That setup code is not right. Use the code the API printed when it started.',
+  customer_exists: 'A customer with this email already exists.',
+  points_insufficient: 'The customer does not have enough loyalty points.',
+  credit_unavailable: 'This customer cannot buy on account (no credit limit, on hold or archived).',
+  credit_limit_exceeded: 'This would take the customer over their credit limit.',
+  allocation_invalid: 'The amounts do not match what is open on the account.',
+  balance_outstanding: 'The customer still owes money or has points. Settle the account first.',
   not_found: 'Not found.',
   internal_error: 'Something went wrong.',
 };
@@ -150,6 +162,8 @@ const UNIQUE_CODES: Record<string, ErrorCode> = {
   suppliers_tenant_code_key: 'code_taken',
   supplier_invoices_number_key: 'invoice_number_taken',
   sales_invoice_key: 'number_unavailable',
+  customers_tenant_email_key: 'customer_exists',
+  price_lists_tenant_name_key: 'name_taken',
 };
 
 interface PgLike {

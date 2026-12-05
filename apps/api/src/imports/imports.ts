@@ -12,6 +12,7 @@ import {
 } from '@nestjs/common';
 import {
   createAdjustmentRequest,
+  createCustomerRequest,
   createProductRequest,
   createSupplierRequest,
   type Feature,
@@ -36,6 +37,10 @@ import { AppError } from '../common/errors.js';
 import type { AppRequest } from '../common/request.js';
 import { type TenantCtx, TenantScope } from '../common/tenant-scope.js';
 import { ZodPipe } from '../common/zod.pipe.js';
+import { AccountsService } from '../crm/accounts.js';
+import { hasFeature } from '../crm/common.js';
+import { CustomersService } from '../crm/customers.js';
+import { LoyaltyService } from '../crm/loyalty.js';
 import { AdjustmentsService } from '../inventory/adjustments.js';
 import { SuppliersService } from '../procurement/suppliers.js';
 import { excelSerialDate, readSheet, SpreadsheetError } from './spreadsheet.js';
@@ -45,6 +50,7 @@ const ACCESS: Record<ImportKind, { permission: Permission; feature: Feature }> =
   opening_stock: { permission: 'inventory.adjust', feature: 'inventory' },
   suppliers: { permission: 'suppliers.manage', feature: 'procurement' },
   supplier_prices: { permission: 'suppliers.manage', feature: 'procurement' },
+  customers: { permission: 'customers.manage', feature: 'crm' },
 };
 const XLSX = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
 const MAX_ERRORS = 200;
@@ -101,8 +107,8 @@ function barcodeKind(code: string): 'ean13' | 'upc_a' | 'code128' {
 }
 
 /**
- * Spreadsheet import for onboarding (spec gap 8): products, opening stock, suppliers and supplier
- * prices from CSV or XLSX. Every row is checked first; if any fails, nothing is written and the
+ * Spreadsheet import for onboarding (spec gap 8): products, opening stock, suppliers, supplier
+ * prices and customers from CSV or XLSX. Every row is checked first; if any fails, nothing is written and the
  * errors are returned with their row numbers. A preview runs the same writes and rolls them back,
  * so it checks exactly what applying would. Applying writes everything in one transaction.
  */
@@ -113,6 +119,9 @@ export class ImportsService {
     @Inject(ProductsService) private readonly products: ProductsService,
     @Inject(AdjustmentsService) private readonly adjustments: AdjustmentsService,
     @Inject(SuppliersService) private readonly suppliers: SuppliersService,
+    @Inject(CustomersService) private readonly customers: CustomersService,
+    @Inject(LoyaltyService) private readonly loyalty: LoyaltyService,
+    @Inject(AccountsService) private readonly accounts: AccountsService,
   ) {}
 
   async run(
@@ -327,6 +336,64 @@ export class ImportsService {
       return;
     }
 
+    if (kind === 'customers') {
+      const perms = await this.scope.permissions(tx);
+      const wholesale = await hasFeature(tx, 'wholesale');
+      const emails = new Set<string>();
+      for (const r of rows) {
+        const parsed = createCustomerRequest.safeParse(this.customerInput(r));
+        if (!parsed.success) {
+          for (const issue of parsed.error.issues) {
+            const field = issue.path.map(String).join('.');
+            err(r.row, CUSTOMER_COLUMNS[field] ?? null, issue.message);
+          }
+        } else if (parsed.data.email) {
+          if (emails.has(parsed.data.email)) err(r.row, 'email', 'This email appears twice in the file.');
+          emails.add(parsed.data.email);
+        }
+        const kindText = r.get('kind').toLowerCase();
+        if (kindText && !['individual', 'business'].includes(kindText))
+          err(r.row, 'kind', 'Use individual or business.');
+        if (r.get('marketing_opt_in') && yesNo(r.get('marketing_opt_in')) === null)
+          err(r.row, 'marketing_opt_in', 'Use yes or no.');
+        const points = r.get('opening_points');
+        if (points) {
+          if (!/^\d{1,9}$/.test(points) || Number(points) === 0)
+            err(r.row, 'opening_points', 'A whole number of points above zero.');
+          else if (!perms.has('loyalty.manage'))
+            err(r.row, 'opening_points', 'Needs the loyalty.manage permission.');
+        }
+        const terms = r.get('payment_terms_days');
+        if (terms && !(/^\d+$/.test(terms) && Number(terms) <= 365))
+          err(r.row, 'payment_terms_days', 'Whole days, 0 to 365.');
+        for (const col of ['credit_limit', 'opening_balance'] as const) {
+          const v = r.get(col);
+          if (!v) continue;
+          if (money(v) === null) err(r.row, col, 'Not an amount.');
+          else if (!perms.has('customers.credit') || !wholesale)
+            err(r.row, col, 'Needs the customers.credit permission and the wholesale feature.');
+        }
+        if (terms && !r.get('credit_limit'))
+          err(r.row, 'payment_terms_days', 'Give a credit limit with terms.');
+        if (r.get('opening_balance') && money(r.get('opening_balance')) === 0)
+          err(r.row, 'opening_balance', 'Leave it blank when nothing is owed.');
+      }
+      if (emails.size > 0) {
+        const taken = await tx.execute<{ email: string }>(sql`
+          select email from customers where tenant_id = ${ctx.tenantId}::uuid
+            and email in (${sql.join(
+              [...emails].map((e) => sql`${e}`),
+              sql`, `,
+            )})`);
+        const takenSet = new Set(taken.map((t) => t.email));
+        for (const r of rows)
+          if (takenSet.has(r.get('email').toLowerCase()))
+            err(r.row, 'email', 'A customer with this email already exists.');
+      }
+      result.created = { customers: rows.length };
+      return;
+    }
+
     // supplier_prices
     const variants = await this.variantsBySku(tx, ctx);
     const sups = await tx.execute<{ id: string; code: string }>(sql`
@@ -459,6 +526,36 @@ export class ImportsService {
       return;
     }
 
+    if (kind === 'customers') {
+      for (const r of rows) {
+        const input = createCustomerRequest.parse(this.customerInput(r));
+        const ok = await attempt(r.row, async () => {
+          const id = await this.customers.createIn(tx, ctx, input);
+          const limit = r.get('credit_limit');
+          if (limit) {
+            const terms = r.get('payment_terms_days');
+            await tx.execute(sql`
+              update customers set credit_limit = ${money(limit)}, payment_terms_days = ${terms ? Number(terms) : 0}
+              where tenant_id = ${ctx.tenantId}::uuid and id = ${id}::uuid`);
+          }
+          const points = r.get('opening_points');
+          if (points)
+            await this.loyalty.adjustIn(tx, ctx, id, 'opening', Number(points), 'Opening points (import)');
+          const balance = r.get('opening_balance');
+          if (balance)
+            await this.accounts.adjustIn(tx, ctx, id, {
+              kind: 'opening',
+              amount: money(balance)!,
+              reason: 'Opening balance (import)',
+              dueDate: null,
+              appliesToEntryId: null,
+            });
+        });
+        if (!ok) return;
+      }
+      return;
+    }
+
     const variants = await this.variantsBySku(tx, ctx);
     const sups = await tx.execute<{ id: string; code: string }>(sql`
       select id, code from suppliers where tenant_id = ${ctx.tenantId}::uuid and status = 'active'`);
@@ -497,6 +594,29 @@ export class ImportsService {
     };
   }
 
+  private customerInput(r: Row) {
+    const address = r.get('address');
+    return {
+      name: r.get('name'),
+      kind: r.get('kind').toLowerCase() || 'individual',
+      contactName: r.get('contact_name') || null,
+      email: r.get('email') || null,
+      phone: r.get('phone') || null,
+      tin: r.get('tin') || null,
+      classification: r.get('classification').toLowerCase() || 'retail',
+      marketingOptIn: yesNo(r.get('marketing_opt_in')) ?? false,
+      notes: r.get('notes') || null,
+      address: address
+        ? {
+            line1: address,
+            city: r.get('city') || null,
+            province: r.get('province') || null,
+            postalCode: r.get('postal_code') || null,
+          }
+        : null,
+    };
+  }
+
   private async variantsBySku(tx: Tx, ctx: TenantCtx) {
     const rows = await tx.execute<{ id: string; sku: string; track_expiry: boolean; kind: string }>(sql`
       select v.id, v.sku, p.track_expiry, p.kind from product_variants v join products p on p.id = v.product_id
@@ -516,6 +636,21 @@ const SUPPLIER_COLUMNS: Record<string, string> = {
   paymentTermsDays: 'payment_terms_days',
   leadTimeDays: 'lead_time_days',
   notes: 'notes',
+};
+
+const CUSTOMER_COLUMNS: Record<string, string> = {
+  name: 'name',
+  kind: 'kind',
+  contactName: 'contact_name',
+  email: 'email',
+  phone: 'phone',
+  tin: 'tin',
+  classification: 'classification',
+  notes: 'notes',
+  'address.line1': 'address',
+  'address.city': 'city',
+  'address.province': 'province',
+  'address.postalCode': 'postal_code',
 };
 
 @Controller('imports')

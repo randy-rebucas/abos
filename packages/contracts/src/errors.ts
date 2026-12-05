@@ -62,6 +62,12 @@ export const ERROR_CODES = [
   'number_unavailable',
   'sync_pending',
   'setup_complete',
+  'customer_exists',
+  'points_insufficient',
+  'credit_unavailable',
+  'credit_limit_exceeded',
+  'allocation_invalid',
+  'balance_outstanding',
   'setup_code_invalid',
   'internal_error',
 ] as const;

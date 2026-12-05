@@ -97,7 +97,11 @@ export interface EventPayloads {
     vatAmount: number;
     discountTotal: number;
     cost: number;
+    /** Includes 'points' (loyalty redeemed) and 'account' (charged to the customer's account). */
     payments: { method: string; amount: number }[];
+    customerId: string | null;
+    pointsEarned: number;
+    pointsRedeemed: number;
   };
   'sale.voided': { saleId: string; terminalId: string; total: number; cost: number };
   'sale.returned': {
@@ -108,6 +112,10 @@ export interface EventPayloads {
     vatAmount: number;
     refundMethod: string;
     restockValue: number;
+    /** Parts of refundTotal given back as points and to the customer's account (ADR-024). */
+    pointsRefund: number;
+    accountRefund: number;
+    pointsReversed: number;
   };
   'cash_session.closed': {
     sessionId: string;
@@ -133,6 +141,21 @@ export interface EventPayloads {
     cost: number;
   };
   'z_reading.posted': { zReadingId: string; terminalId: string; businessDate: string; netSales: number };
+  /**
+   * Customers (Milestone 5a, ADR-024). Finance (Milestone 5b) books collections against receivables
+   * and loyalty expiries and adjustments against the points liability.
+   */
+  'customer_payment.recorded': { paymentId: string; customerId: string; amount: number; method: string };
+  'customer_payment.voided': { paymentId: string; customerId: string; amount: number };
+  'customer_account.adjusted': {
+    entryId: string;
+    customerId: string;
+    kind: 'adjustment' | 'opening';
+    amount: number;
+  };
+  'loyalty.points_adjusted': { customerId: string; kind: 'adjustment' | 'opening'; points: number };
+  /** Written by app_post_points() when points pass their expiry. */
+  'loyalty.points_expired': { customerId: string; points: number };
   /** A movement took a variant to or below its reorder level in a warehouse. */
   'inventory.low_stock': { variantId: string; warehouseId: string; onHand: number; reorderLevel: number };
 }

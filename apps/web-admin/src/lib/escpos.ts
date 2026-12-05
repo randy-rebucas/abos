@@ -162,6 +162,10 @@ export function encodeReceipt(r: Receipt, paper: 58 | 80): Uint8Array {
     if (r.tendered !== t.total) w.pair('Tendered', amount(r.tendered));
     if (r.change > 0) w.bold(true).pair('Change', amount(r.change)).bold(false);
   }
+  if (r.loyalty) {
+    if (r.loyalty.pointsRedeemed > 0) w.pair('Points redeemed', String(r.loyalty.pointsRedeemed));
+    w.pair('Points earned', String(r.loyalty.pointsEarned));
+  }
   if (r.vatRegistered) {
     w.rule();
     w.pair('VATable sales', amount(t.vatableSales));

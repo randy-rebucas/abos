@@ -92,6 +92,14 @@ export function ReceiptView({ receipt: r, paper }: { receipt: Receipt; paper: 58
       ))}
       {r.kind === 'sale' && r.tendered !== t.total && <Row label="Tendered" value={money(r.tendered)} />}
       {r.kind === 'sale' && r.change > 0 && <Row label="Change" value={money(r.change)} strong />}
+      {r.loyalty && (
+        <>
+          {r.loyalty.pointsRedeemed > 0 && (
+            <Row label="Points redeemed" value={String(r.loyalty.pointsRedeemed)} />
+          )}
+          <Row label="Points earned" value={String(r.loyalty.pointsEarned)} />
+        </>
+      )}
       {r.vatRegistered && (
         <>
           <Rule />

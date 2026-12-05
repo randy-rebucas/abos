@@ -18,6 +18,7 @@
 | §3.1 "Discounts and promotions", §1 "Volume-based discounts" | Promotions by scope with a minimum quantity; the best one per line applies, or a permitted manual discount | ADR-022 |
 | §3.1 "Offline transaction support" | Offline-enabled terminals number sales from pre-issued invoice blocks; a till queues sales for up to 72 hours and sends them when back online; every offline sale is accepted and stock shortfalls, late sales and price differences go to a reconciliation queue | ADR-023 |
 | §12 hardware integration through a local bridge | `apps/hardware-bridge`: a Node service on 127.0.0.1 with a Windows tray icon for network and shared printers and the cash drawer; scales stay on WebSerial | ADR-011, ADR-023 |
+| §3.1 "Customer loyalty", §1 B "Wholesale pricing" and "B2B customer accounts" | Points earned per amount spent and redeemed as a tender, with optional expiry; credit sales to customers with a limit and terms, collections and aging; price lists with volume tiers per wholesale customer | ADR-024 |
 | §9 `POST /species/identify` and `POST /ai/fish-identification` | Same capability; one route is kept, the other becomes an alias or is dropped when Phase 4 is designed | Phase 4 |
 
 ## Gaps the spec does not cover
@@ -29,6 +30,6 @@
 5. **Offline overselling of livestock.** Not addressed. Handled with a reconciliation queue, built in Milestone 4b for products (ADR-023); livestock lines join it in Milestone 6. Overview §7.
 6. **Units of sale.** Plants and coral frags are often sold by bunch, portion, length or weight, not head count. Stock units are declared per listing. Overview §6.
 7. **Returns of livestock.** Refund rules for live animals (dead on arrival at the customer's home, guarantees) are not in the spec. A return movement exists; policy is per tenant. To design in Phase 3.
-8. **Data migration for new tenants.** Importing existing products, customers and opening stock from spreadsheets. Needed for onboarding; planned with Phase 2. Products, opening stock, suppliers and supplier prices import from CSV or XLSX since Milestone 3 (preview first; all rows or none). Customers follow with the CRM module.
+8. **Data migration for new tenants.** Importing existing products, customers and opening stock from spreadsheets. Needed for onboarding; planned with Phase 2. Products, opening stock, suppliers and supplier prices import from CSV or XLSX since Milestone 3 (preview first; all rows or none). Customers import since Milestone 5a, with opening points, credit limits and opening balances.
 9. **Notifications channel costs.** SMS is the expected channel in the Philippines and is metered; it belongs in usage metering with AI and telemetry (spec §14).
 10. **Team size.** The spec's durations (§18) assume "a capable development team". The milestone plan in [../architecture/roadmap.md](../architecture/roadmap.md) is sized for one developer working with Claude, so it splits phases into smaller milestones.

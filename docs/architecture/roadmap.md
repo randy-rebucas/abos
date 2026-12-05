@@ -10,7 +10,8 @@ The spec's seven phases (spec §18), split into milestones that each end in work
 | 3 | Inventory and procurement | 2 | Product ledger and balances, adjustments, transfers, reorder levels, expiry lots, suppliers, purchase orders, shipments, goods receipts, spreadsheet import | M2 |
 | 4a | POS | 2 | Terminals, cash sessions, sales, recorded payments, voids, refunds, discounts and promotions, senior/PWD discount, BIR invoice numbers and X/Z readings, receipt printing (browser and ESC/POS over WebUSB) | M3, D-4 |
 | 4b | POS offline and hardware | 2 | Offline sales with pre-allocated invoice blocks and a reconciliation queue, hardware bridge (label printer, scale, drawer without WebUSB), electronic journal export | M4a |
-| 5 | Customers and finance | 2 | CRM, loyalty, chart of accounts, automatic journal posting, expenses, AR and AP, cash flow, P&L, sales reports | M4a |
+| 5a | Customers, loyalty and credit | 2 | Customers, loyalty points, customer accounts with credit limits and collections, wholesale price lists, customer import, customers on the POS | M4a |
+| 5b | Finance | 2 | Chart of accounts, automatic journal posting, manual journals and period lock, expenses, AR and AP, cash flow, P&L, branch profitability, sales and VAT reports | M5a |
 | 6 | Livestock core | 3 | Global species knowledge (structure and curation tools), species listings, tanks, livestock batches and ledger, receiving with inspection, quarantine, mortality with costing, livestock on the POS | M5, D-5, D-8 |
 | 7 | Aquatic care | 3 | Water readings and effective thresholds, maintenance schedules, health records and treatments, breeding pairs, events, fry batches and release | M6 |
 | 8 | AI foundation | 4 | Model gateway, metering, proposals, retrieval, evaluation runner, fish identification, compatibility engine | M7, D-7 |
@@ -113,3 +114,21 @@ Decisions confirmed with the owner on 2026-12-05: offline sales are always accep
 - Scales stay on WebSerial in the browser; the bridge does printers and the drawer only.
 - Label printers print through a Windows share in raw mode or a network port; there is no label designer yet.
 - POS pricing moved to `packages/contracts` so the till and the API share it.
+
+## Milestone 5a: customers, loyalty and credit (done 2026-12-05)
+
+Decisions confirmed with the owner on 2026-12-05: Milestone 5 is split into 5a (customers) and 5b (finance); loyalty earns and redeems points with optional expiry; the POS sells on account to customers with a limit and terms, with collections and aging; finance (5b) is accrual with a Philippine SME chart of accounts.
+
+1. **Customers (ADR-024):** records with addresses, classification, TIN, consent; search; archive guarded by balances; quick add and lookup at the till.
+2. **Loyalty:** settings per tenant, earning on sales, points as a tender, manual adjustments, FIFO expiry, reversal on voids and returns.
+3. **Customer accounts:** credit limit, terms and hold; the `account` tender; collections allocated to open items; payment voids; opening balances and write-offs; statements and aging.
+4. **Price lists:** per-variant prices with volume tiers for wholesale customers, used by the POS instead of branch prices and promotions.
+5. **Import:** the customers kind with opening points, credit limit and opening balance.
+6. **Web-admin:** Customers module (list, detail with loyalty, account, payments and purchases), price lists, receivables, Settings › Loyalty, the customer on the till and receipts.
+
+### What changed from this plan
+
+- The roadmap's single Milestone 5 became 5a and 5b.
+- Aquarium profiles, service history and recommendations on the customer record wait for their milestones (7, 10 and 11).
+- Offline tills sell without customers.
+

@@ -24,6 +24,15 @@ const basisPoints = z.number().int().min(0).max(10000);
 /** Payments are recorded, not taken (decision D-3): the card terminal or wallet app is the shop's own. */
 export const PAYMENT_METHODS = ['cash', 'card', 'gcash', 'maya', 'qrph', 'bank_transfer', 'other'] as const;
 export const paymentMethod = z.enum(PAYMENT_METHODS);
+/**
+ * Everything a sale can be paid with: the payment methods above, plus loyalty points and the
+ * customer's account (credit), which need a customer on the sale (Milestone 5a, ADR-024). Points
+ * and account are not switched on in the POS settings: loyalty settings and the customer's credit
+ * limit control them.
+ */
+export const TENDER_METHODS = [...PAYMENT_METHODS, 'points', 'account'] as const;
+export const tenderMethod = z.enum(TENDER_METHODS);
+export type TenderMethod = (typeof TENDER_METHODS)[number];
 /** Methods that need the reference number from the card slip, wallet or bank. */
 export const REFERENCE_REQUIRED: readonly (typeof PAYMENT_METHODS)[number][] = [
   'card',
@@ -251,7 +260,8 @@ export const customerInput = z.object({
 });
 
 export const paymentInput = z.object({
-  method: paymentMethod,
+  /** points: the amount paid with points (a whole number of points × the point value). */
+  method: tenderMethod,
   /** For cash, what was handed over; change is given back. */
   amount: minorAmount.refine((v) => v > 0, 'Must be more than zero'),
   reference: optionalText(80),
@@ -259,6 +269,8 @@ export const paymentInput = z.object({
 
 export const quoteRequest = z.object({
   terminalId: uuid,
+  /** A customer record: their price list applies, and they earn or redeem loyalty points. */
+  customerId: uuid.nullable().default(null),
   lines: z.array(saleLineInput).min(1).max(200),
   scPwd: scPwdInput.nullable().default(null),
 });
@@ -268,6 +280,7 @@ export const createSaleRequest = quoteRequest.extend({
   invoiceNo: z.number().int().positive().optional(),
   /** The till's id for the sale; a repeat is answered with the same sale. */
   clientUuid: uuid.optional(),
+  /** Name, TIN and address printed on the invoice; defaults to the customer record's. */
   customer: customerInput.nullable().default(null),
   /** Empty only when the total is zero. */
   payments: z.array(paymentInput).max(10).default([]),
@@ -286,6 +299,8 @@ export const pricedLine = z.object({
   discountKind,
   promotionId: uuid.nullable(),
   promotionName: z.string().nullable(),
+  /** The customer's price list set the unit price (no promotion applies then). */
+  priceListId: uuid.nullable(),
   discount: z.number().int(),
   /** VAT removed for a senior citizen or PWD purchase (the sale is VAT-exempt). */
   vatExemption: z.number().int(),
@@ -312,14 +327,21 @@ export const saleTotals = z.object({
   total: z.number().int(),
 });
 
-export const quote = saleTotals.extend({ lines: z.array(pricedLine) });
+export const quote = saleTotals.extend({
+  lines: z.array(pricedLine),
+  customerId: uuid.nullable(),
+  /** The loyalty rules when a customer is on the sale and loyalty is on, for the till's preview. */
+  loyalty: z
+    .object({ earnAmount: z.number().int(), pointValue: z.number().int(), minRedeemPoints: z.number().int() })
+    .nullable(),
+});
 export type Quote = z.infer<typeof quote>;
 
 export const saleStatus = z.enum(['completed', 'voided']);
 
 export const salePayment = z.object({
   id: uuid,
-  method: paymentMethod,
+  method: tenderMethod,
   amount: z.number().int(),
   tendered: z.number().int(),
   reference: z.string().nullable(),
@@ -334,6 +356,7 @@ export const saleSummary = saleTotals.extend({
   branchId: uuid,
   sessionId: uuid,
   status: saleStatus,
+  customerId: uuid.nullable(),
   customerName: z.string().nullable(),
   change: z.number().int(),
   /** Refunded so far. */
@@ -368,6 +391,8 @@ export const sale = saleSummary.extend({
     }),
   ),
   payments: z.array(salePayment),
+  pointsEarned: z.number().int(),
+  pointsRedeemed: z.number().int(),
   voidedAt: isoDateTime.nullable(),
   voidedByName: z.string().nullable(),
   voidReason: z.string().nullable(),
@@ -377,6 +402,7 @@ export type Sale = z.infer<typeof sale>;
 
 export const saleQuery = z.object({
   q: z.string().trim().max(100).optional(),
+  customerId: uuid.optional(),
   terminalId: uuid.optional(),
   sessionId: uuid.optional(),
   branchId: uuid.optional(),
@@ -423,7 +449,17 @@ export const saleReturn = z.object({
   currency: z.string(),
   refundMethod: paymentMethod,
   refundReference: z.string().nullable(),
+  /**
+   * The whole refund. Part of it may go back where the sale was paid from: first to points
+   * (pointsRefund, as pointsReturned points), then to the customer's account (accountRefund);
+   * the rest is paid by refundMethod.
+   */
   refundTotal: z.number().int(),
+  pointsRefund: z.number().int(),
+  pointsReturned: z.number().int(),
+  accountRefund: z.number().int(),
+  /** Points earned on the sale taken back for this return. */
+  pointsReversed: z.number().int(),
   vatableSales: z.number().int(),
   vatAmount: z.number().int(),
   vatExemptSales: z.number().int(),
@@ -471,7 +507,7 @@ export const readingTotals = z.object({
   vatExemptSales: z.number().int(),
   zeroRatedSales: z.number().int(),
   /** Net received per method: payments less refunds. */
-  payments: z.array(z.object({ method: paymentMethod, amount: z.number().int() })),
+  payments: z.array(z.object({ method: tenderMethod, amount: z.number().int() })),
 });
 
 /** X reading: one cash session, any time, nothing stored. */
@@ -561,8 +597,10 @@ export const receipt = z.object({
   ),
   totals: saleTotals,
   payments: z.array(
-    z.object({ method: paymentMethod, amount: z.number().int(), reference: z.string().nullable() }),
+    z.object({ method: tenderMethod, amount: z.number().int(), reference: z.string().nullable() }),
   ),
+  /** Points earned and redeemed on the sale (sale slips with a customer; null otherwise). */
+  loyalty: z.object({ pointsEarned: z.number().int(), pointsRedeemed: z.number().int() }).nullable(),
   tendered: z.number().int(),
   change: z.number().int(),
   voided: z.boolean(),

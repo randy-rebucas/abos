@@ -15,6 +15,8 @@ const METHOD_LABELS: Record<string, string> = {
   qrph: 'QR Ph',
   bank_transfer: 'Bank transfer',
   other: 'Other',
+  points: 'Points',
+  account: 'Charged to account',
 };
 
 export function ascii(text: string): string {
@@ -170,6 +172,11 @@ export function receiptText(r: Receipt, width = JOURNAL_WIDTH): string[] {
     if (r.customerName) w.left(`Customer: ${r.customerName}`);
     if (r.customerTin) w.left(`TIN: ${r.customerTin}`);
     if (r.customerAddress) w.left(`Address: ${r.customerAddress}`);
+  }
+  if (r.loyalty && (r.loyalty.pointsEarned > 0 || r.loyalty.pointsRedeemed > 0)) {
+    w.rule();
+    if (r.loyalty.pointsRedeemed > 0) w.pair('Points redeemed', String(r.loyalty.pointsRedeemed));
+    if (r.loyalty.pointsEarned > 0) w.pair('Points earned', String(r.loyalty.pointsEarned));
   }
   if (r.footer) {
     w.rule();

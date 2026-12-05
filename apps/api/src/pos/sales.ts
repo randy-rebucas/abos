@@ -2,6 +2,7 @@ import { Body, Controller, Get, HttpCode, Inject, Injectable, Param, Post, Query
 import {
   createSaleRequest,
   formatDocNo,
+  type LoyaltySettings,
   type PosItem,
   posItemQuery,
   type PosSettings,
@@ -42,6 +43,16 @@ import {
   type TaxClass,
   totals,
 } from './pricing.js';
+import {
+  addDays,
+  type CustomerRow,
+  hasFeature,
+  loadCustomerRow,
+  loadLoyalty,
+  postAccount,
+  postPoints,
+} from '../crm/common.js';
+import { priceListTiers, tierPrice } from '../crm/price-lists.js';
 import { openShortfalls } from './exceptions.js';
 import { promotionsFor } from './promotions.js';
 
@@ -65,7 +76,24 @@ interface Priced {
   settings: PosSettings;
   terminal: TerminalRow;
   variants: Map<string, SellableVariant>;
-  lines: { input: QuoteInput['lines'][number]; variant: SellableVariant; result: LineResult }[];
+  /** The customer on the sale, and the loyalty rules when loyalty is on. */
+  customer: CustomerRow | null;
+  loyalty: LoyaltySettings | null;
+  lines: {
+    input: QuoteInput['lines'][number];
+    variant: SellableVariant;
+    unitPrice: number;
+    priceListId: string | null;
+    result: LineResult;
+  }[];
+}
+
+/** How a sale with a customer is paid with points or on account, and the points it earns. */
+interface Tenders {
+  pointsPay: number;
+  pointsRedeemed: number;
+  accountPay: number;
+  pointsEarned: number;
 }
 
 /**
@@ -103,10 +131,11 @@ export class SalesService {
           if (seen) return this.load(tx, ctx, seen);
         }
         const priced = await this.price(tx, ctx, input);
-        const { settings, terminal } = priced;
+        const { settings, terminal, customer } = priced;
         const session = await openSessionOf(tx, ctx, terminal.id);
         const sum = totals(priced.lines.map((l) => l.result));
         const paid = checkPayments(settings, sum.total, input.payments);
+        const tenders = await this.tenders(tx, priced, sum.total, input.payments);
 
         // An offline terminal numbers every sale from its blocks, online or not (ADR-023).
         const offlineTerminal = await isOfflineTerminal(tx, terminal.id);
@@ -124,13 +153,19 @@ export class SalesService {
           sessionId: session.id,
           invoiceNo,
           currency: settings.currency,
-          customer: input.customer,
+          customer:
+            input.customer ??
+            (customer ? { name: customer.name, tin: customer.tin, address: customer.address } : null),
+          customerId: customer?.id ?? null,
+          pointsEarned: tenders.pointsEarned,
+          pointsRedeemed: tenders.pointsRedeemed,
           scPwd: input.scPwd,
           lines: priced.lines.map((l) => ({
             variant: l.variant,
             milli: toMilli(l.input.quantity),
             lotId: l.input.lotId,
-            unitPrice: l.variant.price,
+            unitPrice: l.unitPrice,
+            priceListId: l.priceListId,
             result: l.result,
           })),
           sum,
@@ -141,6 +176,33 @@ export class SalesService {
           createdBy: ctx.userId,
           allowShortfall: false,
         });
+
+        // Loyalty and the customer's account, in the same transaction (ADR-024). Redeeming first
+        // checks the points the customer holds before this sale's points are added.
+        if (customer) {
+          if (tenders.pointsRedeemed > 0)
+            await postPoints(tx, {
+              customerId: customer.id,
+              kind: 'redeem',
+              points: -tenders.pointsRedeemed,
+              saleId: recorded.saleId,
+            });
+          if (tenders.pointsEarned > 0)
+            await postPoints(tx, {
+              customerId: customer.id,
+              kind: 'earn',
+              points: tenders.pointsEarned,
+              saleId: recorded.saleId,
+            });
+          if (tenders.accountPay > 0)
+            await postAccount(tx, {
+              customerId: customer.id,
+              kind: 'charge',
+              amount: tenders.accountPay,
+              saleId: recorded.saleId,
+              dueDate: addDays(await businessDate(tx, terminal.branch_id), customer.payment_terms_days),
+            });
+        }
 
         await appendAudit(tx, {
           tenantId: ctx.tenantId,
@@ -155,6 +217,10 @@ export class SalesService {
             lines: priced.lines.length,
             manualDiscounts: priced.lines.filter((l) => l.result.discountKind === 'manual').length,
             scPwd: input.scPwd?.kind ?? null,
+            customerId: customer?.id ?? null,
+            pointsEarned: tenders.pointsEarned,
+            pointsRedeemed: tenders.pointsRedeemed,
+            charged: tenders.accountPay,
           },
           ip: ctx.ip,
         });
@@ -167,6 +233,9 @@ export class SalesService {
           discountTotal: sum.discountTotal,
           cost: recorded.cost,
           payments: paid.applied.map((p) => ({ method: p.method, amount: p.amount })),
+          customerId: customer?.id ?? null,
+          pointsEarned: tenders.pointsEarned,
+          pointsRedeemed: tenders.pointsRedeemed,
         });
         return this.load(tx, ctx, recorded.saleId);
       },
@@ -191,12 +260,12 @@ export class SalesService {
     const { sum, paid } = r;
     const rows = await tx.execute<{ id: string }>(sql`
       insert into sales (tenant_id, terminal_id, session_id, branch_id, warehouse_id, invoice_no, currency,
-        customer_name, customer_tin, customer_address, sc_pwd_kind, sc_pwd_id_number, sc_pwd_name, sc_pwd_tin,
+        customer_id, points_earned, points_redeemed, customer_name, customer_tin, customer_address, sc_pwd_kind, sc_pwd_id_number, sc_pwd_name, sc_pwd_tin,
         subtotal, discount_total, sc_pwd_discount, vat_exemption, vatable_sales, vat_amount, vat_exempt_sales,
         zero_rated_sales, total, tendered, change, offline, sold_at, client_uuid, synced_by, created_by)
       values (${ctx.tenantId}::uuid, ${r.terminal.id}::uuid, ${r.sessionId}::uuid, ${r.terminal.branch_id}::uuid,
         ${r.terminal.warehouse_id}::uuid, ${r.invoiceNo}, ${r.currency},
-        ${r.customer?.name ?? null}, ${r.customer?.tin ?? null}, ${r.customer?.address ?? null},
+        ${r.customerId}::uuid, ${r.pointsEarned}, ${r.pointsRedeemed}, ${r.customer?.name ?? null}, ${r.customer?.tin ?? null}, ${r.customer?.address ?? null},
         ${sc?.kind ?? null}, ${sc?.idNumber ?? null}, ${sc?.name ?? null}, ${sc?.tin ?? null},
         ${sum.subtotal}, ${sum.discountTotal}, ${sum.scPwdDiscount}, ${sum.vatExemption}, ${sum.vatableSales},
         ${sum.vatAmount}, ${sum.vatExemptSales}, ${sum.zeroRatedSales}, ${sum.total},
@@ -211,11 +280,11 @@ export class SalesService {
       const x = l.result;
       const lineRows = await tx.execute<{ id: string }>(sql`
         insert into sale_lines (tenant_id, sale_id, line_no, variant_id, sku, description, quantity, unit_price,
-          gross, discount_kind, promotion_id, discount, vat_exemption, net, tax_class, vatable, vat, vat_exempt,
+          gross, discount_kind, promotion_id, price_list_id, discount, vat_exemption, net, tax_class, vatable, vat, vat_exempt,
           zero_rated)
         values (${ctx.tenantId}::uuid, ${saleId}::uuid, ${i + 1}, ${l.variant.id}::uuid, ${l.variant.sku},
           ${l.variant.description}, ${qtyText(l.milli)}::numeric, ${l.unitPrice}, ${x.gross},
-          ${x.discountKind}, ${x.promotionId}::uuid, ${x.discount}, ${x.vatExemption}, ${x.net}, ${x.taxClass},
+          ${x.discountKind}, ${x.promotionId}::uuid, ${l.priceListId}::uuid, ${x.discount}, ${x.vatExemption}, ${x.net}, ${x.taxClass},
           ${x.vatable}, ${x.vat}, ${x.vatExempt}, ${x.zeroRated})
         returning id`);
       const saleLineId = lineRows[0]!.id;
@@ -312,6 +381,7 @@ export class SalesService {
         await tx.execute(sql`
           update sales set status = 'voided', voided_at = now(), voided_by = ${ctx.userId}::uuid, void_reason = ${reason}
           where tenant_id = ${ctx.tenantId}::uuid and id = ${id}::uuid`);
+        await this.reverseCustomer(tx, ctx, id);
         await appendAudit(tx, {
           tenantId: ctx.tenantId,
           actorUserId: ctx.userId,
@@ -348,6 +418,7 @@ export class SalesService {
         const rows = await tx.execute<HeadRow>(sql`${headSelect}
           where s.tenant_id = ${ctx.tenantId}::uuid and app_pos_visible(s.branch_id)
             ${q.terminalId ? sql`and s.terminal_id = ${q.terminalId}::uuid` : sql``}
+            ${q.customerId ? sql`and s.customer_id = ${q.customerId}::uuid` : sql``}
             ${q.sessionId ? sql`and s.session_id = ${q.sessionId}::uuid` : sql``}
             ${q.branchId ? sql`and s.branch_id = ${q.branchId}::uuid` : sql``}
             ${q.status ? sql`and s.status = ${q.status}` : sql``}
@@ -401,6 +472,7 @@ export class SalesService {
       })),
       totals: totalsOf(s),
       payments: s.payments.map((p) => ({ method: p.method, amount: p.amount, reference: p.reference })),
+      loyalty: s.customerId ? { pointsEarned: s.pointsEarned, pointsRedeemed: s.pointsRedeemed } : null,
       tendered: s.payments.reduce((a, p) => a + p.tendered, 0),
       change: s.change,
       voided: s.status === 'voided',
@@ -521,6 +593,18 @@ export class SalesService {
       if (l.lotId && !variants.get(l.variantId)!.trackExpiry)
         throw new AppError('validation_failed', 'This product does not track lots.');
 
+    let customer: CustomerRow | null = null;
+    if (input.customerId) {
+      if (!(await hasFeature(tx, 'crm')))
+        throw new AppError('feature_not_in_plan', undefined, { feature: 'crm' });
+      customer = await loadCustomerRow(tx, ctx, input.customerId, { active: true });
+    }
+    const tiers =
+      customer?.price_list_id && (await hasFeature(tx, 'wholesale'))
+        ? await priceListTiers(tx, ctx, customer.price_list_id, ids)
+        : new Map<string, { minMilli: number; price: number }[]>();
+    const loyalty = customer ? await loadLoyalty(tx, ctx) : null;
+
     const promos = await promotionsFor(
       tx,
       ctx,
@@ -535,20 +619,96 @@ export class SalesService {
     };
     const lines = input.lines.map((l) => {
       const variant = variants.get(l.variantId)!;
+      const milli = toMilli(l.quantity);
+      // A customer's price list replaces the branch price; promotions do not apply on top of it.
+      const listPrice = tierPrice(tiers.get(l.variantId), milli);
       const result = priceLine(
         {
-          milli: toMilli(l.quantity),
-          unitPrice: variant.price,
+          milli,
+          unitPrice: listPrice ?? variant.price,
           taxClass: variant.taxClass,
           manual: l.scPwd ? null : l.discount,
           scPwd: l.scPwd,
-          promotions: promos.get(l.variantId) ?? [],
+          promotions: listPrice === null ? (promos.get(l.variantId) ?? []) : [],
         },
         tax,
       );
-      return { input: l, variant, result };
+      return {
+        input: l,
+        variant,
+        unitPrice: listPrice ?? variant.price,
+        priceListId: listPrice === null ? null : customer!.price_list_id,
+        result,
+      };
     });
-    return { settings, terminal, variants, lines };
+    return { settings, terminal, variants, customer, loyalty: loyalty?.enabled ? loyalty : null, lines };
+  }
+
+  /** Checks points and account payments, and works out the points the sale earns. */
+  private async tenders(
+    tx: Tx,
+    priced: Priced,
+    total: number,
+    payments: CreateSale['payments'],
+  ): Promise<Tenders> {
+    const { customer, loyalty } = priced;
+    const pointsPay = payments.filter((p) => p.method === 'points').reduce((a, p) => a + p.amount, 0);
+    const accountPay = payments.filter((p) => p.method === 'account').reduce((a, p) => a + p.amount, 0);
+    if ((pointsPay > 0 || accountPay > 0) && !customer)
+      throw new AppError('payment_invalid', 'Attach a customer to pay with points or on account.');
+    let pointsRedeemed = 0;
+    if (pointsPay > 0) {
+      if (!loyalty) throw new AppError('payment_invalid', 'Loyalty points are not turned on.');
+      if (pointsPay % loyalty.pointValue !== 0)
+        throw new AppError('payment_invalid', 'Pay a whole number of points.', {
+          pointValue: loyalty.pointValue,
+        });
+      pointsRedeemed = pointsPay / loyalty.pointValue;
+      if (pointsRedeemed < loyalty.minRedeemPoints)
+        throw new AppError('payment_invalid', `Redeem at least ${loyalty.minRedeemPoints} points at a time.`);
+    }
+    if (accountPay > 0 && !(await hasFeature(tx, 'wholesale')))
+      throw new AppError('feature_not_in_plan', undefined, { feature: 'wholesale' });
+    const pointsEarned = loyalty ? Math.floor((total - pointsPay) / loyalty.earnAmount) : 0;
+    return { pointsPay, pointsRedeemed, accountPay, pointsEarned };
+  }
+
+  /** Voiding a sale gives back the points redeemed, takes back the points earned and cancels the charge. */
+  private async reverseCustomer(tx: Tx, ctx: TenantCtx, saleId: string): Promise<void> {
+    const rows = await tx.execute<{
+      customer_id: string | null;
+      points_earned: number;
+      points_redeemed: number;
+    }>(sql`
+      select customer_id, points_earned, points_redeemed from sales
+      where tenant_id = ${ctx.tenantId}::uuid and id = ${saleId}::uuid`);
+    const s = rows[0];
+    if (!s?.customer_id) return;
+    const charges = await tx.execute<{ id: string; amount: string }>(sql`
+      select id, amount from customer_account_entries
+      where tenant_id = ${ctx.tenantId}::uuid and sale_id = ${saleId}::uuid and kind = 'charge'`);
+    for (const c of charges)
+      await postAccount(tx, {
+        customerId: s.customer_id,
+        kind: 'void',
+        amount: -Number(c.amount),
+        saleId,
+        appliesTo: c.id,
+      });
+    if (s.points_earned > 0)
+      await postPoints(tx, {
+        customerId: s.customer_id,
+        kind: 'earn_reversal',
+        points: -s.points_earned,
+        saleId,
+      });
+    if (s.points_redeemed > 0)
+      await postPoints(tx, {
+        customerId: s.customer_id,
+        kind: 'redeem_refund',
+        points: s.points_redeemed,
+        saleId,
+      });
   }
 
   private async load(tx: Tx, ctx: TenantCtx, id: string): Promise<Sale> {
@@ -568,6 +728,7 @@ export class SalesService {
       discount_kind: Sale['lines'][number]['discountKind'];
       promotion_id: string | null;
       promotion_name: string | null;
+      price_list_id: string | null;
       discount: string;
       vat_exemption: string;
       net: string;
@@ -580,7 +741,7 @@ export class SalesService {
       cost: string;
     }>(sql`
       select l.id, l.line_no, l.variant_id, l.sku, l.description, l.quantity, l.unit_price, l.gross, l.discount_kind,
-             l.promotion_id, pr.name as promotion_name, l.discount, l.vat_exemption, l.net, l.tax_class, l.vatable,
+             l.promotion_id, pr.name as promotion_name, l.price_list_id, l.discount, l.vat_exemption, l.net, l.tax_class, l.vatable,
              l.vat, l.vat_exempt, l.zero_rated,
              (select coalesce(sum(rl.quantity), 0) from sale_return_lines rl where rl.sale_line_id = l.id) as returned,
              (select coalesce(-sum(m.value), 0) from inventory_movements m
@@ -620,6 +781,7 @@ export class SalesService {
         discountKind: l.discount_kind,
         promotionId: l.promotion_id,
         promotionName: l.promotion_name,
+        priceListId: l.price_list_id,
         discount: Number(l.discount),
         vatExemption: Number(l.vat_exemption),
         net: Number(l.net),
@@ -638,6 +800,8 @@ export class SalesService {
         tendered: Number(p.tendered),
         reference: p.reference,
       })),
+      pointsEarned: r.points_earned,
+      pointsRedeemed: r.points_redeemed,
       voidedAt: iso(r.voided_at),
       voidedByName: r.voided_by_name,
       voidReason: r.void_reason,
@@ -651,6 +815,7 @@ export interface RecordLine {
   milli: number;
   lotId: string | null;
   unitPrice: number;
+  priceListId: string | null;
   result: LineResult;
 }
 
@@ -660,6 +825,9 @@ export interface RecordInput {
   invoiceNo: number;
   currency: string;
   customer: CreateSale['customer'];
+  customerId: string | null;
+  pointsEarned: number;
+  pointsRedeemed: number;
   scPwd: CreateSale['scPwd'];
   lines: RecordLine[];
   sum: ReturnType<typeof totals>;
@@ -684,9 +852,11 @@ export function checkPayments(
   payments: CreateSale['payments'],
 ): PaymentsResult {
   for (const p of payments) {
+    // Points and account are checked against the customer (SalesService.tenders), not the settings.
+    if (p.method === 'points' || p.method === 'account') continue;
     if (!settings.paymentMethods.includes(p.method))
       throw new AppError('payment_invalid', `${p.method} is not accepted here.`, { method: p.method });
-    if (REFERENCE_REQUIRED.includes(p.method) && !p.reference)
+    if ((REFERENCE_REQUIRED as readonly string[]).includes(p.method) && !p.reference)
       throw new AppError('payment_invalid', 'Enter the reference number for this payment.', {
         method: p.method,
       });
@@ -747,9 +917,18 @@ function quoteOf(p: Priced): Quote {
       sku: l.variant.sku,
       description: l.variant.description,
       quantity: l.input.quantity,
-      unitPrice: l.variant.price,
+      unitPrice: l.unitPrice,
+      priceListId: l.priceListId,
       ...l.result,
     })),
+    customerId: p.customer?.id ?? null,
+    loyalty: p.loyalty
+      ? {
+          earnAmount: p.loyalty.earnAmount,
+          pointValue: p.loyalty.pointValue,
+          minRedeemPoints: p.loyalty.minRedeemPoints,
+        }
+      : null,
   };
 }
 
@@ -777,6 +956,7 @@ interface HeadRow extends Record<string, unknown> {
   session_id: string;
   status: Sale['status'];
   currency: string;
+  customer_id: string | null;
   customer_name: string | null;
   subtotal: string;
   discount_total: string;
@@ -797,6 +977,8 @@ interface HeadRow extends Record<string, unknown> {
 
 interface DetailRow {
   warehouse_id: string;
+  points_earned: number;
+  points_redeemed: number;
   customer_tin: string | null;
   customer_address: string | null;
   sc_pwd_kind: 'senior' | 'pwd' | null;
@@ -810,7 +992,7 @@ interface DetailRow {
 
 const headSelect = sql`
   select s.id, s.invoice_no, s.terminal_id, t.code as terminal_code, s.branch_id, s.session_id, s.status, s.currency,
-         s.customer_name, s.subtotal, s.discount_total, s.sc_pwd_discount, s.vat_exemption, s.vatable_sales,
+         s.customer_id, s.points_earned, s.points_redeemed, s.customer_name, s.subtotal, s.discount_total, s.sc_pwd_discount, s.vat_exemption, s.vatable_sales,
          s.vat_amount, s.vat_exempt_sales, s.zero_rated_sales, s.total, s.change, s.created_at, s.sold_at, s.offline,
          u.name as created_by_name, s.warehouse_id, s.customer_tin, s.customer_address, s.sc_pwd_kind,
          s.sc_pwd_id_number, s.sc_pwd_name, s.sc_pwd_tin, s.voided_at, vu.name as voided_by_name, s.void_reason,
@@ -830,6 +1012,7 @@ function head(r: HeadRow) {
     sessionId: r.session_id,
     status: r.status,
     currency: r.currency,
+    customerId: r.customer_id,
     customerName: r.customer_name,
     subtotal: Number(r.subtotal),
     discountTotal: Number(r.discount_total),

@@ -289,6 +289,7 @@ describe('platform staff and support access', () => {
     expect(perms.map((p) => p.k)).toEqual([
       'audit.read',
       'billing.read',
+      'customers.read',
       'inventory.read',
       'members.read',
       'pos.read',

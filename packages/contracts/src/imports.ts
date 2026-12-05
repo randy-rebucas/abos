@@ -1,12 +1,18 @@
 import { z } from 'zod';
 
 /**
- * Spreadsheet import for onboarding (spec gap 8): products, opening stock, suppliers and supplier
- * prices, from CSV or XLSX. The first row holds the column names below (any order, case and
+ * Spreadsheet import for onboarding (spec gap 8): products, opening stock, suppliers, supplier
+ * prices and customers, from CSV or XLSX. The first row holds the column names below (any order, case and
  * spaces ignored). A preview checks every row and writes nothing; applying checks again and writes
  * all rows in one transaction, or none.
  */
-export const IMPORT_KINDS = ['products', 'opening_stock', 'suppliers', 'supplier_prices'] as const;
+export const IMPORT_KINDS = [
+  'products',
+  'opening_stock',
+  'suppliers',
+  'supplier_prices',
+  'customers',
+] as const;
 export const importKind = z.enum(IMPORT_KINDS);
 export type ImportKind = (typeof IMPORT_KINDS)[number];
 
@@ -88,6 +94,55 @@ export const IMPORT_COLUMNS: Record<ImportKind, readonly ImportColumn[]> = {
     { name: 'min_order_quantity', required: false, description: '', example: '12' },
     { name: 'lead_time_days', required: false, description: '', example: '5' },
     { name: 'preferred', required: false, description: 'yes or no', example: 'yes' },
+  ],
+  customers: [
+    { name: 'name', required: true, description: 'Person or business name', example: 'Liza Ramos' },
+    { name: 'kind', required: false, description: 'individual (default) or business', example: 'individual' },
+    { name: 'email', required: false, description: 'Unique per business', example: 'liza@example.ph' },
+    { name: 'phone', required: false, description: '', example: '+63 917 555 0142' },
+    { name: 'tin', required: false, description: 'Format 123-456-789-00000', example: '' },
+    {
+      name: 'classification',
+      required: false,
+      description: 'retail (default), wholesale, vip, breeder, reseller or other',
+      example: 'retail',
+    },
+    { name: 'contact_name', required: false, description: 'For businesses', example: '' },
+    { name: 'address', required: false, description: 'Street and number', example: '12 Mabini St.' },
+    { name: 'city', required: false, description: '', example: 'Quezon City' },
+    { name: 'province', required: false, description: '', example: 'Metro Manila' },
+    { name: 'postal_code', required: false, description: '', example: '1100' },
+    {
+      name: 'marketing_opt_in',
+      required: false,
+      description: 'yes only with the customer’s consent (default no)',
+      example: 'no',
+    },
+    { name: 'notes', required: false, description: '', example: '' },
+    {
+      name: 'opening_points',
+      required: false,
+      description: 'Loyalty points carried over; needs loyalty.manage',
+      example: '120',
+    },
+    {
+      name: 'credit_limit',
+      required: false,
+      description: 'e.g. 20000.00; needs customers.credit and the wholesale feature',
+      example: '',
+    },
+    {
+      name: 'payment_terms_days',
+      required: false,
+      description: 'Default 0; with a credit limit',
+      example: '',
+    },
+    {
+      name: 'opening_balance',
+      required: false,
+      description: 'Amount owed carried over, e.g. 1500.00; needs customers.credit and the wholesale feature',
+      example: '',
+    },
   ],
 };
 

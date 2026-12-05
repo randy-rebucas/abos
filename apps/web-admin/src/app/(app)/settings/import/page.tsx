@@ -61,6 +61,13 @@ const KINDS: Record<
     permission: 'suppliers.manage',
     feature: 'procurement',
   },
+  customers: {
+    label: 'Customers',
+    description:
+      'Your customer list with contacts and addresses. Opening points and account balances are optional; they need loyalty.manage and customers.credit.',
+    permission: 'customers.manage',
+    feature: 'crm',
+  },
 };
 
 /** Browsers often report CSV as text/plain or application/vnd.ms-excel; the extension decides. */

@@ -1,10 +1,10 @@
 import {
   formatDocNo,
   type OfflinePack,
-  type PAYMENT_METHODS,
   pricing,
   type Quote,
   type Receipt,
+  type TenderMethod,
 } from '@abos/contracts';
 
 /**
@@ -14,7 +14,6 @@ import {
  */
 
 export type PackItem = OfflinePack['items'][number];
-type Method = (typeof PAYMENT_METHODS)[number];
 
 /** round(quantity × 1000), as the API's toMilli. */
 export const toMilli = (q: number): number => Math.round(q * 1000);
@@ -91,10 +90,13 @@ export function priceOffline(
       quantity: milli / 1000,
       unitPrice: l.item.price,
       ...result,
+      // Price lists need the customer record, which is online only.
+      priceListId: null,
     };
   });
   const t = pricing.totals(priced);
-  return { currency: s.currency, ...t, lines: priced };
+  // Customers, points and accounts are online only (Milestone 5a).
+  return { currency: s.currency, ...t, lines: priced, customerId: null, loyalty: null };
 }
 
 /** The lines of an offline sale for POST /pos/offline-sales, from the till's own quote. */
@@ -111,7 +113,8 @@ export function offlineLines(q: Quote) {
 }
 
 export interface TenderIn {
-  method: Method;
+  /** Offline tills take only the POS payment methods; points and account need the server. */
+  method: TenderMethod;
   amount: number;
   reference: string | null;
 }
@@ -174,9 +177,14 @@ export function offlineReceipt(input: {
       zeroRatedSales: q.zeroRatedSales,
       total: q.total,
     },
-    payments: applied.map((p) => ({ method: p.method as Method, amount: p.amount, reference: p.reference })),
+    payments: applied.map((p) => ({
+      method: p.method as TenderMethod,
+      amount: p.amount,
+      reference: p.reference,
+    })),
     tendered: paid.ok ? paid.result.tendered : 0,
     change: paid.ok ? paid.result.change : 0,
+    loyalty: null,
     voided: false,
     footer: s.receiptFooter,
   };
