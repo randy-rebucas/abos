@@ -22,6 +22,35 @@ export const PERMISSIONS = {
     module: 'catalog',
     description: 'Create and edit products, variants, prices, barcodes, images and categories',
   },
+  'inventory.read': {
+    module: 'inventory',
+    description: 'See stock levels, costs, movements, lots, valuation and stock documents',
+  },
+  'inventory.adjust': {
+    module: 'inventory',
+    description: 'Post stock adjustments and opening stock, run stock counts and set reorder levels',
+  },
+  'inventory.transfer': {
+    module: 'inventory',
+    description: 'Create, dispatch and receive stock transfers between warehouses',
+  },
+  'procurement.read': {
+    module: 'procurement',
+    description: 'See suppliers, purchase orders, shipments, receipts, supplier invoices and returns',
+  },
+  'suppliers.manage': {
+    module: 'procurement',
+    description: 'Create and edit suppliers and their product prices',
+  },
+  'procurement.manage': {
+    module: 'procurement',
+    description: 'Draft and send purchase orders, record shipments and supplier invoices',
+  },
+  'procurement.approve': { module: 'procurement', description: 'Approve purchase orders' },
+  'procurement.receive': {
+    module: 'procurement',
+    description: 'Receive goods into stock and return goods to suppliers',
+  },
 } as const satisfies Record<string, { module: string; description: string }>;
 
 export type Permission = keyof typeof PERMISSIONS;
@@ -50,18 +79,44 @@ export const SYSTEM_ROLES = {
       'audit.read',
       'billing.read',
       'catalog.manage',
+      'inventory.read',
+      'inventory.adjust',
+      'inventory.transfer',
+      'procurement.read',
+      'suppliers.manage',
+      'procurement.manage',
+      'procurement.approve',
+      'procurement.receive',
     ],
   },
   branch_manager: {
     name: 'Branch manager',
     description: 'Runs one or more branches',
-    permissions: ['members.read'],
+    permissions: [
+      'members.read',
+      'inventory.read',
+      'inventory.adjust',
+      'inventory.transfer',
+      'procurement.read',
+      'procurement.approve',
+      'procurement.receive',
+    ],
   },
   cashier: { name: 'Cashier', description: 'Sells at the POS', permissions: [] },
   inventory_manager: {
     name: 'Inventory manager',
     description: 'Looks after stock, transfers and receiving',
-    permissions: ['warehouses.manage', 'catalog.manage'],
+    permissions: [
+      'warehouses.manage',
+      'catalog.manage',
+      'inventory.read',
+      'inventory.adjust',
+      'inventory.transfer',
+      'procurement.read',
+      'suppliers.manage',
+      'procurement.manage',
+      'procurement.receive',
+    ],
   },
   livestock_specialist: {
     name: 'Livestock specialist',
@@ -73,7 +128,7 @@ export const SYSTEM_ROLES = {
   accountant: {
     name: 'Accountant',
     description: 'Reads finance and the audit log',
-    permissions: ['audit.read', 'billing.read'],
+    permissions: ['audit.read', 'billing.read', 'inventory.read', 'procurement.read'],
   },
 } as const satisfies Record<
   string,

@@ -28,7 +28,9 @@ module.exports = {
       comment: 'apps/api/src/common must not depend on feature modules.',
       severity: 'error',
       from: { path: '^apps/api/src/common' },
-      to: { path: '^apps/api/src/(identity|tenancy|access|audit|openapi|billing|catalog|platform)' },
+      to: {
+        path: '^apps/api/src/(identity|tenancy|access|audit|openapi|billing|catalog|platform|inventory|procurement|imports)',
+      },
     },
     {
       name: 'identity-is-below-tenancy',
@@ -46,8 +48,29 @@ module.exports = {
     {
       name: 'tenant-modules-do-not-use-the-control-plane',
       severity: 'error',
-      from: { path: '^apps/api/src/(tenancy|access|audit|catalog|billing)' },
+      from: { path: '^apps/api/src/(tenancy|access|audit|catalog|billing|inventory|procurement|imports)' },
       to: { path: '^apps/api/src/platform' },
+    },
+    {
+      name: 'catalog-is-below-stock',
+      comment: 'Stock and procurement build on the catalog, never the other way round.',
+      severity: 'error',
+      from: { path: '^apps/api/src/catalog' },
+      to: { path: '^apps/api/src/(inventory|procurement|imports)' },
+    },
+    {
+      name: 'inventory-owns-the-ledger',
+      comment:
+        'Procurement posts stock through the inventory ledger service (ADR-004); inventory never depends on procurement.',
+      severity: 'error',
+      from: { path: '^apps/api/src/inventory' },
+      to: { path: '^apps/api/src/(procurement|imports)' },
+    },
+    {
+      name: 'procurement-does-not-use-imports',
+      severity: 'error',
+      from: { path: '^apps/api/src/procurement' },
+      to: { path: '^apps/api/src/imports' },
     },
   ],
   options: {

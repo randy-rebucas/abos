@@ -198,3 +198,31 @@ Platform staff are `platform_staff` rows (platform_admin, support, billing) with
 Staff reach a tenant's business data only through a support access grant: a reason, at most 4 hours (a CHECK constraint), revocable but never editable. While a grant is live, `app_is_member()` is true for that staff member, and `TenantScope` limits them to GET requests, MFA sessions, and permissions ending in `.read`. The tenant sees each grant in its audit log.
 
 **Why:** support is a common need, and a time-limited, audited, read-only window is safer than shared accounts or a general bypass. The app role has no BYPASSRLS anywhere.
+
+---
+
+## ADR-021: One ledger writer in the database, weighted average cost
+
+**Status:** Accepted (Milestone 3)
+
+Every product stock change goes through one `SECURITY DEFINER` function, `app_post_movement()` (migration 0006), called in the caller's transaction by the inventory module's `LedgerService`. Procurement and the spreadsheet import use that service; they never write stock tables. The function:
+
+- checks the tenant, membership, the permission that the source document needs (`inventory.adjust`, `inventory.transfer` or `procurement.receive`) and the plan features, because a definer function bypasses RLS;
+- checks the movement type against its source document, which must exist in the same tenant; that a lot is given exactly when the product tracks expiry; and that services never hold stock;
+- locks the `inventory_balances` row (`FOR UPDATE`), so concurrent postings for one variant and warehouse queue up, and refuses to go below zero for the variant or the lot (`insufficient_stock`);
+- values stock added at the given value or cost (or the current average, then the last cost), and stock removed at the **weighted average cost** of that variant in that warehouse. Removing the last unit removes all remaining value, so no rounding residue stays behind;
+- writes the insert-only movement with the balance after it, and emits `inventory.low_stock` when a removal crosses the reorder level.
+
+The app role cannot insert movements, change quantities or values in balances (it may set only reorder levels, through column grants), or write lot balances and document sequences. Triggers refuse UPDATE and DELETE on movements, posted adjustments, purchase returns and lots, even for the schema owner. Corrections are new documents (an adjustment or a count), never edits.
+
+Choices that follow from it:
+
+- **Documents and movements:** an adjustment's lines are its movements, and its total is their sum, so the header never needs updating. Document numbers (`ADJ-`, `TRF-`, `CNT-`, `PO-`, `SHP-`, `GRN-`, `RTN-`) come from `app_next_number()`, per tenant and kind.
+- **Transfers:** two steps. Dispatch removes stock at the sender's average cost; the value is in transit until it is received. Receive adds the full sent value at the destination, then removes any shortage at the destination's average cost as `transfer_shortage`, so the loss is visible in the ledger.
+- **Receipts:** accepted quantities enter stock at line cost plus their share of the landed costs (freight, duties, brokerage, insurance, handling), split by value or by quantity with largest-remainder rounding, so the shares add up exactly. Rejected quantities never enter stock.
+- **Purchase returns:** stock leaves at average cost (`stockValue`); the supplier owes the receipt's unit cost back (`creditTotal`). Finance (Milestone 5) books the difference.
+- **Lots:** first expired, first out, when no lot is named. Lots carry quantity only; cost is averaged per variant and warehouse.
+
+**Why:** a single writer in the database makes the ledger invariants (balance equals the sum of movements, never negative, insert-only) hold for every code path, including ones not written yet. Weighted average is the domain model's default (domain-model.md §5) and suits shops that restock the same items often; FIFO costing stays an open option.
+
+**Consequences:** callers pass quantities as exact decimals (thousandths) and values as integers; the API does that arithmetic with integers and BigInt. Offline POS sales (Milestone 4) will need a reconciliation path, because this function refuses negative stock.

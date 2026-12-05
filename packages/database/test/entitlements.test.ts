@@ -286,7 +286,13 @@ describe('platform staff and support access', () => {
     const perms = await withTenant(app.db, { userId: s, tenantId: t }, (tx) =>
       tx.execute<{ k: string }>(sql`select k from app_my_permissions() k order by k`),
     );
-    expect(perms.map((p) => p.k)).toEqual(['audit.read', 'billing.read', 'members.read']);
+    expect(perms.map((p) => p.k)).toEqual([
+      'audit.read',
+      'billing.read',
+      'inventory.read',
+      'members.read',
+      'procurement.read',
+    ]);
 
     // A grant cannot be extended, only ended; once ended, access is gone.
     await expect(

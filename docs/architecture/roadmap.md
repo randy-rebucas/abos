@@ -60,6 +60,19 @@ Order can change: IoT (12) depends only on tanks (7) and could move earlier if a
 - Metered limits are branches, warehouses and members (pending invitations count). Products and the periodic meters (AI, devices, storage) are not metered yet (ADR-019).
 - Brand is a text field on the product, not a separate table. Add-ons are per-tenant overrides with an optional end date.
 
-## Milestone 3: inventory and procurement (next)
+## Milestone 3: inventory and procurement (done 2026-12-05)
 
-Scope as in the table above. No open decision blocks it; confirm the scope with the owner before coding.
+Scope confirmed with the owner on 2026-12-05: the core (stock ledger and balances, adjustments and opening stock, transfers, reorder levels, lots and expiry, suppliers, purchase orders, shipments, goods receipts, spreadsheet import) plus stock counts, purchase returns, landed costs and supplier invoices. Payables stay in Milestone 5.
+
+1. **Ledger (ADR-021):** one database function writes every movement at weighted average cost, refuses negative stock and keeps balances and lot balances in the same transaction.
+2. **Stock:** levels with low and out-of-stock filters, valuation by warehouse and category with stock in transit, the movement ledger, lots expiring soon, reorder levels with purchase suggestions.
+3. **Documents:** adjustments (reasons with a direction; opening stock needs a cost), two-step transfers (dispatch, then receive with shortages), stock counts (full or partial, posted as differences).
+4. **Procurement:** suppliers with prices and performance; purchase orders approved by a separate permission (`procurement.approve`); shipments with import documents in S3; goods receipts with inspection, rejected quantities, lots and landed costs; supplier invoices matched to receipts; returns to suppliers.
+5. **Import:** products, opening stock, suppliers and supplier prices from CSV or XLSX; a preview checks every row and writes nothing; applying writes all rows or none.
+6. **Tests:** balances equal movements, concurrent removals of the last unit, FEFO, rounding residue, landed cost sums, over-receipt and over-return, the ledger refusing direct writes, plan and permission denial.
+
+### What changed from this plan
+
+- Reorder levels live per variant and warehouse on the balance row, not on the variant.
+- Purchase orders hold products only; livestock purchasing joins with the livestock module (Milestone 6).
+- Lot and expiry are a `stock_lots` table rather than columns on each movement.

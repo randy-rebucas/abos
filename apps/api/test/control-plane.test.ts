@@ -252,13 +252,20 @@ describe('support access', () => {
       .set(support.auth)
       .send({ reason: 'Owner reported a missing branch', minutes: 30 })
       .expect(201);
+    // The database clock (in Docker) may run slightly ahead of this machine's: allow a few seconds.
     const minutes = (Date.parse(grant.body.expiresAt) - Date.now()) / 60_000;
     expect(minutes).toBeGreaterThan(29);
-    expect(minutes).toBeLessThanOrEqual(30);
+    expect(minutes).toBeLessThanOrEqual(30.05);
 
     const ctx = await h.http().get(`/api/v1/tenants/${tenant}`).set(support.auth).expect(200);
     expect(ctx.body).toMatchObject({ access: 'support', membership: null });
-    expect(ctx.body.permissions).toEqual(['audit.read', 'billing.read', 'members.read']);
+    expect(ctx.body.permissions).toEqual([
+      'audit.read',
+      'billing.read',
+      'inventory.read',
+      'members.read',
+      'procurement.read',
+    ]);
     await h.http().get('/api/v1/branches').set(asTenant(support, tenant)).expect(200);
     await h.http().get('/api/v1/members').set(asTenant(support, tenant)).expect(200);
     const write = await h

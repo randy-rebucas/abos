@@ -175,32 +175,30 @@ export class ProductsService {
   }
 
   create(req: AppRequest, input: z.infer<typeof createProductRequest>): Promise<Product> {
-    return this.scope.run(
-      req,
-      'catalog.manage',
-      async (tx, ctx) => {
-        if (input.categoryId) await assertCategory(tx, ctx, input.categoryId);
-        const { variants, ...fields } = input;
-        const rows = await tx
-          .insert(products)
-          .values({ ...fields, tenantId: ctx.tenantId })
-          .returning({ id: products.id });
-        const id = rows[0]!.id;
-        const currency = await this.currency(tx, ctx);
-        for (const v of variants) await this.insertVariant(tx, ctx, id, currency, v);
-        await appendAudit(tx, {
-          tenantId: ctx.tenantId,
-          actorUserId: ctx.userId,
-          action: 'product.created',
-          entityType: 'product',
-          entityId: id,
-          metadata: { name: input.name, skus: variants.map((v) => v.sku) },
-          ip: ctx.ip,
-        });
-        return this.load(tx, ctx, id);
-      },
-      INVENTORY,
-    );
+    return this.scope.run(req, 'catalog.manage', (tx, ctx) => this.createIn(tx, ctx, input), INVENTORY);
+  }
+
+  /** Creates a product inside the caller's transaction (also used by the spreadsheet import). */
+  async createIn(tx: Tx, ctx: TenantCtx, input: z.infer<typeof createProductRequest>): Promise<Product> {
+    if (input.categoryId) await assertCategory(tx, ctx, input.categoryId);
+    const { variants, ...fields } = input;
+    const rows = await tx
+      .insert(products)
+      .values({ ...fields, tenantId: ctx.tenantId })
+      .returning({ id: products.id });
+    const id = rows[0]!.id;
+    const currency = await this.currency(tx, ctx);
+    for (const v of variants) await this.insertVariant(tx, ctx, id, currency, v);
+    await appendAudit(tx, {
+      tenantId: ctx.tenantId,
+      actorUserId: ctx.userId,
+      action: 'product.created',
+      entityType: 'product',
+      entityId: id,
+      metadata: { name: input.name, skus: variants.map((v) => v.sku) },
+      ip: ctx.ip,
+    });
+    return this.load(tx, ctx, id);
   }
 
   update(req: AppRequest, id: string, input: z.infer<typeof updateProductRequest>): Promise<Product> {

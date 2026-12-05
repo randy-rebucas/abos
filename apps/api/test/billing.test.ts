@@ -31,7 +31,7 @@ describe('subscription and entitlements', () => {
     expect(res.body).toMatchObject({ plan: { code: 'business' }, status: 'trialing', state: 'trialing' });
     const days = (Date.parse(res.body.trialEndsAt) - Date.now()) / 86_400_000;
     expect(days).toBeGreaterThan(13.9);
-    expect(days).toBeLessThanOrEqual(14);
+    expect(days).toBeLessThanOrEqual(14.001); // the database clock may run slightly ahead
     const features = Object.fromEntries(
       res.body.features.map((f: { key: string; enabled: boolean }) => [f.key, f.enabled]),
     );

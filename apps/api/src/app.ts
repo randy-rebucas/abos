@@ -11,12 +11,30 @@ import { RolesController, RolesService } from './access/roles.js';
 import { BillingController, BillingService } from './billing/entitlements.js';
 import { CategoriesController, CategoriesService } from './catalog/categories.js';
 import { ProductsController, ProductsService } from './catalog/products.js';
+import { AdjustmentsController, AdjustmentsService } from './inventory/adjustments.js';
+import { CountsController, CountsService } from './inventory/counts.js';
+import { LedgerService } from './inventory/ledger.js';
+import { StockController, StockService } from './inventory/stock.js';
+import { TransfersController, TransfersService } from './inventory/transfers.js';
+import { ImportsController, ImportsService } from './imports/imports.js';
+import { SupplierInvoicesController, SupplierInvoicesService } from './procurement/invoices.js';
+import { PurchaseOrdersController, PurchaseOrdersService } from './procurement/purchase-orders.js';
+import { ReceiptsController, ReceiptsService } from './procurement/receipts.js';
+import { PurchaseReturnsController, PurchaseReturnsService } from './procurement/returns.js';
+import { ShipmentsController, ShipmentsService } from './procurement/shipments.js';
+import { SuppliersController, SuppliersService } from './procurement/suppliers.js';
 import { StorageService } from './common/storage.js';
 import { PlatformPlansController, PlatformPlansService } from './platform/platform-plans.js';
 import { PlatformScope } from './platform/platform-scope.js';
 import { PlatformTenantsController, PlatformTenantsService } from './platform/platform-tenants.js';
 import { SupportAccessController, SupportAccessService } from './platform/support-access.js';
-import { PRODUCT_IMAGE_MAX_BYTES, PRODUCT_IMAGE_TYPES } from '@abos/contracts';
+import {
+  IMPORT_MAX_BYTES,
+  IMPORT_TYPES,
+  PRODUCT_IMAGE_TYPES,
+  SHIPMENT_DOCUMENT_MAX_BYTES,
+  SHIPMENT_DOCUMENT_TYPES,
+} from '@abos/contracts';
 import { ErrorFilter } from './common/error.filter.js';
 import { IdempotencyInterceptor } from './common/idempotency.interceptor.js';
 import { RateLimitGuard } from './common/rate-limit.guard.js';
@@ -53,6 +71,17 @@ class AppModule {
         BillingController,
         CategoriesController,
         ProductsController,
+        StockController,
+        AdjustmentsController,
+        TransfersController,
+        CountsController,
+        SuppliersController,
+        PurchaseOrdersController,
+        ShipmentsController,
+        ReceiptsController,
+        SupplierInvoicesController,
+        PurchaseReturnsController,
+        ImportsController,
         PlatformTenantsController,
         PlatformPlansController,
         SupportAccessController,
@@ -73,6 +102,18 @@ class AppModule {
         BillingService,
         CategoriesService,
         ProductsService,
+        LedgerService,
+        StockService,
+        AdjustmentsService,
+        TransfersService,
+        CountsService,
+        SuppliersService,
+        PurchaseOrdersService,
+        ShipmentsService,
+        ReceiptsService,
+        SupplierInvoicesService,
+        PurchaseReturnsService,
+        ImportsService,
         PlatformScope,
         PlatformTenantsService,
         PlatformPlansService,
@@ -103,8 +144,13 @@ export async function createApp(config: AppConfig, options: { logger?: boolean }
     },
   );
   app.useBodyParser('json', { limit: '1mb' });
-  // Image uploads send the file itself as the body (no multipart); the route checks its bytes.
-  app.useBodyParser('raw', { type: [...PRODUCT_IMAGE_TYPES], limit: PRODUCT_IMAGE_MAX_BYTES });
+  // Uploads send the file itself as the body (no multipart). Each route checks the type from the
+  // bytes and its own size limit; this parser only caps the largest allowed file.
+  app.useBodyParser('raw', {
+    type: [...new Set([...PRODUCT_IMAGE_TYPES, ...SHIPMENT_DOCUMENT_TYPES])],
+    limit: SHIPMENT_DOCUMENT_MAX_BYTES,
+  });
+  app.useBodyParser('raw', { type: [...IMPORT_TYPES], limit: IMPORT_MAX_BYTES });
   app.set('trust proxy', 'loopback');
   app.disable('x-powered-by');
   app.use(helmet());

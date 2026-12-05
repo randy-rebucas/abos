@@ -13,6 +13,7 @@ import { ArrowLeft, Barcode, ImagePlus, Trash2, X } from 'lucide-react';
 import Link from 'next/link';
 import { useParams } from 'next/navigation';
 import { type FormEvent, useEffect, useState } from 'react';
+import { ProductStockCard } from '@/components/product-stock-card';
 import {
   Alert,
   Badge,
@@ -97,6 +98,9 @@ export default function ProductPage() {
         />
         <ImagesCard product={p} canManage={canManage} onSaved={apply} onError={fail} />
         <VariantsCard product={p} canManage={canManage} onSaved={apply} onError={fail} />
+        {p.kind === 'product' && auth.has('inventory') && auth.can('inventory.read') && (
+          <ProductStockCard productId={p.id} stockUnit={p.stockUnit} />
+        )}
       </div>
     </>
   );

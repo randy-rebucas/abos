@@ -13,7 +13,7 @@ Where the build stands, so work can resume in any session. Update this file at t
 | 0 | Architecture | Done (2026-12-04) |
 | 1 | Platform foundation | Done (2026-12-04) |
 | 2 | Subscriptions and catalog | Done (2026-12-05) |
-| 3 | Inventory and procurement | **Next** |
+| 3 | Inventory and procurement | Done (2026-12-05) |
 | 4–13 | See roadmap | Not started |
 
 ## Decisions confirmed
@@ -27,6 +27,7 @@ Where the build stands, so work can resume in any session. Update this file at t
 | 2026-12-04 | D-2: Drizzle ORM with SQL migrations (ADR-013 accepted). |
 | 2026-12-05 | D-3 (billing part): ABOS bills its subscribers by manual invoicing; staff record payments in the control plane (status active, paid-through date, note). Online payment stays open for M4. |
 | 2026-12-05 | D-10: the four launch plans from spec §14 (Starter, Professional, Business, Enterprise) are seeded as data with limits below; the 14-day trial uses Business. **Prices are not set**: the owner sets them in the control plane (Plans). |
+| 2026-12-05 | M3 scope: core (ledger, balances, adjustments, transfers, reorder levels, expiry lots, suppliers, POs, shipments, goods receipts, import) plus stock counts, purchase returns, landed costs and supplier invoices (payables stay in M5). Transfers are two-step (dispatch, then receive with shortages). Purchase orders need approval by a separate permission. Import accepts CSV and XLSX. |
 
 ## Open decisions
 
@@ -113,6 +114,34 @@ Known limits:
 - Branch and warehouse queries from Milestone 1 rely on RLS without an explicit `tenant_id` filter; add it when those services next change.
 - Carried over: no ESLint, no end-to-end suite in the repo, Mermaid diagrams not rendered, no clean-up job for old idempotency keys and outbox rows.
 
+## Milestone 3: inventory and procurement (2026-12-05)
+
+Built:
+
+- **Stock ledger (ADR-021):** `inventory_movements` (insert-only) and `inventory_balances` per variant × warehouse, written only by the SECURITY DEFINER function `app_post_movement()`. It applies weighted average cost, locks the balance row, refuses negative stock (`insufficient_stock`), checks tenant, membership, permission and plan itself, and emits `inventory.low_stock`. Quantities are `numeric(18,3)`, and values are integer minor units. Lots carry expiry dates, and stock is taken first-expiry-first-out. Document numbers come from `app_next_number()`.
+- **Inventory:** stock on hand with search and filters, movement history, expiry report, valuation, adjustments (with reasons; posted documents are insert-only), two-step transfers (dispatch, then receive, with shortages written off), stock counts (snapshot, count, post differences), and reorder levels and quantities with a reorder report.
+- **Procurement:** suppliers with contacts, terms and performance (on-time rate, fill rate, lead time); supplier prices with one preferred supplier per variant; purchase orders (draft, approval by a separate permission, ordered, partly received, received, closed short or cancelled with a reason); shipments with documents in S3; goods receipts against a PO or standalone, with lots, expiry and landed charges split by value or quantity; supplier invoices (recorded or voided, unique number per supplier); purchase returns that take stock out and record the credit. Payables stay in Milestone 5.
+- **Imports:** products, opening stock, suppliers and supplier prices from CSV or XLSX. Preview runs the same writes and rolls back. Every bad row is reported with its row and column, and nothing is written unless every row is valid. Downloadable templates.
+- **Web-admin:** Inventory (stock, movements, expiry, valuation, adjustments, transfers, counts, reorder), Suppliers, Procurement (orders, receipts, shipments, invoices, returns), Settings › Import, and a stock card on the product page. Pages hide when the plan lacks the feature.
+- **Database:** migrations 0005 (21 tables) and 0006 (functions, append-only triggers, column grants, RLS); 56 tables. Eight permissions with role templates; support staff get `inventory.read` and `procurement.read`.
+
+Checked:
+
+- `pnpm test`: 154 tests pass (contracts 7, security 4, database 29, API 109, worker 5). New: API inventory 13, procurement 10, imports 7; database ledger 3 (direct writes refused, cross-tenant and permissionless posting refused, balance equals sum of movements).
+- `pnpm typecheck` clean; `pnpm depcheck` no violations (209 modules); web build makes 48 routes; Prettier clean; `docs/api/openapi.json` regenerated.
+- Fixed while building: headers of insert-only documents cannot hold totals written after their movements, so adjustment and return totals are derived from movements and lines; clock-skew tolerance added to two older tests (the Docker database clock runs ahead of the host).
+
+Known limits:
+
+- The new pages were checked by typecheck and build only, not in a browser.
+- API gaps found while building the web pages: a shipment does not list its receipts; there is no stock lookup by variant id; the product list does not return variant ids; supplier prices have no currency of their own (the tenant currency is assumed).
+- Branch-scoped users cannot transfer to a warehouse they cannot see (RLS). Transfers can be cancelled only as drafts. Lines not counted are skipped when a count is posted.
+- Imports assume currencies with 2 decimals.
+- Offline POS reconciliation against this ledger is still to design (Milestone 4).
+- Weighted average only; FIFO costing (domain-model §5) is not built.
+- `.env.example` has a working-tree change outside this milestone (its two development secrets replaced with random values). It was not committed; the owner decides.
+- Carried over from Milestone 2: no ESLint, no end-to-end suite, no clean-up jobs.
+
 ## Environment facts (checked 2026-12-04)
 
 - To run: see "Commands" in [../CLAUDE.md](../CLAUDE.md). Docker Desktop must be running.
@@ -126,3 +155,4 @@ Known limits:
 | 2026-12-04 | Set up the repo from the owner's prompt file (Desktop "# Aquatic Petshop Operating System (ABOS.md"); Milestone 0 architecture | Docs above; commit "Milestone 0: architecture" |
 | 2026-12-04 | Milestone 1 platform foundation (D-1 and D-2 confirmed with the recommended defaults) | Code above, 78 tests pass; commit "Milestone 1: platform foundation" |
 | 2026-12-05 | Milestone 2 subscriptions and catalog (D-3 billing part and D-10 confirmed with the recommended defaults) | Code above, 121 tests pass; commit "Milestone 2: subscriptions, entitlements, control plane and catalog" |
+| 2026-12-05 | Milestone 3 inventory and procurement (scope confirmed: core plus counts, returns, landed costs, supplier invoices) | Code above, 154 tests pass; commit "Milestone 3: inventory and procurement" |

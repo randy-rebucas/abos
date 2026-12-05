@@ -73,6 +73,18 @@ interface Options {
   query?: Record<string, string | number | undefined>;
   /** Send X-Tenant-Id (default true when a tenant is selected). */
   tenant?: boolean;
+  /** Makes a write safe to retry: reuse the same key for the same intended write. */
+  idempotencyKey?: string;
+}
+
+function queryString(query?: Record<string, string | number | undefined>): string {
+  if (!query) return '';
+  const params = new URLSearchParams(
+    Object.entries(query)
+      .filter((e): e is [string, string | number] => e[1] !== undefined)
+      .map(([k, v]) => [k, String(v)]),
+  );
+  return `?${params}`;
 }
 
 export async function api<T>(path: string, options: Options = {}, retried = false): Promise<T> {
@@ -81,13 +93,8 @@ export async function api<T>(path: string, options: Options = {}, retried = fals
   if (accessToken) headers.Authorization = `Bearer ${accessToken}`;
   if (options.tenant !== false && tenantId) headers['X-Tenant-Id'] = tenantId;
   if (options.tenant !== false && tenantId && branchId) headers['X-Branch-Id'] = branchId;
-  const qs = options.query
-    ? `?${new URLSearchParams(
-        Object.entries(options.query)
-          .filter((e): e is [string, string] => e[1] !== undefined)
-          .map(([k, v]) => [k, String(v)]),
-      )}`
-    : '';
+  if (options.idempotencyKey) headers['Idempotency-Key'] = options.idempotencyKey;
+  const qs = queryString(options.query);
 
   let res: Response;
   try {
@@ -130,30 +137,89 @@ export function errorMessage(e: unknown): string {
   return e instanceof ApiError ? e.message : 'Something went wrong.';
 }
 
-/** Sends a file as the request body (image uploads). Same auth, tenant and error handling as api(). */
-export async function upload<T>(path: string, file: File, retried = false): Promise<T> {
-  const headers: Record<string, string> = { 'Content-Type': file.type };
+interface UploadOptions {
+  query?: Record<string, string | number | undefined>;
+  /** Defaults to the file's own type (browsers leave it empty for some files, e.g. CSV on Windows). */
+  contentType?: string;
+}
+
+/** Sends a file as the request body (images, documents, imports). Same auth, tenant and error handling as api(). */
+export async function upload<T>(
+  path: string,
+  file: File,
+  options: UploadOptions = {},
+  retried = false,
+): Promise<T> {
+  const headers: Record<string, string> = { 'Content-Type': options.contentType ?? file.type };
   if (accessToken) headers.Authorization = `Bearer ${accessToken}`;
   if (tenantId) headers['X-Tenant-Id'] = tenantId;
+  if (tenantId && branchId) headers['X-Branch-Id'] = branchId;
   let res: Response;
   try {
-    res = await fetch(`/api/v1${path}`, { method: 'POST', headers, credentials: 'same-origin', body: file });
+    res = await fetch(`/api/v1${path}${queryString(options.query)}`, {
+      method: 'POST',
+      headers,
+      credentials: 'same-origin',
+      body: file,
+    });
   } catch {
     throw new ApiError(0, 'network_error', 'Cannot reach the server. Check your connection.');
   }
   if (res.status === 401 && !retried) {
-    if (await refreshSession()) return upload<T>(path, file, true);
+    if (await refreshSession()) return upload<T>(path, file, options, true);
     onSignedOut?.();
   }
   const body = (await res.json().catch(() => null)) as {
-    error?: { code: ErrorCode; message: string };
+    error?: { code: ErrorCode; message: string; details?: { path: string; message: string }[] };
   } | null;
   if (!res.ok) {
     throw new ApiError(
       res.status,
       body?.error?.code ?? 'internal_error',
       body?.error?.message ?? 'Upload failed.',
+      body?.error?.details,
     );
   }
   return body as T;
+}
+
+/** Fetches a file the API serves behind sign-in (e.g. a CSV template) and saves it in the browser. */
+export async function download(path: string, fileName: string, retried = false): Promise<void> {
+  const headers: Record<string, string> = {};
+  if (accessToken) headers.Authorization = `Bearer ${accessToken}`;
+  if (tenantId) headers['X-Tenant-Id'] = tenantId;
+  let res: Response;
+  try {
+    res = await fetch(`/api/v1${path}`, { headers, credentials: 'same-origin' });
+  } catch {
+    throw new ApiError(0, 'network_error', 'Cannot reach the server. Check your connection.');
+  }
+  if (res.status === 401 && !retried) {
+    if (await refreshSession()) return download(path, fileName, true);
+    onSignedOut?.();
+  }
+  if (!res.ok) {
+    const body = (await res.json().catch(() => null)) as {
+      error?: { code: ErrorCode; message: string };
+    } | null;
+    throw new ApiError(
+      res.status,
+      body?.error?.code ?? 'internal_error',
+      body?.error?.message ?? 'Download failed.',
+    );
+  }
+  const url = URL.createObjectURL(await res.blob());
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = fileName;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+/** Errors from the API and checks made in the page (plain Errors) both show their own message. */
+export function failureMessage(e: unknown): string {
+  if (e instanceof Error) return e.message;
+  return 'Something went wrong.';
 }

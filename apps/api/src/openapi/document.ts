@@ -19,6 +19,9 @@ export interface RouteDoc {
     | 'audit'
     | 'billing'
     | 'catalog'
+    | 'inventory'
+    | 'procurement'
+    | 'imports'
     | 'platform'
     | 'system';
   /**
@@ -790,6 +793,342 @@ export const ROUTES: RouteDoc[] = [
   },
 ];
 
+// Milestone 3: inventory, procurement and import ---------------------------------------------------
+type M3 = Omit<RouteDoc, 'method' | 'path' | 'summary' | 'tag' | 'auth' | 'status'> & { status?: number };
+const route =
+  (tag: RouteDoc['tag'], feature: c.Feature) =>
+  (method: RouteDoc['method'], path: string, summary: string, extra: M3): RouteDoc => ({
+    method,
+    path,
+    summary,
+    tag,
+    auth: 'tenant',
+    feature,
+    status: method === 'post' ? 201 : 200,
+    ...extra,
+  });
+const inv = route('inventory', 'inventory');
+const proc = route('procurement', 'procurement');
+const RECEIVE = 'procurement.receive' as const;
+const MANAGE = 'procurement.manage' as const;
+const READ = 'procurement.read' as const;
+
+ROUTES.push(
+  inv('get', '/inventory/stock', 'Stock levels per variant and warehouse', {
+    permission: 'inventory.read',
+    query: c.stockQuery,
+    response: c.stockLevelPage,
+  }),
+  inv('get', '/inventory/products/{id}', "A product's stock by variant, warehouse and lot", {
+    permission: 'inventory.read',
+    response: c.productStock,
+  }),
+  inv('get', '/inventory/lots', 'Lots expiring within a number of days (expired included)', {
+    permission: 'inventory.read',
+    query: c.lotQuery,
+    response: c.lotStockList,
+  }),
+  inv('get', '/inventory/valuation', 'Stock value at weighted average cost, by warehouse and category', {
+    permission: 'inventory.read',
+    query: c.valuationQuery,
+    response: c.valuation,
+  }),
+  inv('get', '/inventory/movements', 'The stock ledger, newest first', {
+    permission: 'inventory.read',
+    query: c.movementQuery,
+    response: c.movementPage,
+  }),
+  inv('post', '/inventory/reorder-levels', 'Set or clear a reorder level for a variant in a warehouse', {
+    permission: 'inventory.adjust',
+    body: c.setReorderLevelRequest,
+    status: 204,
+  }),
+  inv('get', '/inventory/reorder-suggestions', 'What to order: variants at or below their reorder level', {
+    permission: 'inventory.read',
+    query: c.reorderQuery,
+    response: c.reorderSuggestionList,
+  }),
+  inv('get', '/inventory/adjustments', 'Stock adjustments, newest first', {
+    permission: 'inventory.read',
+    query: c.documentQuery,
+    response: c.adjustmentPage,
+  }),
+  inv('post', '/inventory/adjustments', 'Post a stock adjustment or opening stock', {
+    permission: 'inventory.adjust',
+    body: c.createAdjustmentRequest,
+    response: c.adjustment,
+  }),
+  inv('get', '/inventory/adjustments/{id}', 'An adjustment and its movements', {
+    permission: 'inventory.read',
+    response: c.adjustment,
+  }),
+  inv('get', '/inventory/transfers', 'Stock transfers, newest first', {
+    permission: 'inventory.read',
+    query: c.documentQuery,
+    response: c.transferPage,
+  }),
+  inv('post', '/inventory/transfers', 'Draft a transfer between two warehouses', {
+    permission: 'inventory.transfer',
+    body: c.createTransferRequest,
+    response: c.transfer,
+  }),
+  inv('get', '/inventory/transfers/{id}', 'A transfer', {
+    permission: 'inventory.read',
+    response: c.transfer,
+  }),
+  inv('patch', '/inventory/transfers/{id}', 'Edit a draft transfer', {
+    permission: 'inventory.transfer',
+    body: c.updateTransferRequest,
+    response: c.transfer,
+  }),
+  inv('post', '/inventory/transfers/{id}/dispatch', 'Send a draft transfer: stock leaves and is in transit', {
+    permission: 'inventory.transfer',
+    response: c.transfer,
+    status: 200,
+  }),
+  inv('post', '/inventory/transfers/{id}/receive', 'Receive a transfer, recording any shortage', {
+    permission: 'inventory.transfer',
+    body: c.receiveTransferRequest,
+    response: c.transfer,
+    status: 200,
+  }),
+  inv('post', '/inventory/transfers/{id}/cancel', 'Cancel a draft transfer', {
+    permission: 'inventory.transfer',
+    response: c.transfer,
+    status: 200,
+  }),
+  inv('get', '/inventory/counts', 'Stock counts, newest first', {
+    permission: 'inventory.read',
+    query: c.documentQuery,
+    response: c.stockCountPage,
+  }),
+  inv('post', '/inventory/counts', 'Start a full or partial stock count', {
+    permission: 'inventory.adjust',
+    body: c.createCountRequest,
+    response: c.stockCount,
+  }),
+  inv('get', '/inventory/counts/{id}', 'A stock count', {
+    permission: 'inventory.read',
+    response: c.stockCount,
+  }),
+  inv('patch', '/inventory/counts/{id}/lines', 'Add, remove or count lines of an open count', {
+    permission: 'inventory.adjust',
+    body: c.updateCountLinesRequest,
+    response: c.stockCount,
+  }),
+  inv('post', '/inventory/counts/{id}/post', 'Post the differences of the counted lines', {
+    permission: 'inventory.adjust',
+    response: c.stockCount,
+    status: 200,
+  }),
+  inv('post', '/inventory/counts/{id}/cancel', 'Cancel an open count', {
+    permission: 'inventory.adjust',
+    response: c.stockCount,
+    status: 200,
+  }),
+
+  proc('get', '/suppliers', 'Suppliers', {
+    permission: READ,
+    query: c.supplierQuery,
+    response: c.supplierList,
+  }),
+  proc('post', '/suppliers', 'Add a supplier', {
+    permission: 'suppliers.manage',
+    body: c.createSupplierRequest,
+    response: c.supplier,
+  }),
+  proc('get', '/suppliers/{id}', 'A supplier', { permission: READ, response: c.supplier }),
+  proc('patch', '/suppliers/{id}', 'Edit or archive a supplier', {
+    permission: 'suppliers.manage',
+    body: c.updateSupplierRequest,
+    response: c.supplier,
+  }),
+  proc('get', '/suppliers/{id}/products', "A supplier's prices", {
+    permission: READ,
+    response: c.supplierProductList,
+  }),
+  proc('post', '/suppliers/{id}/products', "Set a supplier's price for a variant", {
+    permission: 'suppliers.manage',
+    body: c.setSupplierProductRequest,
+    response: c.supplierProduct,
+  }),
+  proc('delete', '/suppliers/{id}/products/{variantId}', "Remove a supplier's price", {
+    permission: 'suppliers.manage',
+    status: 204,
+  }),
+  proc('get', '/suppliers/{id}/performance', 'On-time, fill, reject and return rates', {
+    permission: READ,
+    query: c.supplierPerformanceQuery,
+    response: c.supplierPerformance,
+  }),
+  proc('get', '/supplier-products', 'Every supplier price for a variant', {
+    permission: READ,
+    query: c.supplierProductQuery,
+    response: c.supplierProductList,
+  }),
+  proc('get', '/purchase-orders', 'Purchase orders, newest first', {
+    permission: READ,
+    query: c.purchaseOrderQuery,
+    response: c.purchaseOrderPage,
+  }),
+  proc('post', '/purchase-orders', 'Draft a purchase order', {
+    permission: MANAGE,
+    body: c.createPurchaseOrderRequest,
+    response: c.purchaseOrder,
+  }),
+  proc('get', '/purchase-orders/{id}', 'A purchase order', { permission: READ, response: c.purchaseOrder }),
+  proc('patch', '/purchase-orders/{id}', 'Edit a draft purchase order', {
+    permission: MANAGE,
+    body: c.updatePurchaseOrderRequest,
+    response: c.purchaseOrder,
+  }),
+  proc('post', '/purchase-orders/{id}/approve', 'Approve a draft purchase order', {
+    permission: 'procurement.approve',
+    response: c.purchaseOrder,
+    status: 200,
+  }),
+  proc('post', '/purchase-orders/{id}/order', 'Mark an approved order as sent to the supplier', {
+    permission: MANAGE,
+    response: c.purchaseOrder,
+    status: 200,
+  }),
+  proc('post', '/purchase-orders/{id}/close', 'Close an order short', {
+    permission: MANAGE,
+    body: c.reasonRequest,
+    response: c.purchaseOrder,
+    status: 200,
+  }),
+  proc('post', '/purchase-orders/{id}/cancel', 'Cancel an order with nothing received', {
+    permission: MANAGE,
+    body: c.reasonRequest,
+    response: c.purchaseOrder,
+    status: 200,
+  }),
+  proc('get', '/shipments', 'Inbound shipments, newest first', {
+    permission: READ,
+    query: c.shipmentQuery,
+    response: c.shipmentPage,
+  }),
+  proc('post', '/shipments', 'Record an inbound shipment', {
+    permission: [MANAGE, RECEIVE],
+    body: c.createShipmentRequest,
+    response: c.shipment,
+  }),
+  proc('get', '/shipments/{id}', 'A shipment and its documents', { permission: READ, response: c.shipment }),
+  proc('patch', '/shipments/{id}', 'Edit a shipment or mark it arrived', {
+    permission: [MANAGE, RECEIVE],
+    body: c.updateShipmentRequest,
+    response: c.shipment,
+  }),
+  proc(
+    'post',
+    '/shipments/{id}/documents',
+    'Attach a document (the body is the file: PDF, JPEG or PNG, at most 10 MB)',
+    {
+      permission: [MANAGE, RECEIVE],
+      query: c.shipmentDocumentQuery,
+      upload: c.SHIPMENT_DOCUMENT_TYPES,
+      response: c.shipment,
+    },
+  ),
+  proc('delete', '/shipments/{id}/documents/{documentId}', 'Remove a document', {
+    permission: [MANAGE, RECEIVE],
+    response: c.shipment,
+  }),
+  proc('get', '/goods-receipts', 'Goods receipts, newest first', {
+    permission: READ,
+    query: c.receiptQuery,
+    response: c.goodsReceiptPage,
+  }),
+  proc(
+    'post',
+    '/goods-receipts',
+    'Start a goods receipt (from a purchase order, it lists what is still to come)',
+    {
+      permission: RECEIVE,
+      body: c.createReceiptRequest,
+      response: c.goodsReceipt,
+    },
+  ),
+  proc('get', '/goods-receipts/{id}', 'A goods receipt', { permission: READ, response: c.goodsReceipt }),
+  proc('patch', '/goods-receipts/{id}', 'Edit a draft receipt: lines, inspection, lots and landed costs', {
+    permission: RECEIVE,
+    body: c.updateReceiptRequest,
+    response: c.goodsReceipt,
+  }),
+  proc(
+    'post',
+    '/goods-receipts/{id}/post',
+    'Post a receipt: accepted goods go into stock with landed costs',
+    {
+      permission: RECEIVE,
+      response: c.goodsReceipt,
+      status: 200,
+    },
+  ),
+  proc('post', '/goods-receipts/{id}/cancel', 'Cancel a draft receipt', {
+    permission: RECEIVE,
+    response: c.goodsReceipt,
+    status: 200,
+  }),
+  proc('get', '/supplier-invoices', 'Supplier invoices, newest first', {
+    permission: READ,
+    query: c.supplierInvoiceQuery,
+    response: c.supplierInvoicePage,
+  }),
+  proc('post', '/supplier-invoices', 'Record a supplier invoice against posted receipts', {
+    permission: MANAGE,
+    body: c.createSupplierInvoiceRequest,
+    response: c.supplierInvoice,
+  }),
+  proc('get', '/supplier-invoices/{id}', 'A supplier invoice', {
+    permission: READ,
+    response: c.supplierInvoice,
+  }),
+  proc('post', '/supplier-invoices/{id}/void', 'Void a supplier invoice', {
+    permission: MANAGE,
+    body: c.reasonRequest,
+    response: c.supplierInvoice,
+    status: 200,
+  }),
+  proc('get', '/purchase-returns', 'Returns to suppliers, newest first', {
+    permission: READ,
+    query: c.purchaseReturnQuery,
+    response: c.purchaseReturnPage,
+  }),
+  proc('post', '/purchase-returns', 'Return goods from a posted receipt to the supplier', {
+    permission: RECEIVE,
+    body: c.createPurchaseReturnRequest,
+    response: c.purchaseReturn,
+  }),
+  proc('get', '/purchase-returns/{id}', 'A purchase return', {
+    permission: READ,
+    response: c.purchaseReturn,
+  }),
+  {
+    method: 'get',
+    path: '/imports/{kind}/template',
+    summary: 'A CSV template for an import, with one example row',
+    tag: 'imports',
+    auth: 'user',
+    status: 200,
+  },
+  {
+    method: 'post',
+    path: '/imports/{kind}',
+    summary:
+      'Import products, opening stock, suppliers or supplier prices (the body is a CSV or XLSX file). ' +
+      'Needs catalog.manage (products), inventory.adjust (opening stock) or suppliers.manage (suppliers, prices).',
+    tag: 'imports',
+    auth: 'tenant',
+    permission: ['catalog.manage', 'inventory.adjust', 'suppliers.manage'],
+    query: c.importQuery,
+    upload: c.IMPORT_TYPES,
+    response: c.importResult,
+    status: 200,
+  },
+);
+
 const errorSchema = {
   type: 'object',
   required: ['error'],
@@ -824,7 +1163,16 @@ export function buildOpenApiDocument() {
   const paths: Record<string, Record<string, unknown>> = {};
   for (const r of ROUTES) {
     const parameters: unknown[] = [];
-    if (r.path.includes('{id}')) parameters.push(...idParam);
+    for (const m of r.path.matchAll(/\{(\w+)\}/g)) {
+      const name = m[1]!;
+      parameters.push(
+        name === 'id'
+          ? idParam[0]
+          : name === 'kind'
+            ? { name, in: 'path', required: true, schema: { type: 'string', enum: [...c.IMPORT_KINDS] } }
+            : { name, in: 'path', required: true, schema: { type: 'string', format: 'uuid' } },
+      );
+    }
     if (r.auth === 'tenant' && !r.path.startsWith('/tenants/')) {
       parameters.push({
         name: 'X-Tenant-Id',
@@ -891,8 +1239,7 @@ export function buildOpenApiDocument() {
     info: {
       title: 'ABOS API',
       version: '1.0.0',
-      description:
-        'Aquatic Business Operating System. Milestone 2: subscriptions, entitlements, control plane and catalog.',
+      description: 'Aquatic Business Operating System. Milestone 3: inventory, procurement and import.',
     },
     servers: [{ url: '/api/v1' }],
     components: { securitySchemes: { bearer: { type: 'http', scheme: 'bearer', bearerFormat: 'JWT' } } },

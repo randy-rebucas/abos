@@ -482,10 +482,12 @@ These domains are detailed when their phase starts. Their tables follow the spec
 - **AI:** `ai_conversations`, `ai_messages`, `ai_requests`, `ai_tool_executions`, `ai_proposals`, `ai_feedback`, `ai_knowledge_documents`, `ai_document_chunks` (pgvector), `ai_evaluations`, `ai_model_usage`.
 - **Platform plumbing:** `outbox_events`, `idempotency_keys`, `feature_flags`, `support_access_grants`, `consents`.
 
-## Built so far (as of Milestone 2)
+## Built so far (as of Milestone 3)
 
-The diagrams above are the logical model. The tables that exist are in `packages/database/src/schema.ts` (35 tables, migrations 0000–0004). Differences from the diagrams so far:
+The diagrams above are the logical model. The tables that exist are in `packages/database/src/schema.ts` (56 tables, migrations 0000–0006). Differences from the diagrams so far:
 
 - Subscriptions (Milestone 2): `entitlement_keys` (synced from code), `subscription_plans`, `plan_entitlements`, `tenant_subscriptions` (one per tenant), `tenant_entitlement_overrides` (add-ons and exceptions, with an optional end date). There are no separate `plan_features` or `plan_limits` tables: one `plan_entitlements` row per key holds either a flag or a limit.
 - Platform staff: `platform_staff`, `platform_role_permissions`, `support_access_grants`.
 - Catalog: `product_categories`, `products` (brand is a text column, no `brands` table yet), `product_variants`, `product_barcodes`, `variant_branch_prices`, `product_images`. Units of measure are a fixed list in code (`STOCK_UNITS`).
+- Inventory (Milestone 3, ADR-021): `inventory_movements` (insert-only; written only by `app_post_movement()`), `inventory_balances` (on hand, value at weighted average cost, last cost, reorder level and quantity; `reserved` comes with POS in Milestone 4), `inventory_lot_balances`, `stock_lots` (lot code and expiry per variant; the diagram's `lot` and `expiry` columns on movements became this table), `document_sequences`, `stock_adjustments` (its lines are its movements), `stock_transfers` and `stock_transfer_lines`, `stock_counts` and `stock_count_lines`. Reorder levels sit on the balance per warehouse, not on the variant. Movements carry no idempotency key or `reverses_id`: the API's Idempotency-Key covers retries, and corrections are new documents.
+- Procurement (Milestone 3): `suppliers`, `supplier_products` (one preferred supplier per variant), `purchase_orders` and `purchase_order_lines` (products only; livestock lines come with Milestone 6), `shipments` and `shipment_documents`, `goods_receipts`, `goods_receipt_lines` (received, rejected, condition, inspection notes, lot, landed cost, returned) and `goods_receipt_charges`, `supplier_invoices` (linked from `goods_receipts.invoice_id`), `purchase_returns` and `purchase_return_lines`. Dead-on-arrival counts on receipt lines come with livestock receiving.

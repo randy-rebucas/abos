@@ -7,6 +7,9 @@ export * from './entitlements.js';
 export * from './billing.js';
 export * from './catalog.js';
 export * from './platform.js';
+export * from './inventory.js';
+export * from './procurement.js';
+export * from './imports.js';
 
 /** Header that selects the tenant for tenant-scoped routes. */
 export const TENANT_HEADER = 'x-tenant-id';

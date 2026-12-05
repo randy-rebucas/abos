@@ -1,7 +1,15 @@
 'use client';
 
-import { AlertCircle, CheckCircle2, Loader2 } from 'lucide-react';
-import type { ButtonHTMLAttributes, InputHTMLAttributes, ReactNode, SelectHTMLAttributes } from 'react';
+import { AlertCircle, ArrowLeft, CheckCircle2, Loader2 } from 'lucide-react';
+import Link from 'next/link';
+import { usePathname } from 'next/navigation';
+import type {
+  ButtonHTMLAttributes,
+  InputHTMLAttributes,
+  ReactNode,
+  SelectHTMLAttributes,
+  TextareaHTMLAttributes,
+} from 'react';
 
 function cx(...parts: (string | false | null | undefined)[]) {
   return parts.filter(Boolean).join(' ');
@@ -67,6 +75,10 @@ const control =
 
 export function Input(props: InputHTMLAttributes<HTMLInputElement>) {
   return <input {...props} className={cx(control, props.className)} />;
+}
+
+export function Textarea(props: TextareaHTMLAttributes<HTMLTextAreaElement>) {
+  return <textarea rows={3} {...props} className={cx(control, props.className)} />;
 }
 
 export function Select(props: SelectHTMLAttributes<HTMLSelectElement>) {
@@ -220,5 +232,57 @@ export function Checkbox({
         {description && <span className="block text-ink-muted">{description}</span>}
       </span>
     </label>
+  );
+}
+
+export function BackLink({ href, children }: { href: string; children: ReactNode }) {
+  return (
+    <Link href={href} className="mb-3 inline-flex items-center gap-1 text-sm text-ink-muted hover:text-ink">
+      <ArrowLeft className="size-4" aria-hidden /> {children}
+    </Link>
+  );
+}
+
+/** A row of section links; the current one is highlighted (the longest matching prefix wins). */
+export function Tabs({ items, label }: { items: { label: string; href: string }[]; label: string }) {
+  const pathname = usePathname();
+  const current = items
+    .filter((t) => pathname === t.href || pathname.startsWith(`${t.href}/`))
+    .sort((a, b) => b.href.length - a.href.length)[0]?.href;
+  return (
+    <nav aria-label={label} className="mb-6 border-b border-line">
+      <ul className="-mb-px flex gap-1 overflow-x-auto">
+        {items.map((t) => (
+          <li key={t.href}>
+            <Link
+              href={t.href}
+              aria-current={current === t.href ? 'page' : undefined}
+              className={cx(
+                'block whitespace-nowrap border-b-2 px-3 py-2 text-sm',
+                current === t.href
+                  ? 'border-brand-600 font-medium text-brand-700'
+                  : 'border-transparent text-ink-muted hover:text-ink',
+              )}
+            >
+              {t.label}
+            </Link>
+          </li>
+        ))}
+      </ul>
+    </nav>
+  );
+}
+
+/** Label and value pairs for a document's header. */
+export function Facts({ items }: { items: [string, ReactNode][] }) {
+  return (
+    <dl className="grid gap-x-6 gap-y-3 text-sm sm:grid-cols-2 lg:grid-cols-4">
+      {items.map(([k, v]) => (
+        <div key={k}>
+          <dt className="text-xs uppercase tracking-wide text-ink-muted">{k}</dt>
+          <dd className="mt-0.5">{v}</dd>
+        </div>
+      ))}
+    </dl>
   );
 }

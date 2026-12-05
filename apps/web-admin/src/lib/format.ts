@@ -32,3 +32,40 @@ export function formatDateTime(iso: string | null | undefined): string {
 export function daysUntil(iso: string): number {
   return Math.max(0, Math.ceil((Date.parse(iso) - Date.now()) / 86_400_000));
 }
+
+/** 12 → "12", 1.5 → "1.5", 1234.125 → "1,234.125"; with a unit, "12 piece". */
+export function formatQty(n: number | null | undefined, unit?: string): string {
+  if (n === null || n === undefined) return '—';
+  const text = new Intl.NumberFormat('en-PH', { maximumFractionDigits: 3 }).format(n);
+  return unit ? `${text} ${unit}` : text;
+}
+
+/** "12", "1.5" or "1,234.125" → a number (at most 3 decimal places, zero or more). Null when invalid. */
+export function parseQty(text: string): number | null {
+  const clean = text.replace(/[,\s]/g, '');
+  if (!/^\d+(\.\d{1,3})?$/.test(clean)) return null;
+  return Number(clean);
+}
+
+/** A number for a quantity input's starting value. */
+export function qtyInput(n: number | null | undefined): string {
+  if (n === null || n === undefined) return '';
+  return String(Math.round(n * 1000) / 1000);
+}
+
+/** 0.9512 → "95.1%". */
+export function formatPercent(rate: number | null | undefined): string {
+  if (rate === null || rate === undefined) return '—';
+  return `${(rate * 100).toFixed(1)}%`;
+}
+
+/** Today's date in the browser's time zone, as YYYY-MM-DD. */
+export function todayIso(): string {
+  const d = new Date();
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
+
+/** "partially_received" → "partially received". */
+export function humanize(value: string): string {
+  return value.replace(/_/g, ' ');
+}

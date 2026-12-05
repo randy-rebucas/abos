@@ -24,6 +24,6 @@
 5. **Offline overselling of livestock.** Not addressed. Handled with a reconciliation queue. Overview §7.
 6. **Units of sale.** Plants and coral frags are often sold by bunch, portion, length or weight, not head count. Stock units are declared per listing. Overview §6.
 7. **Returns of livestock.** Refund rules for live animals (dead on arrival at the customer's home, guarantees) are not in the spec. A return movement exists; policy is per tenant. To design in Phase 3.
-8. **Data migration for new tenants.** Importing existing products, customers and opening stock from spreadsheets. Needed for onboarding; planned with Phase 2.
+8. **Data migration for new tenants.** Importing existing products, customers and opening stock from spreadsheets. Needed for onboarding; planned with Phase 2. Products, opening stock, suppliers and supplier prices import from CSV or XLSX since Milestone 3 (preview first; all rows or none). Customers follow with the CRM module.
 9. **Notifications channel costs.** SMS is the expected channel in the Philippines and is metered; it belongs in usage metering with AI and telemetry (spec §14).
 10. **Team size.** The spec's durations (§18) assume "a capable development team". The milestone plan in [../architecture/roadmap.md](../architecture/roadmap.md) is sized for one developer working with Claude, so it splits phases into smaller milestones.

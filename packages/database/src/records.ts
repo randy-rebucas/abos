@@ -55,6 +55,38 @@ export interface EventPayloads {
   'tenant.suspended': { tenantId: string; reason: string };
   'tenant.reactivated': { tenantId: string };
   'support_access.granted': { tenantId: string; grantId: string; staffUserId: string; expiresAt: string };
+  /**
+   * Stock documents that change stock value (Milestone 3). Finance (Milestone 5) posts journal
+   * entries from them; values are minor units of the tenant's base currency.
+   */
+  'stock_adjustment.posted': { adjustmentId: string; warehouseId: string; reason: string; value: number };
+  'stock_count.posted': { countId: string; warehouseId: string; differenceValue: number };
+  'stock_transfer.dispatched': {
+    transferId: string;
+    fromWarehouseId: string;
+    toWarehouseId: string;
+    value: number;
+  };
+  'stock_transfer.received': {
+    transferId: string;
+    toWarehouseId: string;
+    value: number;
+    shortageValue: number;
+  };
+  'goods_receipt.posted': {
+    receiptId: string;
+    supplierId: string;
+    warehouseId: string;
+    purchaseOrderId: string | null;
+    goodsTotal: number;
+    chargesTotal: number;
+  };
+  'purchase_return.posted': { returnId: string; supplierId: string; creditTotal: number; stockValue: number };
+  'supplier_invoice.recorded': { invoiceId: string; supplierId: string; total: number; dueDate: string };
+  'supplier_invoice.voided': { invoiceId: string; supplierId: string };
+  'purchase_order.approved': { purchaseOrderId: string; supplierId: string; total: number };
+  /** A movement took a variant to or below its reorder level in a warehouse. */
+  'inventory.low_stock': { variantId: string; warehouseId: string; onHand: number; reorderLevel: number };
 }
 
 export type EventType = keyof EventPayloads;

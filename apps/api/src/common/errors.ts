@@ -41,6 +41,14 @@ export const STATUS: Record<ErrorCode, number> = {
   barcode_taken: 409,
   barcode_invalid: 400,
   image_invalid: 400,
+  insufficient_stock: 409,
+  not_stockable: 400,
+  lot_required: 400,
+  lot_mismatch: 409,
+  invalid_status: 409,
+  quantity_exceeded: 409,
+  invoice_number_taken: 409,
+  file_invalid: 400,
   provider_not_configured: 503,
   internal_error: 500,
 };
@@ -75,6 +83,14 @@ const DEFAULT_MESSAGES: Partial<Record<ErrorCode, string>> = {
   barcode_taken: 'That barcode is already on another product.',
   barcode_invalid: 'That barcode is not valid.',
   image_invalid: 'Upload a JPEG, PNG or WebP image of at most 5 MB.',
+  insufficient_stock: 'There is not enough stock for this.',
+  not_stockable: 'Services do not hold stock.',
+  lot_required: 'This product tracks expiry: give a lot code and expiry date.',
+  lot_mismatch: 'That lot code is already recorded with a different expiry date.',
+  invalid_status: "This cannot be done in the document's current status.",
+  quantity_exceeded: 'The quantity is more than is left to receive or return.',
+  invoice_number_taken: 'This supplier already has an invoice with that number.',
+  file_invalid: 'The file could not be read.',
   provider_not_configured: 'This service is not set up on the server yet.',
   not_found: 'Not found.',
   internal_error: 'Something went wrong.',
@@ -107,6 +123,8 @@ const UNIQUE_CODES: Record<string, ErrorCode> = {
   product_barcodes_tenant_code_key: 'barcode_taken',
   product_categories_tenant_name_key: 'name_taken',
   subscription_plans_code_key: 'code_taken',
+  suppliers_tenant_code_key: 'code_taken',
+  supplier_invoices_number_key: 'invoice_number_taken',
 };
 
 interface PgLike {

@@ -4,10 +4,12 @@ import {
   boolean,
   char,
   check,
+  date,
   foreignKey,
   index,
   integer,
   jsonb,
+  numeric,
   pgTable,
   primaryKey,
   text,
@@ -777,5 +779,822 @@ export const productImages = pgTable(
     }).onDelete('cascade'),
     check('product_images_type_check', sql`${t.contentType} in ('image/jpeg', 'image/png', 'image/webp')`),
     check('product_images_storage_key_tenant', sql`${t.storageKey} like 'tenants/' || ${t.tenantId} || '/%'`),
+  ],
+);
+
+// Inventory (ADR-004, ADR-021) -------------------------------------------------------------------
+// Quantities are numeric(18,3); stock value is integer minor units of the tenant's base currency.
+// Movements and balances are written only by app_post_movement() (migration 0006).
+
+const tenantRef = () =>
+  uuid('tenant_id')
+    .notNull()
+    .references(() => tenants.id, { onDelete: 'cascade' });
+const qty = (name: string) => numeric(name, { precision: 18, scale: 3 });
+const money = (name: string) => bigint(name, { mode: 'number' });
+const userRef = (name: string) => uuid(name).references(() => users.id, { onDelete: 'set null' });
+
+/** A supplier lot or batch of a variant that tracks expiry. The code is unique per variant. */
+export const stockLots = pgTable(
+  'stock_lots',
+  {
+    id: id(),
+    tenantId: tenantRef(),
+    variantId: uuid('variant_id').notNull(),
+    code: text('code').notNull(),
+    expiryDate: date('expiry_date').notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    unique('stock_lots_tenant_id_key').on(t.tenantId, t.id),
+    unique('stock_lots_variant_code_key').on(t.tenantId, t.variantId, t.code),
+    foreignKey({
+      name: 'stock_lots_variant_fk',
+      columns: [t.tenantId, t.variantId],
+      foreignColumns: [productVariants.tenantId, productVariants.id],
+    }),
+  ],
+);
+
+/** On hand and stock value per variant and warehouse: a cache of the ledger, kept in the same transaction. */
+export const inventoryBalances = pgTable(
+  'inventory_balances',
+  {
+    tenantId: tenantRef(),
+    variantId: uuid('variant_id').notNull(),
+    warehouseId: uuid('warehouse_id').notNull(),
+    onHand: qty('on_hand').notNull().default('0'),
+    value: money('value').notNull().default(0),
+    /** Cost per unit of the last stock added; used for stock added without a cost. */
+    lastUnitCost: money('last_unit_cost'),
+    reorderLevel: qty('reorder_level'),
+    reorderQuantity: qty('reorder_quantity'),
+    updatedAt: updatedAt(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.variantId, t.warehouseId] }),
+    index('inventory_balances_tenant_warehouse_idx').on(t.tenantId, t.warehouseId),
+    foreignKey({
+      name: 'inventory_balances_variant_fk',
+      columns: [t.tenantId, t.variantId],
+      foreignColumns: [productVariants.tenantId, productVariants.id],
+    }),
+    foreignKey({
+      name: 'inventory_balances_warehouse_fk',
+      columns: [t.tenantId, t.warehouseId],
+      foreignColumns: [warehouses.tenantId, warehouses.id],
+    }),
+    check('inventory_balances_on_hand_check', sql`${t.onHand} >= 0`),
+    check('inventory_balances_value_check', sql`${t.value} >= 0 and (${t.onHand} > 0 or ${t.value} = 0)`),
+    check(
+      'inventory_balances_reorder_check',
+      sql`coalesce(${t.reorderLevel}, 0) >= 0 and coalesce(${t.reorderQuantity}, 1) > 0`,
+    ),
+  ],
+);
+
+/** On hand per lot and warehouse. Lots carry no separate value: cost is averaged per variant and warehouse. */
+export const inventoryLotBalances = pgTable(
+  'inventory_lot_balances',
+  {
+    tenantId: tenantRef(),
+    lotId: uuid('lot_id').notNull(),
+    warehouseId: uuid('warehouse_id').notNull(),
+    variantId: uuid('variant_id').notNull(),
+    onHand: qty('on_hand').notNull().default('0'),
+    updatedAt: updatedAt(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.lotId, t.warehouseId] }),
+    index('inventory_lot_balances_variant_idx').on(t.tenantId, t.variantId, t.warehouseId),
+    foreignKey({
+      name: 'inventory_lot_balances_lot_fk',
+      columns: [t.tenantId, t.lotId],
+      foreignColumns: [stockLots.tenantId, stockLots.id],
+    }),
+    foreignKey({
+      name: 'inventory_lot_balances_warehouse_fk',
+      columns: [t.tenantId, t.warehouseId],
+      foreignColumns: [warehouses.tenantId, warehouses.id],
+    }),
+    check('inventory_lot_balances_on_hand_check', sql`${t.onHand} >= 0`),
+  ],
+);
+
+/** The product stock ledger. Insert-only; a mistake is corrected by a later movement. */
+export const inventoryMovements = pgTable(
+  'inventory_movements',
+  {
+    id: id(),
+    tenantId: tenantRef(),
+    variantId: uuid('variant_id').notNull(),
+    warehouseId: uuid('warehouse_id').notNull(),
+    lotId: uuid('lot_id'),
+    type: text('type').notNull(),
+    quantity: qty('quantity').notNull(),
+    value: money('value').notNull(),
+    unitCost: money('unit_cost').notNull(),
+    onHandAfter: qty('on_hand_after').notNull(),
+    valueAfter: money('value_after').notNull(),
+    sourceType: text('source_type').notNull(),
+    sourceId: uuid('source_id').notNull(),
+    sourceLineId: uuid('source_line_id'),
+    actorUserId: userRef('actor_user_id'),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    index('inventory_movements_variant_idx').on(t.tenantId, t.variantId, t.warehouseId, t.id),
+    index('inventory_movements_warehouse_idx').on(t.tenantId, t.warehouseId, t.id),
+    index('inventory_movements_source_idx').on(t.tenantId, t.sourceId),
+    foreignKey({
+      name: 'inventory_movements_variant_fk',
+      columns: [t.tenantId, t.variantId],
+      foreignColumns: [productVariants.tenantId, productVariants.id],
+    }),
+    foreignKey({
+      name: 'inventory_movements_warehouse_fk',
+      columns: [t.tenantId, t.warehouseId],
+      foreignColumns: [warehouses.tenantId, warehouses.id],
+    }),
+    foreignKey({
+      name: 'inventory_movements_lot_fk',
+      columns: [t.tenantId, t.lotId],
+      foreignColumns: [stockLots.tenantId, stockLots.id],
+    }),
+    check(
+      'inventory_movements_type_check',
+      sql`${t.type} in ('opening','adjustment','count','transfer_out','transfer_in','transfer_shortage','receipt','purchase_return')`,
+    ),
+    check(
+      'inventory_movements_source_check',
+      sql`${t.sourceType} in ('stock_adjustment','stock_count','stock_transfer','goods_receipt','purchase_return')`,
+    ),
+    check(
+      'inventory_movements_sign_check',
+      sql`${t.quantity} <> 0 and (${t.value} = 0 or sign(${t.value}) = sign(${t.quantity}))
+        and (${t.type} not in ('opening','transfer_in','receipt') or ${t.quantity} > 0)
+        and (${t.type} not in ('transfer_out','transfer_shortage','purchase_return') or ${t.quantity} < 0)`,
+    ),
+    check('inventory_movements_unit_cost_check', sql`${t.unitCost} >= 0`),
+  ],
+);
+
+/** Running document numbers per tenant, e.g. PO-000042. */
+export const documentSequences = pgTable(
+  'document_sequences',
+  {
+    tenantId: tenantRef(),
+    kind: text('kind').notNull(),
+    lastValue: bigint('last_value', { mode: 'number' }).notNull().default(0),
+  },
+  (t) => [primaryKey({ columns: [t.tenantId, t.kind] })],
+);
+
+/** A posted adjustment; its lines are its movements (and its value their sum). Insert-only. */
+export const stockAdjustments = pgTable(
+  'stock_adjustments',
+  {
+    id: id(),
+    tenantId: tenantRef(),
+    number: text('number').notNull(),
+    warehouseId: uuid('warehouse_id').notNull(),
+    reason: text('reason').notNull(),
+    note: text('note'),
+    createdBy: userRef('created_by'),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    unique('stock_adjustments_tenant_id_key').on(t.tenantId, t.id),
+    unique('stock_adjustments_number_key').on(t.tenantId, t.number),
+    index('stock_adjustments_warehouse_idx').on(t.tenantId, t.warehouseId, t.id),
+    foreignKey({
+      name: 'stock_adjustments_warehouse_fk',
+      columns: [t.tenantId, t.warehouseId],
+      foreignColumns: [warehouses.tenantId, warehouses.id],
+    }),
+    check(
+      'stock_adjustments_reason_check',
+      sql`${t.reason} in ('opening','found','correction','damaged','expired','lost','theft','internal_use','sample','other')`,
+    ),
+  ],
+);
+
+export const stockTransfers = pgTable(
+  'stock_transfers',
+  {
+    id: id(),
+    tenantId: tenantRef(),
+    number: text('number').notNull(),
+    fromWarehouseId: uuid('from_warehouse_id').notNull(),
+    toWarehouseId: uuid('to_warehouse_id').notNull(),
+    status: text('status').notNull().default('draft'),
+    note: text('note'),
+    value: money('value'),
+    createdBy: userRef('created_by'),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+    dispatchedAt: timestamp('dispatched_at', { withTimezone: true }),
+    dispatchedBy: userRef('dispatched_by'),
+    receivedAt: timestamp('received_at', { withTimezone: true }),
+    receivedBy: userRef('received_by'),
+    cancelledAt: timestamp('cancelled_at', { withTimezone: true }),
+  },
+  (t) => [
+    unique('stock_transfers_tenant_id_key').on(t.tenantId, t.id),
+    unique('stock_transfers_number_key').on(t.tenantId, t.number),
+    index('stock_transfers_status_idx').on(t.tenantId, t.status, t.id),
+    foreignKey({
+      name: 'stock_transfers_from_fk',
+      columns: [t.tenantId, t.fromWarehouseId],
+      foreignColumns: [warehouses.tenantId, warehouses.id],
+    }),
+    foreignKey({
+      name: 'stock_transfers_to_fk',
+      columns: [t.tenantId, t.toWarehouseId],
+      foreignColumns: [warehouses.tenantId, warehouses.id],
+    }),
+    check('stock_transfers_status_check', sql`${t.status} in ('draft','in_transit','received','cancelled')`),
+    check('stock_transfers_two_warehouses', sql`${t.fromWarehouseId} <> ${t.toWarehouseId}`),
+  ],
+);
+
+export const stockTransferLines = pgTable(
+  'stock_transfer_lines',
+  {
+    id: id(),
+    tenantId: tenantRef(),
+    transferId: uuid('transfer_id').notNull(),
+    variantId: uuid('variant_id').notNull(),
+    lotId: uuid('lot_id'),
+    quantity: qty('quantity').notNull(),
+    receivedQuantity: qty('received_quantity'),
+    value: money('value'),
+    sortOrder: integer('sort_order').notNull().default(0),
+  },
+  (t) => [
+    index('stock_transfer_lines_transfer_idx').on(t.transferId),
+    foreignKey({
+      name: 'stock_transfer_lines_transfer_fk',
+      columns: [t.tenantId, t.transferId],
+      foreignColumns: [stockTransfers.tenantId, stockTransfers.id],
+    }).onDelete('cascade'),
+    foreignKey({
+      name: 'stock_transfer_lines_variant_fk',
+      columns: [t.tenantId, t.variantId],
+      foreignColumns: [productVariants.tenantId, productVariants.id],
+    }),
+    foreignKey({
+      name: 'stock_transfer_lines_lot_fk',
+      columns: [t.tenantId, t.lotId],
+      foreignColumns: [stockLots.tenantId, stockLots.id],
+    }),
+    check(
+      'stock_transfer_lines_quantity_check',
+      sql`${t.quantity} > 0 and coalesce(${t.receivedQuantity}, 0) between 0 and ${t.quantity}`,
+    ),
+  ],
+);
+
+export const stockCounts = pgTable(
+  'stock_counts',
+  {
+    id: id(),
+    tenantId: tenantRef(),
+    number: text('number').notNull(),
+    warehouseId: uuid('warehouse_id').notNull(),
+    scope: text('scope').notNull(),
+    status: text('status').notNull().default('open'),
+    note: text('note'),
+    differenceValue: money('difference_value'),
+    createdBy: userRef('created_by'),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+    postedAt: timestamp('posted_at', { withTimezone: true }),
+    postedBy: userRef('posted_by'),
+  },
+  (t) => [
+    unique('stock_counts_tenant_id_key').on(t.tenantId, t.id),
+    unique('stock_counts_number_key').on(t.tenantId, t.number),
+    foreignKey({
+      name: 'stock_counts_warehouse_fk',
+      columns: [t.tenantId, t.warehouseId],
+      foreignColumns: [warehouses.tenantId, warehouses.id],
+    }),
+    check('stock_counts_scope_check', sql`${t.scope} in ('full','partial')`),
+    check('stock_counts_status_check', sql`${t.status} in ('open','posted','cancelled')`),
+  ],
+);
+
+export const stockCountLines = pgTable(
+  'stock_count_lines',
+  {
+    id: id(),
+    tenantId: tenantRef(),
+    countId: uuid('count_id').notNull(),
+    variantId: uuid('variant_id').notNull(),
+    lotId: uuid('lot_id'),
+    /** Set when the count is posted: on hand at that moment. */
+    expectedQuantity: qty('expected_quantity'),
+    countedQuantity: qty('counted_quantity'),
+    difference: qty('difference'),
+    value: money('value'),
+  },
+  (t) => [
+    unique('stock_count_lines_item_key').on(t.countId, t.variantId, t.lotId).nullsNotDistinct(),
+    foreignKey({
+      name: 'stock_count_lines_count_fk',
+      columns: [t.tenantId, t.countId],
+      foreignColumns: [stockCounts.tenantId, stockCounts.id],
+    }).onDelete('cascade'),
+    foreignKey({
+      name: 'stock_count_lines_variant_fk',
+      columns: [t.tenantId, t.variantId],
+      foreignColumns: [productVariants.tenantId, productVariants.id],
+    }),
+    foreignKey({
+      name: 'stock_count_lines_lot_fk',
+      columns: [t.tenantId, t.lotId],
+      foreignColumns: [stockLots.tenantId, stockLots.id],
+    }),
+    check('stock_count_lines_counted_check', sql`coalesce(${t.countedQuantity}, 0) >= 0`),
+  ],
+);
+
+// Procurement (spec §3.7) --------------------------------------------------------------------------
+
+export const suppliers = pgTable(
+  'suppliers',
+  {
+    id: id(),
+    tenantId: tenantRef(),
+    code: text('code').notNull(),
+    name: text('name').notNull(),
+    contactName: text('contact_name'),
+    email: text('email'),
+    phone: text('phone'),
+    address: text('address'),
+    taxId: text('tax_id'),
+    paymentTermsDays: integer('payment_terms_days').notNull().default(0),
+    leadTimeDays: integer('lead_time_days'),
+    notes: text('notes'),
+    status: text('status').notNull().default('active'),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [
+    unique('suppliers_tenant_id_key').on(t.tenantId, t.id),
+    unique('suppliers_tenant_code_key').on(t.tenantId, t.code),
+    check('suppliers_status_check', sql`${t.status} in ('active','archived')`),
+    check(
+      'suppliers_days_check',
+      sql`${t.paymentTermsDays} between 0 and 365 and coalesce(${t.leadTimeDays}, 0) between 0 and 365`,
+    ),
+  ],
+);
+
+export const supplierProducts = pgTable(
+  'supplier_products',
+  {
+    id: id(),
+    tenantId: tenantRef(),
+    supplierId: uuid('supplier_id').notNull(),
+    variantId: uuid('variant_id').notNull(),
+    supplierSku: text('supplier_sku'),
+    unitCost: money('unit_cost').notNull(),
+    minOrderQuantity: qty('min_order_quantity'),
+    leadTimeDays: integer('lead_time_days'),
+    preferred: boolean('preferred').notNull().default(false),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [
+    unique('supplier_products_supplier_variant_key').on(t.tenantId, t.supplierId, t.variantId),
+    uniqueIndex('supplier_products_one_preferred')
+      .on(t.tenantId, t.variantId)
+      .where(sql`${t.preferred}`),
+    index('supplier_products_variant_idx').on(t.tenantId, t.variantId),
+    foreignKey({
+      name: 'supplier_products_supplier_fk',
+      columns: [t.tenantId, t.supplierId],
+      foreignColumns: [suppliers.tenantId, suppliers.id],
+    }),
+    foreignKey({
+      name: 'supplier_products_variant_fk',
+      columns: [t.tenantId, t.variantId],
+      foreignColumns: [productVariants.tenantId, productVariants.id],
+    }),
+    check('supplier_products_cost_check', sql`${t.unitCost} >= 0 and coalesce(${t.minOrderQuantity}, 1) > 0`),
+  ],
+);
+
+export const purchaseOrders = pgTable(
+  'purchase_orders',
+  {
+    id: id(),
+    tenantId: tenantRef(),
+    number: text('number').notNull(),
+    supplierId: uuid('supplier_id').notNull(),
+    warehouseId: uuid('warehouse_id').notNull(),
+    status: text('status').notNull().default('draft'),
+    expectedDate: date('expected_date'),
+    note: text('note'),
+    currency: char('currency', { length: 3 }).notNull(),
+    total: money('total').notNull().default(0),
+    createdBy: userRef('created_by'),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+    approvedAt: timestamp('approved_at', { withTimezone: true }),
+    approvedBy: userRef('approved_by'),
+    orderedAt: timestamp('ordered_at', { withTimezone: true }),
+    closedAt: timestamp('closed_at', { withTimezone: true }),
+    cancelledAt: timestamp('cancelled_at', { withTimezone: true }),
+    statusReason: text('status_reason'),
+  },
+  (t) => [
+    unique('purchase_orders_tenant_id_key').on(t.tenantId, t.id),
+    unique('purchase_orders_number_key').on(t.tenantId, t.number),
+    index('purchase_orders_status_idx').on(t.tenantId, t.status, t.id),
+    index('purchase_orders_supplier_idx').on(t.tenantId, t.supplierId),
+    foreignKey({
+      name: 'purchase_orders_supplier_fk',
+      columns: [t.tenantId, t.supplierId],
+      foreignColumns: [suppliers.tenantId, suppliers.id],
+    }),
+    foreignKey({
+      name: 'purchase_orders_warehouse_fk',
+      columns: [t.tenantId, t.warehouseId],
+      foreignColumns: [warehouses.tenantId, warehouses.id],
+    }),
+    check(
+      'purchase_orders_status_check',
+      sql`${t.status} in ('draft','approved','ordered','partially_received','received','closed','cancelled')`,
+    ),
+    check('purchase_orders_total_check', sql`${t.total} >= 0`),
+  ],
+);
+
+export const purchaseOrderLines = pgTable(
+  'purchase_order_lines',
+  {
+    id: id(),
+    tenantId: tenantRef(),
+    purchaseOrderId: uuid('purchase_order_id').notNull(),
+    variantId: uuid('variant_id').notNull(),
+    quantity: qty('quantity').notNull(),
+    unitCost: money('unit_cost').notNull(),
+    lineTotal: money('line_total').notNull(),
+    receivedQuantity: qty('received_quantity').notNull().default('0'),
+    rejectedQuantity: qty('rejected_quantity').notNull().default('0'),
+    sortOrder: integer('sort_order').notNull().default(0),
+  },
+  (t) => [
+    unique('purchase_order_lines_tenant_id_key').on(t.tenantId, t.id),
+    index('purchase_order_lines_po_idx').on(t.purchaseOrderId),
+    foreignKey({
+      name: 'purchase_order_lines_po_fk',
+      columns: [t.tenantId, t.purchaseOrderId],
+      foreignColumns: [purchaseOrders.tenantId, purchaseOrders.id],
+    }).onDelete('cascade'),
+    foreignKey({
+      name: 'purchase_order_lines_variant_fk',
+      columns: [t.tenantId, t.variantId],
+      foreignColumns: [productVariants.tenantId, productVariants.id],
+    }),
+    check(
+      'purchase_order_lines_check',
+      sql`${t.quantity} > 0 and ${t.unitCost} >= 0 and ${t.receivedQuantity} >= 0 and ${t.rejectedQuantity} >= 0`,
+    ),
+  ],
+);
+
+export const shipments = pgTable(
+  'shipments',
+  {
+    id: id(),
+    tenantId: tenantRef(),
+    number: text('number').notNull(),
+    supplierId: uuid('supplier_id').notNull(),
+    purchaseOrderId: uuid('purchase_order_id'),
+    reference: text('reference'),
+    carrier: text('carrier'),
+    expectedArrival: date('expected_arrival'),
+    arrivedAt: timestamp('arrived_at', { withTimezone: true }),
+    status: text('status').notNull().default('expected'),
+    note: text('note'),
+    createdBy: userRef('created_by'),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [
+    unique('shipments_tenant_id_key').on(t.tenantId, t.id),
+    unique('shipments_number_key').on(t.tenantId, t.number),
+    foreignKey({
+      name: 'shipments_supplier_fk',
+      columns: [t.tenantId, t.supplierId],
+      foreignColumns: [suppliers.tenantId, suppliers.id],
+    }),
+    foreignKey({
+      name: 'shipments_po_fk',
+      columns: [t.tenantId, t.purchaseOrderId],
+      foreignColumns: [purchaseOrders.tenantId, purchaseOrders.id],
+    }),
+    check('shipments_status_check', sql`${t.status} in ('expected','arrived','cancelled')`),
+  ],
+);
+
+/** Files live in object storage under `tenants/{tenant_id}/`; this row is the index. */
+export const shipmentDocuments = pgTable(
+  'shipment_documents',
+  {
+    id: id(),
+    tenantId: tenantRef(),
+    shipmentId: uuid('shipment_id').notNull(),
+    kind: text('kind').notNull(),
+    fileName: text('file_name').notNull(),
+    storageKey: text('storage_key').notNull(),
+    contentType: text('content_type').notNull(),
+    sizeBytes: integer('size_bytes').notNull(),
+    createdBy: userRef('created_by'),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    index('shipment_documents_shipment_idx').on(t.shipmentId),
+    uniqueIndex('shipment_documents_storage_key').on(t.storageKey),
+    foreignKey({
+      name: 'shipment_documents_shipment_fk',
+      columns: [t.tenantId, t.shipmentId],
+      foreignColumns: [shipments.tenantId, shipments.id],
+    }).onDelete('cascade'),
+    check(
+      'shipment_documents_kind_check',
+      sql`${t.kind} in ('supplier_invoice','packing_list','bill_of_lading','import_permit','health_certificate','customs','other')`,
+    ),
+    check(
+      'shipment_documents_type_check',
+      sql`${t.contentType} in ('application/pdf','image/jpeg','image/png')`,
+    ),
+    check(
+      'shipment_documents_storage_key_tenant',
+      sql`${t.storageKey} like 'tenants/' || ${t.tenantId} || '/%'`,
+    ),
+  ],
+);
+
+export const supplierInvoices = pgTable(
+  'supplier_invoices',
+  {
+    id: id(),
+    tenantId: tenantRef(),
+    supplierId: uuid('supplier_id').notNull(),
+    number: text('number').notNull(),
+    invoiceDate: date('invoice_date').notNull(),
+    dueDate: date('due_date').notNull(),
+    currency: char('currency', { length: 3 }).notNull(),
+    subtotal: money('subtotal').notNull(),
+    taxAmount: money('tax_amount').notNull().default(0),
+    total: money('total').notNull(),
+    status: text('status').notNull().default('recorded'),
+    note: text('note'),
+    voidReason: text('void_reason'),
+    voidedAt: timestamp('voided_at', { withTimezone: true }),
+    voidedBy: userRef('voided_by'),
+    createdBy: userRef('created_by'),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [
+    unique('supplier_invoices_tenant_id_key').on(t.tenantId, t.id),
+    uniqueIndex('supplier_invoices_number_key')
+      .on(t.tenantId, t.supplierId, t.number)
+      .where(sql`${t.status} = 'recorded'`),
+    foreignKey({
+      name: 'supplier_invoices_supplier_fk',
+      columns: [t.tenantId, t.supplierId],
+      foreignColumns: [suppliers.tenantId, suppliers.id],
+    }),
+    check('supplier_invoices_status_check', sql`${t.status} in ('recorded','void')`),
+    check(
+      'supplier_invoices_amounts_check',
+      sql`${t.subtotal} >= 0 and ${t.taxAmount} >= 0 and ${t.total} = ${t.subtotal} + ${t.taxAmount}
+        and ${t.dueDate} >= ${t.invoiceDate}`,
+    ),
+  ],
+);
+
+export const goodsReceipts = pgTable(
+  'goods_receipts',
+  {
+    id: id(),
+    tenantId: tenantRef(),
+    number: text('number').notNull(),
+    supplierId: uuid('supplier_id').notNull(),
+    purchaseOrderId: uuid('purchase_order_id'),
+    shipmentId: uuid('shipment_id'),
+    warehouseId: uuid('warehouse_id').notNull(),
+    status: text('status').notNull().default('draft'),
+    supplierReference: text('supplier_reference'),
+    note: text('note'),
+    currency: char('currency', { length: 3 }).notNull(),
+    goodsTotal: money('goods_total').notNull().default(0),
+    chargesTotal: money('charges_total').notNull().default(0),
+    invoiceId: uuid('invoice_id'),
+    createdBy: userRef('created_by'),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+    postedAt: timestamp('posted_at', { withTimezone: true }),
+    postedBy: userRef('posted_by'),
+    cancelledAt: timestamp('cancelled_at', { withTimezone: true }),
+  },
+  (t) => [
+    unique('goods_receipts_tenant_id_key').on(t.tenantId, t.id),
+    unique('goods_receipts_number_key').on(t.tenantId, t.number),
+    index('goods_receipts_status_idx').on(t.tenantId, t.status, t.id),
+    index('goods_receipts_po_idx').on(t.tenantId, t.purchaseOrderId),
+    foreignKey({
+      name: 'goods_receipts_supplier_fk',
+      columns: [t.tenantId, t.supplierId],
+      foreignColumns: [suppliers.tenantId, suppliers.id],
+    }),
+    foreignKey({
+      name: 'goods_receipts_po_fk',
+      columns: [t.tenantId, t.purchaseOrderId],
+      foreignColumns: [purchaseOrders.tenantId, purchaseOrders.id],
+    }),
+    foreignKey({
+      name: 'goods_receipts_shipment_fk',
+      columns: [t.tenantId, t.shipmentId],
+      foreignColumns: [shipments.tenantId, shipments.id],
+    }),
+    foreignKey({
+      name: 'goods_receipts_warehouse_fk',
+      columns: [t.tenantId, t.warehouseId],
+      foreignColumns: [warehouses.tenantId, warehouses.id],
+    }),
+    foreignKey({
+      name: 'goods_receipts_invoice_fk',
+      columns: [t.tenantId, t.invoiceId],
+      foreignColumns: [supplierInvoices.tenantId, supplierInvoices.id],
+    }),
+    check('goods_receipts_status_check', sql`${t.status} in ('draft','posted','cancelled')`),
+    check('goods_receipts_invoice_posted', sql`${t.invoiceId} is null or ${t.status} = 'posted'`),
+  ],
+);
+
+export const goodsReceiptLines = pgTable(
+  'goods_receipt_lines',
+  {
+    id: id(),
+    tenantId: tenantRef(),
+    receiptId: uuid('receipt_id').notNull(),
+    purchaseOrderLineId: uuid('purchase_order_line_id'),
+    variantId: uuid('variant_id').notNull(),
+    receivedQuantity: qty('received_quantity').notNull(),
+    rejectedQuantity: qty('rejected_quantity').notNull().default('0'),
+    condition: text('condition').notNull().default('good'),
+    inspectionNotes: text('inspection_notes'),
+    unitCost: money('unit_cost').notNull(),
+    lotCode: text('lot_code'),
+    expiryDate: date('expiry_date'),
+    lotId: uuid('lot_id'),
+    landedCost: money('landed_cost'),
+    returnedQuantity: qty('returned_quantity').notNull().default('0'),
+    sortOrder: integer('sort_order').notNull().default(0),
+  },
+  (t) => [
+    unique('goods_receipt_lines_tenant_id_key').on(t.tenantId, t.id),
+    index('goods_receipt_lines_receipt_idx').on(t.receiptId),
+    index('goods_receipt_lines_po_line_idx').on(t.purchaseOrderLineId),
+    foreignKey({
+      name: 'goods_receipt_lines_receipt_fk',
+      columns: [t.tenantId, t.receiptId],
+      foreignColumns: [goodsReceipts.tenantId, goodsReceipts.id],
+    }).onDelete('cascade'),
+    foreignKey({
+      name: 'goods_receipt_lines_po_line_fk',
+      columns: [t.tenantId, t.purchaseOrderLineId],
+      foreignColumns: [purchaseOrderLines.tenantId, purchaseOrderLines.id],
+    }),
+    foreignKey({
+      name: 'goods_receipt_lines_variant_fk',
+      columns: [t.tenantId, t.variantId],
+      foreignColumns: [productVariants.tenantId, productVariants.id],
+    }),
+    foreignKey({
+      name: 'goods_receipt_lines_lot_fk',
+      columns: [t.tenantId, t.lotId],
+      foreignColumns: [stockLots.tenantId, stockLots.id],
+    }),
+    check('goods_receipt_lines_condition_check', sql`${t.condition} in ('good','damaged','mixed')`),
+    check(
+      'goods_receipt_lines_quantity_check',
+      sql`${t.receivedQuantity} >= 0 and ${t.rejectedQuantity} >= 0 and ${t.unitCost} >= 0
+        and ${t.returnedQuantity} between 0 and ${t.receivedQuantity}`,
+    ),
+    check('goods_receipt_lines_lot_check', sql`(${t.lotCode} is null) = (${t.expiryDate} is null)`),
+  ],
+);
+
+export const goodsReceiptCharges = pgTable(
+  'goods_receipt_charges',
+  {
+    id: id(),
+    tenantId: tenantRef(),
+    receiptId: uuid('receipt_id').notNull(),
+    kind: text('kind').notNull(),
+    description: text('description'),
+    amount: money('amount').notNull(),
+    allocation: text('allocation').notNull().default('value'),
+    sortOrder: integer('sort_order').notNull().default(0),
+  },
+  (t) => [
+    index('goods_receipt_charges_receipt_idx').on(t.receiptId),
+    foreignKey({
+      name: 'goods_receipt_charges_receipt_fk',
+      columns: [t.tenantId, t.receiptId],
+      foreignColumns: [goodsReceipts.tenantId, goodsReceipts.id],
+    }).onDelete('cascade'),
+    check(
+      'goods_receipt_charges_kind_check',
+      sql`${t.kind} in ('freight','duties','brokerage','insurance','handling','other')`,
+    ),
+    check('goods_receipt_charges_allocation_check', sql`${t.allocation} in ('value','quantity')`),
+    check('goods_receipt_charges_amount_check', sql`${t.amount} > 0`),
+  ],
+);
+
+/** Goods sent back to a supplier from a posted receipt. Insert-only. */
+export const purchaseReturns = pgTable(
+  'purchase_returns',
+  {
+    id: id(),
+    tenantId: tenantRef(),
+    number: text('number').notNull(),
+    supplierId: uuid('supplier_id').notNull(),
+    goodsReceiptId: uuid('goods_receipt_id').notNull(),
+    warehouseId: uuid('warehouse_id').notNull(),
+    reason: text('reason').notNull(),
+    note: text('note'),
+    currency: char('currency', { length: 3 }).notNull(),
+    creditTotal: money('credit_total').notNull(),
+    createdBy: userRef('created_by'),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    unique('purchase_returns_tenant_id_key').on(t.tenantId, t.id),
+    unique('purchase_returns_number_key').on(t.tenantId, t.number),
+    foreignKey({
+      name: 'purchase_returns_supplier_fk',
+      columns: [t.tenantId, t.supplierId],
+      foreignColumns: [suppliers.tenantId, suppliers.id],
+    }),
+    foreignKey({
+      name: 'purchase_returns_receipt_fk',
+      columns: [t.tenantId, t.goodsReceiptId],
+      foreignColumns: [goodsReceipts.tenantId, goodsReceipts.id],
+    }),
+    foreignKey({
+      name: 'purchase_returns_warehouse_fk',
+      columns: [t.tenantId, t.warehouseId],
+      foreignColumns: [warehouses.tenantId, warehouses.id],
+    }),
+  ],
+);
+
+export const purchaseReturnLines = pgTable(
+  'purchase_return_lines',
+  {
+    id: id(),
+    tenantId: tenantRef(),
+    returnId: uuid('return_id').notNull(),
+    goodsReceiptLineId: uuid('goods_receipt_line_id').notNull(),
+    variantId: uuid('variant_id').notNull(),
+    lotId: uuid('lot_id'),
+    quantity: qty('quantity').notNull(),
+    creditValue: money('credit_value').notNull(),
+    stockValue: money('stock_value').notNull(),
+  },
+  (t) => [
+    index('purchase_return_lines_return_idx').on(t.returnId),
+    foreignKey({
+      name: 'purchase_return_lines_return_fk',
+      columns: [t.tenantId, t.returnId],
+      foreignColumns: [purchaseReturns.tenantId, purchaseReturns.id],
+    }),
+    foreignKey({
+      name: 'purchase_return_lines_receipt_line_fk',
+      columns: [t.tenantId, t.goodsReceiptLineId],
+      foreignColumns: [goodsReceiptLines.tenantId, goodsReceiptLines.id],
+    }),
+    foreignKey({
+      name: 'purchase_return_lines_variant_fk',
+      columns: [t.tenantId, t.variantId],
+      foreignColumns: [productVariants.tenantId, productVariants.id],
+    }),
+    foreignKey({
+      name: 'purchase_return_lines_lot_fk',
+      columns: [t.tenantId, t.lotId],
+      foreignColumns: [stockLots.tenantId, stockLots.id],
+    }),
+    check('purchase_return_lines_quantity_check', sql`${t.quantity} > 0`),
   ],
 );

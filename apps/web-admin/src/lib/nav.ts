@@ -17,6 +17,7 @@ import {
   ShoppingCart,
   Store,
   Truck,
+  Upload,
   Users,
   Warehouse,
   Waves,
@@ -56,10 +57,9 @@ export const NAV: NavItem[] = [
   },
   {
     label: 'Inventory',
-    href: '/m/inventory',
+    href: '/inventory',
     icon: Warehouse,
     feature: 'inventory',
-    milestone: 3,
     summary: 'Stock ledger, transfers, adjustments, reorder levels and expiry tracking.',
   },
   {
@@ -104,18 +104,16 @@ export const NAV: NavItem[] = [
   },
   {
     label: 'Suppliers',
-    href: '/m/suppliers',
+    href: '/suppliers',
     icon: Truck,
     feature: 'procurement',
-    milestone: 3,
     summary: 'Supplier directory, catalogs and performance.',
   },
   {
     label: 'Procurement',
-    href: '/m/procurement',
+    href: '/procurement',
     icon: ScrollText,
     feature: 'procurement',
-    milestone: 3,
     summary: 'Purchase orders, shipments and receiving with inspection.',
   },
   {
@@ -171,6 +169,7 @@ export const SETTINGS_NAV: { label: string; href: string; icon: LucideIcon; perm
   { label: 'Warehouses', href: '/settings/warehouses', icon: Warehouse },
   { label: 'Members', href: '/settings/members', icon: Users },
   { label: 'Roles', href: '/settings/roles', icon: ScrollText },
+  { label: 'Import', href: '/settings/import', icon: Upload },
   { label: 'Audit log', href: '/settings/audit', icon: ReceiptText },
   { label: 'Plan and usage', href: '/settings/plan', icon: CreditCard, permission: 'billing.read' },
 ];
