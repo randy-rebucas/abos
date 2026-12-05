@@ -20,4 +20,5 @@ export const IDEMPOTENCY_HEADER = 'idempotency-key';
 export * from './pos.js';
 export * from './crm.js';
 export * from './finance.js';
+export * from './finance-reports.js';
 export * as pricing from './pos-pricing.js';

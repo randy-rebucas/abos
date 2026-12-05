@@ -18,6 +18,7 @@ import { BooksController, BooksService } from './finance/books.js';
 import { ExpensesController, ExpensesService } from './finance/expenses.js';
 import { JournalsController, JournalsService } from './finance/journals.js';
 import { PayablesController, PayablesService } from './finance/payables.js';
+import { ReportsController, ReportsService } from './finance/reports.js';
 import { ProductsController, ProductsService } from './catalog/products.js';
 import { AdjustmentsController, AdjustmentsService } from './inventory/adjustments.js';
 import { CountsController, CountsService } from './inventory/counts.js';
@@ -111,6 +112,7 @@ class AppModule {
         JournalsController,
         ExpensesController,
         PayablesController,
+        ReportsController,
         PosSettingsController,
         OfflineController,
         ExceptionsController,
@@ -162,6 +164,7 @@ class AppModule {
         JournalsService,
         ExpensesService,
         PayablesService,
+        ReportsService,
         ImportsService,
         PosSettingsService,
         TerminalsService,

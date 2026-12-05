@@ -34,10 +34,19 @@ export default function AppLayout({ children }: { children: ReactNode }) {
       (!item.anyPermission || item.anyPermission.some((p) => auth.can(p))),
   );
   const support = tenant.access === 'support';
+  // The current section is the longest matching link (Reports opens /finance/reports).
+  const activeHref = nav
+    .filter(
+      (item) =>
+        pathname === item.href ||
+        pathname.startsWith(`${item.href}/`) ||
+        (item.href.startsWith('/settings') && pathname.startsWith('/settings')),
+    )
+    .sort((a, b) => b.href.length - a.href.length)[0]?.href;
 
   return (
     <div className="flex min-h-screen">
-      <aside className="sticky top-0 hidden h-screen w-60 shrink-0 flex-col border-r border-line bg-surface md:flex">
+      <aside className="sticky top-0 hidden h-screen w-60 shrink-0 flex-col border-r border-line bg-surface md:flex print:hidden!">
         <div className="flex items-center gap-2 px-5 py-4 text-brand-700">
           <Fish className="size-6" aria-hidden />
           <span className="text-lg font-semibold tracking-tight">ABOS</span>
@@ -45,10 +54,7 @@ export default function AppLayout({ children }: { children: ReactNode }) {
         <nav className="flex-1 overflow-y-auto px-3 pb-4" aria-label="Main">
           <ul className="space-y-0.5">
             {nav.map((item) => {
-              const active =
-                pathname === item.href ||
-                pathname.startsWith(`${item.href}/`) ||
-                (item.href.startsWith('/settings') && pathname.startsWith('/settings'));
+              const active = item.href === activeHref;
               return (
                 <li key={item.href}>
                   <Link
@@ -74,7 +80,7 @@ export default function AppLayout({ children }: { children: ReactNode }) {
       </aside>
 
       <div className="flex min-w-0 flex-1 flex-col">
-        <header className="sticky top-0 z-10 flex flex-wrap items-center gap-3 border-b border-line bg-surface/95 px-4 py-2.5 backdrop-blur md:px-8">
+        <header className="sticky top-0 z-10 flex flex-wrap items-center gap-3 border-b border-line bg-surface/95 px-4 py-2.5 backdrop-blur md:px-8 print:hidden">
           <label className="relative flex items-center">
             <span className="sr-only">Business</span>
             <select
@@ -150,7 +156,7 @@ export default function AppLayout({ children }: { children: ReactNode }) {
         </header>
         {/* Small screens: the navigation as a horizontal list. */}
         <nav
-          className="flex gap-1 overflow-x-auto border-b border-line bg-surface px-3 py-2 md:hidden"
+          className="flex gap-1 overflow-x-auto border-b border-line bg-surface px-3 py-2 md:hidden print:hidden"
           aria-label="Main"
         >
           {nav.map((item) => (
@@ -166,7 +172,7 @@ export default function AppLayout({ children }: { children: ReactNode }) {
         {support && (
           <div
             role="status"
-            className="border-b border-warn/20 bg-warn-soft px-4 py-2 text-sm text-warn md:px-8"
+            className="border-b border-warn/20 bg-warn-soft px-4 py-2 text-sm text-warn md:px-8 print:hidden"
           >
             Support access: read-only, until {formatDateTime(tenant.supportAccessExpiresAt)}. The business can
             see this visit in its audit log.
@@ -175,7 +181,7 @@ export default function AppLayout({ children }: { children: ReactNode }) {
         {!support && tenant.features.length === 0 && (
           <div
             role="status"
-            className="border-b border-danger/20 bg-danger-soft px-4 py-2 text-sm text-danger md:px-8"
+            className="border-b border-danger/20 bg-danger-soft px-4 py-2 text-sm text-danger md:px-8 print:hidden"
           >
             This business&apos;s subscription is not active, so its modules are switched off. Settings and
             people still work.{' '}
@@ -186,7 +192,9 @@ export default function AppLayout({ children }: { children: ReactNode }) {
             )}
           </div>
         )}
-        <main className="mx-auto w-full max-w-6xl flex-1 px-4 py-8 md:px-8">{children}</main>
+        <main className="mx-auto w-full max-w-6xl flex-1 px-4 py-8 md:px-8 print:max-w-none print:p-0">
+          {children}
+        </main>
       </div>
     </div>
   );

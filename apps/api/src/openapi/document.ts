@@ -1704,6 +1704,63 @@ ROUTES.push(
   }),
 );
 
+// Milestone 5c: finance reports ---------------------------------------------------------------------
+const basic = route('finance', 'reports.basic');
+const advanced = route('finance', 'reports.advanced');
+
+ROUTES.push(
+  basic('get', '/finance/reports/profit-loss', 'Profit and loss; comparison columns need reports.advanced', {
+    permission: 'finance.read',
+    query: c.profitLossQuery,
+    response: c.profitLoss,
+  }),
+  basic(
+    'get',
+    '/finance/reports/balance-sheet',
+    'Balance sheet at a date; comparison columns need reports.advanced',
+    {
+      permission: 'finance.read',
+      query: c.balanceSheetQuery,
+      response: c.balanceSheet,
+    },
+  ),
+  advanced('get', '/finance/reports/cash-flow', 'Cash flow, direct method', {
+    permission: 'finance.read',
+    query: c.cashFlowQuery,
+    response: c.cashFlow,
+  }),
+  advanced(
+    'get',
+    '/finance/reports/branch-profitability',
+    'Profit per branch, overheads unassigned or spread by revenue',
+    {
+      permission: 'finance.read',
+      query: c.branchProfitabilityQuery,
+      response: c.branchProfitability,
+    },
+  ),
+  basic(
+    'get',
+    '/finance/reports/sales-summary',
+    'Sales by day, month, branch, category or product, with tenders',
+    {
+      permission: ['finance.read', 'pos.read'],
+      query: c.salesSummaryQuery,
+      response: c.salesSummary,
+    },
+  ),
+  basic(
+    'get',
+    '/finance/reports/vat-summary',
+    'Output and input VAT per month, with the ledger to reconcile',
+    {
+      permission: 'finance.read',
+      query: c.vatSummaryQuery,
+      response: c.vatSummary,
+    },
+  ),
+);
+
 function queryParams(s: z.ZodType) {
   const json = schema(s, 'input') as { properties?: Record<string, unknown>; required?: string[] };
   return Object.entries(json.properties ?? {}).map(([name, sch]) => ({
@@ -1797,7 +1854,7 @@ export function buildOpenApiDocument() {
     info: {
       title: 'ABOS API',
       version: '1.0.0',
-      description: 'Aquatic Business Operating System. Milestone 5b: finance, the books.',
+      description: 'Aquatic Business Operating System. Milestone 5c: finance reports.',
     },
     servers: [{ url: '/api/v1' }],
     components: { securitySchemes: { bearer: { type: 'http', scheme: 'bearer', bearerFormat: 'JWT' } } },

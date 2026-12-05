@@ -150,3 +150,16 @@ Decisions confirmed with the owner on 2026-12-05: Milestone 5b is the books and 
 - The roadmap's Milestone 5b was split into 5b (the books) and 5c (the reports).
 - Journals are posted in the document's transaction, not from outbox events as ADR-024 expected.
 - Documents from before 5b get no entries; opening balances are a manual journal.
+
+## Milestone 5c: finance reports (done 2026-12-05)
+
+Decisions confirmed with the owner on 2026-12-05: basic reports on every plan (P&L, balance sheet, sales and VAT summaries), advanced reports from Professional (cash flow, branch profitability, comparisons); cash flow by the direct method; branch profitability with an Unassigned column and an optional spread by revenue; comparisons with the previous period and last year, CSV and print.
+
+1. **Statements (ADR-026):** profit and loss, balance sheet, cash flow, branch profitability, from the journal.
+2. **Summaries:** sales by day, month, branch, category or product with tenders and voids; VAT per month with the ledger beside it.
+3. **Web-admin:** a Reports area in Finance with filters, presets, comparisons, CSV downloads and a print layout.
+
+### What changed from this plan
+
+- Livestock profitability (spec §3.11) waits for livestock costing in Milestone 6.
+- BIR VAT and withholding forms are not produced; the VAT summary is their working paper.

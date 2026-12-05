@@ -3,7 +3,7 @@
   "info": {
     "title": "ABOS API",
     "version": "1.0.0",
-    "description": "Aquatic Business Operating System. Milestone 5b: finance, the books."
+    "description": "Aquatic Business Operating System. Milestone 5c: finance reports."
   },
   "servers": [
     {
@@ -71574,6 +71574,2236 @@
                     "totals",
                     "suppliers",
                     "bills"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "error"
+                  ],
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "required": [
+                        "code",
+                        "message"
+                      ],
+                      "properties": {
+                        "code": {
+                          "type": "string",
+                          "enum": [
+                            "validation_failed",
+                            "not_found",
+                            "unauthenticated",
+                            "invalid_credentials",
+                            "session_expired",
+                            "mfa_required",
+                            "mfa_invalid_code",
+                            "mfa_already_enabled",
+                            "mfa_not_enabled",
+                            "mfa_setup_not_started",
+                            "email_not_verified",
+                            "email_taken",
+                            "token_invalid",
+                            "forbidden",
+                            "tenant_required",
+                            "tenant_not_member",
+                            "tenant_suspended",
+                            "slug_taken",
+                            "code_taken",
+                            "name_taken",
+                            "branch_not_visible",
+                            "already_member",
+                            "invitation_pending",
+                            "invitation_email_mismatch",
+                            "cannot_change_owner",
+                            "role_escalation",
+                            "system_role_readonly",
+                            "role_in_use",
+                            "idempotency_key_reused",
+                            "idempotency_in_progress",
+                            "rate_limited",
+                            "feature_not_in_plan",
+                            "subscription_inactive",
+                            "plan_limit_reached",
+                            "plan_not_configured",
+                            "support_read_only",
+                            "sku_taken",
+                            "barcode_taken",
+                            "barcode_invalid",
+                            "image_invalid",
+                            "insufficient_stock",
+                            "not_stockable",
+                            "lot_required",
+                            "lot_mismatch",
+                            "invalid_status",
+                            "quantity_exceeded",
+                            "invoice_number_taken",
+                            "file_invalid",
+                            "provider_not_configured",
+                            "idempotency_required",
+                            "session_required",
+                            "session_open",
+                            "payment_short",
+                            "payment_invalid",
+                            "sale_not_voidable",
+                            "return_exceeds_sale",
+                            "number_unavailable",
+                            "sync_pending",
+                            "setup_complete",
+                            "customer_exists",
+                            "points_insufficient",
+                            "credit_unavailable",
+                            "credit_limit_exceeded",
+                            "allocation_invalid",
+                            "balance_outstanding",
+                            "journal_unbalanced",
+                            "period_locked",
+                            "account_in_use",
+                            "invoice_has_payments",
+                            "setup_code_invalid",
+                            "internal_error"
+                          ]
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "details": {}
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/finance/reports/profit-loss": {
+      "get": {
+        "tags": [
+          "finance"
+        ],
+        "summary": "Profit and loss; comparison columns need reports.advanced",
+        "description": "Requires any of: `finance.read`. Needs the plan feature `reports.basic`.",
+        "x-permissions": [
+          "finance.read"
+        ],
+        "x-feature": "reports.basic",
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "X-Tenant-Id",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "from",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "date",
+              "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+            }
+          },
+          {
+            "name": "to",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "date",
+              "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+            }
+          },
+          {
+            "name": "branchId",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+            }
+          },
+          {
+            "name": "compare",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "default": "none",
+              "type": "string",
+              "enum": [
+                "none",
+                "previous",
+                "last_year"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "branchId": {
+                      "nullable": true,
+                      "type": "string",
+                      "format": "uuid",
+                      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                    },
+                    "columns": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "key": {
+                            "type": "string",
+                            "enum": [
+                              "current",
+                              "previous",
+                              "last_year"
+                            ]
+                          },
+                          "from": {
+                            "nullable": true,
+                            "type": "string",
+                            "format": "date",
+                            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+                          },
+                          "to": {
+                            "type": "string",
+                            "format": "date",
+                            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+                          }
+                        },
+                        "required": [
+                          "key",
+                          "from",
+                          "to"
+                        ],
+                        "additionalProperties": false
+                      }
+                    },
+                    "sections": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "key": {
+                            "type": "string"
+                          },
+                          "label": {
+                            "type": "string"
+                          },
+                          "rows": {
+                            "type": "array",
+                            "items": {
+                              "type": "object",
+                              "properties": {
+                                "accountId": {
+                                  "type": "string",
+                                  "format": "uuid",
+                                  "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                                },
+                                "code": {
+                                  "type": "string"
+                                },
+                                "name": {
+                                  "type": "string"
+                                },
+                                "subtype": {
+                                  "type": "string",
+                                  "enum": [
+                                    "cash",
+                                    "receivable",
+                                    "inventory",
+                                    "other_current_asset",
+                                    "fixed_asset",
+                                    "other_asset",
+                                    "current_liability",
+                                    "long_term_liability",
+                                    "equity",
+                                    "revenue",
+                                    "other_income",
+                                    "cogs",
+                                    "operating_expense",
+                                    "other_expense"
+                                  ]
+                                },
+                                "amounts": {
+                                  "type": "array",
+                                  "items": {
+                                    "type": "integer",
+                                    "minimum": -9007199254740991,
+                                    "maximum": 9007199254740991
+                                  }
+                                }
+                              },
+                              "required": [
+                                "accountId",
+                                "code",
+                                "name",
+                                "subtype",
+                                "amounts"
+                              ],
+                              "additionalProperties": false
+                            }
+                          },
+                          "total": {
+                            "type": "array",
+                            "items": {
+                              "type": "integer",
+                              "minimum": -9007199254740991,
+                              "maximum": 9007199254740991
+                            }
+                          }
+                        },
+                        "required": [
+                          "key",
+                          "label",
+                          "rows",
+                          "total"
+                        ],
+                        "additionalProperties": false
+                      }
+                    },
+                    "grossProfit": {
+                      "type": "array",
+                      "items": {
+                        "type": "integer",
+                        "minimum": -9007199254740991,
+                        "maximum": 9007199254740991
+                      }
+                    },
+                    "operatingProfit": {
+                      "type": "array",
+                      "items": {
+                        "type": "integer",
+                        "minimum": -9007199254740991,
+                        "maximum": 9007199254740991
+                      }
+                    },
+                    "netProfit": {
+                      "type": "array",
+                      "items": {
+                        "type": "integer",
+                        "minimum": -9007199254740991,
+                        "maximum": 9007199254740991
+                      }
+                    }
+                  },
+                  "required": [
+                    "branchId",
+                    "columns",
+                    "sections",
+                    "grossProfit",
+                    "operatingProfit",
+                    "netProfit"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "error"
+                  ],
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "required": [
+                        "code",
+                        "message"
+                      ],
+                      "properties": {
+                        "code": {
+                          "type": "string",
+                          "enum": [
+                            "validation_failed",
+                            "not_found",
+                            "unauthenticated",
+                            "invalid_credentials",
+                            "session_expired",
+                            "mfa_required",
+                            "mfa_invalid_code",
+                            "mfa_already_enabled",
+                            "mfa_not_enabled",
+                            "mfa_setup_not_started",
+                            "email_not_verified",
+                            "email_taken",
+                            "token_invalid",
+                            "forbidden",
+                            "tenant_required",
+                            "tenant_not_member",
+                            "tenant_suspended",
+                            "slug_taken",
+                            "code_taken",
+                            "name_taken",
+                            "branch_not_visible",
+                            "already_member",
+                            "invitation_pending",
+                            "invitation_email_mismatch",
+                            "cannot_change_owner",
+                            "role_escalation",
+                            "system_role_readonly",
+                            "role_in_use",
+                            "idempotency_key_reused",
+                            "idempotency_in_progress",
+                            "rate_limited",
+                            "feature_not_in_plan",
+                            "subscription_inactive",
+                            "plan_limit_reached",
+                            "plan_not_configured",
+                            "support_read_only",
+                            "sku_taken",
+                            "barcode_taken",
+                            "barcode_invalid",
+                            "image_invalid",
+                            "insufficient_stock",
+                            "not_stockable",
+                            "lot_required",
+                            "lot_mismatch",
+                            "invalid_status",
+                            "quantity_exceeded",
+                            "invoice_number_taken",
+                            "file_invalid",
+                            "provider_not_configured",
+                            "idempotency_required",
+                            "session_required",
+                            "session_open",
+                            "payment_short",
+                            "payment_invalid",
+                            "sale_not_voidable",
+                            "return_exceeds_sale",
+                            "number_unavailable",
+                            "sync_pending",
+                            "setup_complete",
+                            "customer_exists",
+                            "points_insufficient",
+                            "credit_unavailable",
+                            "credit_limit_exceeded",
+                            "allocation_invalid",
+                            "balance_outstanding",
+                            "journal_unbalanced",
+                            "period_locked",
+                            "account_in_use",
+                            "invoice_has_payments",
+                            "setup_code_invalid",
+                            "internal_error"
+                          ]
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "details": {}
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/finance/reports/balance-sheet": {
+      "get": {
+        "tags": [
+          "finance"
+        ],
+        "summary": "Balance sheet at a date; comparison columns need reports.advanced",
+        "description": "Requires any of: `finance.read`. Needs the plan feature `reports.basic`.",
+        "x-permissions": [
+          "finance.read"
+        ],
+        "x-feature": "reports.basic",
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "X-Tenant-Id",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "asOf",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "date",
+              "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+            }
+          },
+          {
+            "name": "compare",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "default": "none",
+              "type": "string",
+              "enum": [
+                "none",
+                "previous",
+                "last_year"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "columns": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "key": {
+                            "type": "string",
+                            "enum": [
+                              "current",
+                              "previous",
+                              "last_year"
+                            ]
+                          },
+                          "from": {
+                            "nullable": true,
+                            "type": "string",
+                            "format": "date",
+                            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+                          },
+                          "to": {
+                            "type": "string",
+                            "format": "date",
+                            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+                          }
+                        },
+                        "required": [
+                          "key",
+                          "from",
+                          "to"
+                        ],
+                        "additionalProperties": false
+                      }
+                    },
+                    "fiscalYearStart": {
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "format": "date",
+                        "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+                      }
+                    },
+                    "assets": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "key": {
+                            "type": "string"
+                          },
+                          "label": {
+                            "type": "string"
+                          },
+                          "rows": {
+                            "type": "array",
+                            "items": {
+                              "type": "object",
+                              "properties": {
+                                "accountId": {
+                                  "type": "string",
+                                  "format": "uuid",
+                                  "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                                },
+                                "code": {
+                                  "type": "string"
+                                },
+                                "name": {
+                                  "type": "string"
+                                },
+                                "subtype": {
+                                  "type": "string",
+                                  "enum": [
+                                    "cash",
+                                    "receivable",
+                                    "inventory",
+                                    "other_current_asset",
+                                    "fixed_asset",
+                                    "other_asset",
+                                    "current_liability",
+                                    "long_term_liability",
+                                    "equity",
+                                    "revenue",
+                                    "other_income",
+                                    "cogs",
+                                    "operating_expense",
+                                    "other_expense"
+                                  ]
+                                },
+                                "amounts": {
+                                  "type": "array",
+                                  "items": {
+                                    "type": "integer",
+                                    "minimum": -9007199254740991,
+                                    "maximum": 9007199254740991
+                                  }
+                                }
+                              },
+                              "required": [
+                                "accountId",
+                                "code",
+                                "name",
+                                "subtype",
+                                "amounts"
+                              ],
+                              "additionalProperties": false
+                            }
+                          },
+                          "total": {
+                            "type": "array",
+                            "items": {
+                              "type": "integer",
+                              "minimum": -9007199254740991,
+                              "maximum": 9007199254740991
+                            }
+                          }
+                        },
+                        "required": [
+                          "key",
+                          "label",
+                          "rows",
+                          "total"
+                        ],
+                        "additionalProperties": false
+                      }
+                    },
+                    "liabilities": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "key": {
+                            "type": "string"
+                          },
+                          "label": {
+                            "type": "string"
+                          },
+                          "rows": {
+                            "type": "array",
+                            "items": {
+                              "type": "object",
+                              "properties": {
+                                "accountId": {
+                                  "type": "string",
+                                  "format": "uuid",
+                                  "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                                },
+                                "code": {
+                                  "type": "string"
+                                },
+                                "name": {
+                                  "type": "string"
+                                },
+                                "subtype": {
+                                  "type": "string",
+                                  "enum": [
+                                    "cash",
+                                    "receivable",
+                                    "inventory",
+                                    "other_current_asset",
+                                    "fixed_asset",
+                                    "other_asset",
+                                    "current_liability",
+                                    "long_term_liability",
+                                    "equity",
+                                    "revenue",
+                                    "other_income",
+                                    "cogs",
+                                    "operating_expense",
+                                    "other_expense"
+                                  ]
+                                },
+                                "amounts": {
+                                  "type": "array",
+                                  "items": {
+                                    "type": "integer",
+                                    "minimum": -9007199254740991,
+                                    "maximum": 9007199254740991
+                                  }
+                                }
+                              },
+                              "required": [
+                                "accountId",
+                                "code",
+                                "name",
+                                "subtype",
+                                "amounts"
+                              ],
+                              "additionalProperties": false
+                            }
+                          },
+                          "total": {
+                            "type": "array",
+                            "items": {
+                              "type": "integer",
+                              "minimum": -9007199254740991,
+                              "maximum": 9007199254740991
+                            }
+                          }
+                        },
+                        "required": [
+                          "key",
+                          "label",
+                          "rows",
+                          "total"
+                        ],
+                        "additionalProperties": false
+                      }
+                    },
+                    "equity": {
+                      "type": "object",
+                      "properties": {
+                        "key": {
+                          "type": "string"
+                        },
+                        "label": {
+                          "type": "string"
+                        },
+                        "rows": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "accountId": {
+                                "type": "string",
+                                "format": "uuid",
+                                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                              },
+                              "code": {
+                                "type": "string"
+                              },
+                              "name": {
+                                "type": "string"
+                              },
+                              "subtype": {
+                                "type": "string",
+                                "enum": [
+                                  "cash",
+                                  "receivable",
+                                  "inventory",
+                                  "other_current_asset",
+                                  "fixed_asset",
+                                  "other_asset",
+                                  "current_liability",
+                                  "long_term_liability",
+                                  "equity",
+                                  "revenue",
+                                  "other_income",
+                                  "cogs",
+                                  "operating_expense",
+                                  "other_expense"
+                                ]
+                              },
+                              "amounts": {
+                                "type": "array",
+                                "items": {
+                                  "type": "integer",
+                                  "minimum": -9007199254740991,
+                                  "maximum": 9007199254740991
+                                }
+                              }
+                            },
+                            "required": [
+                              "accountId",
+                              "code",
+                              "name",
+                              "subtype",
+                              "amounts"
+                            ],
+                            "additionalProperties": false
+                          }
+                        },
+                        "total": {
+                          "type": "array",
+                          "items": {
+                            "type": "integer",
+                            "minimum": -9007199254740991,
+                            "maximum": 9007199254740991
+                          }
+                        }
+                      },
+                      "required": [
+                        "key",
+                        "label",
+                        "rows",
+                        "total"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "profitForYear": {
+                      "type": "array",
+                      "items": {
+                        "type": "integer",
+                        "minimum": -9007199254740991,
+                        "maximum": 9007199254740991
+                      }
+                    },
+                    "totalAssets": {
+                      "type": "array",
+                      "items": {
+                        "type": "integer",
+                        "minimum": -9007199254740991,
+                        "maximum": 9007199254740991
+                      }
+                    },
+                    "totalLiabilities": {
+                      "type": "array",
+                      "items": {
+                        "type": "integer",
+                        "minimum": -9007199254740991,
+                        "maximum": 9007199254740991
+                      }
+                    },
+                    "totalEquity": {
+                      "type": "array",
+                      "items": {
+                        "type": "integer",
+                        "minimum": -9007199254740991,
+                        "maximum": 9007199254740991
+                      }
+                    },
+                    "difference": {
+                      "type": "array",
+                      "items": {
+                        "type": "integer",
+                        "minimum": -9007199254740991,
+                        "maximum": 9007199254740991
+                      }
+                    }
+                  },
+                  "required": [
+                    "columns",
+                    "fiscalYearStart",
+                    "assets",
+                    "liabilities",
+                    "equity",
+                    "profitForYear",
+                    "totalAssets",
+                    "totalLiabilities",
+                    "totalEquity",
+                    "difference"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "error"
+                  ],
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "required": [
+                        "code",
+                        "message"
+                      ],
+                      "properties": {
+                        "code": {
+                          "type": "string",
+                          "enum": [
+                            "validation_failed",
+                            "not_found",
+                            "unauthenticated",
+                            "invalid_credentials",
+                            "session_expired",
+                            "mfa_required",
+                            "mfa_invalid_code",
+                            "mfa_already_enabled",
+                            "mfa_not_enabled",
+                            "mfa_setup_not_started",
+                            "email_not_verified",
+                            "email_taken",
+                            "token_invalid",
+                            "forbidden",
+                            "tenant_required",
+                            "tenant_not_member",
+                            "tenant_suspended",
+                            "slug_taken",
+                            "code_taken",
+                            "name_taken",
+                            "branch_not_visible",
+                            "already_member",
+                            "invitation_pending",
+                            "invitation_email_mismatch",
+                            "cannot_change_owner",
+                            "role_escalation",
+                            "system_role_readonly",
+                            "role_in_use",
+                            "idempotency_key_reused",
+                            "idempotency_in_progress",
+                            "rate_limited",
+                            "feature_not_in_plan",
+                            "subscription_inactive",
+                            "plan_limit_reached",
+                            "plan_not_configured",
+                            "support_read_only",
+                            "sku_taken",
+                            "barcode_taken",
+                            "barcode_invalid",
+                            "image_invalid",
+                            "insufficient_stock",
+                            "not_stockable",
+                            "lot_required",
+                            "lot_mismatch",
+                            "invalid_status",
+                            "quantity_exceeded",
+                            "invoice_number_taken",
+                            "file_invalid",
+                            "provider_not_configured",
+                            "idempotency_required",
+                            "session_required",
+                            "session_open",
+                            "payment_short",
+                            "payment_invalid",
+                            "sale_not_voidable",
+                            "return_exceeds_sale",
+                            "number_unavailable",
+                            "sync_pending",
+                            "setup_complete",
+                            "customer_exists",
+                            "points_insufficient",
+                            "credit_unavailable",
+                            "credit_limit_exceeded",
+                            "allocation_invalid",
+                            "balance_outstanding",
+                            "journal_unbalanced",
+                            "period_locked",
+                            "account_in_use",
+                            "invoice_has_payments",
+                            "setup_code_invalid",
+                            "internal_error"
+                          ]
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "details": {}
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/finance/reports/cash-flow": {
+      "get": {
+        "tags": [
+          "finance"
+        ],
+        "summary": "Cash flow, direct method",
+        "description": "Requires any of: `finance.read`. Needs the plan feature `reports.advanced`.",
+        "x-permissions": [
+          "finance.read"
+        ],
+        "x-feature": "reports.advanced",
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "X-Tenant-Id",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "from",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "date",
+              "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+            }
+          },
+          {
+            "name": "to",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "date",
+              "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+            }
+          },
+          {
+            "name": "compare",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "default": "none",
+              "type": "string",
+              "enum": [
+                "none",
+                "previous",
+                "last_year"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "columns": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "key": {
+                            "type": "string",
+                            "enum": [
+                              "current",
+                              "previous",
+                              "last_year"
+                            ]
+                          },
+                          "from": {
+                            "nullable": true,
+                            "type": "string",
+                            "format": "date",
+                            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+                          },
+                          "to": {
+                            "type": "string",
+                            "format": "date",
+                            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+                          }
+                        },
+                        "required": [
+                          "key",
+                          "from",
+                          "to"
+                        ],
+                        "additionalProperties": false
+                      }
+                    },
+                    "activities": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "key": {
+                            "type": "string",
+                            "enum": [
+                              "operating",
+                              "investing",
+                              "financing"
+                            ]
+                          },
+                          "label": {
+                            "type": "string"
+                          },
+                          "lines": {
+                            "type": "array",
+                            "items": {
+                              "type": "object",
+                              "properties": {
+                                "key": {
+                                  "type": "string"
+                                },
+                                "label": {
+                                  "type": "string"
+                                },
+                                "amounts": {
+                                  "type": "array",
+                                  "items": {
+                                    "type": "integer",
+                                    "minimum": -9007199254740991,
+                                    "maximum": 9007199254740991
+                                  }
+                                }
+                              },
+                              "required": [
+                                "key",
+                                "label",
+                                "amounts"
+                              ],
+                              "additionalProperties": false
+                            }
+                          },
+                          "total": {
+                            "type": "array",
+                            "items": {
+                              "type": "integer",
+                              "minimum": -9007199254740991,
+                              "maximum": 9007199254740991
+                            }
+                          }
+                        },
+                        "required": [
+                          "key",
+                          "label",
+                          "lines",
+                          "total"
+                        ],
+                        "additionalProperties": false
+                      }
+                    },
+                    "opening": {
+                      "type": "array",
+                      "items": {
+                        "type": "integer",
+                        "minimum": -9007199254740991,
+                        "maximum": 9007199254740991
+                      }
+                    },
+                    "netChange": {
+                      "type": "array",
+                      "items": {
+                        "type": "integer",
+                        "minimum": -9007199254740991,
+                        "maximum": 9007199254740991
+                      }
+                    },
+                    "closing": {
+                      "type": "array",
+                      "items": {
+                        "type": "integer",
+                        "minimum": -9007199254740991,
+                        "maximum": 9007199254740991
+                      }
+                    },
+                    "accounts": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "accountId": {
+                            "type": "string",
+                            "format": "uuid",
+                            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                          },
+                          "code": {
+                            "type": "string"
+                          },
+                          "name": {
+                            "type": "string"
+                          },
+                          "closing": {
+                            "type": "integer",
+                            "minimum": -9007199254740991,
+                            "maximum": 9007199254740991
+                          }
+                        },
+                        "required": [
+                          "accountId",
+                          "code",
+                          "name",
+                          "closing"
+                        ],
+                        "additionalProperties": false
+                      }
+                    }
+                  },
+                  "required": [
+                    "columns",
+                    "activities",
+                    "opening",
+                    "netChange",
+                    "closing",
+                    "accounts"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "error"
+                  ],
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "required": [
+                        "code",
+                        "message"
+                      ],
+                      "properties": {
+                        "code": {
+                          "type": "string",
+                          "enum": [
+                            "validation_failed",
+                            "not_found",
+                            "unauthenticated",
+                            "invalid_credentials",
+                            "session_expired",
+                            "mfa_required",
+                            "mfa_invalid_code",
+                            "mfa_already_enabled",
+                            "mfa_not_enabled",
+                            "mfa_setup_not_started",
+                            "email_not_verified",
+                            "email_taken",
+                            "token_invalid",
+                            "forbidden",
+                            "tenant_required",
+                            "tenant_not_member",
+                            "tenant_suspended",
+                            "slug_taken",
+                            "code_taken",
+                            "name_taken",
+                            "branch_not_visible",
+                            "already_member",
+                            "invitation_pending",
+                            "invitation_email_mismatch",
+                            "cannot_change_owner",
+                            "role_escalation",
+                            "system_role_readonly",
+                            "role_in_use",
+                            "idempotency_key_reused",
+                            "idempotency_in_progress",
+                            "rate_limited",
+                            "feature_not_in_plan",
+                            "subscription_inactive",
+                            "plan_limit_reached",
+                            "plan_not_configured",
+                            "support_read_only",
+                            "sku_taken",
+                            "barcode_taken",
+                            "barcode_invalid",
+                            "image_invalid",
+                            "insufficient_stock",
+                            "not_stockable",
+                            "lot_required",
+                            "lot_mismatch",
+                            "invalid_status",
+                            "quantity_exceeded",
+                            "invoice_number_taken",
+                            "file_invalid",
+                            "provider_not_configured",
+                            "idempotency_required",
+                            "session_required",
+                            "session_open",
+                            "payment_short",
+                            "payment_invalid",
+                            "sale_not_voidable",
+                            "return_exceeds_sale",
+                            "number_unavailable",
+                            "sync_pending",
+                            "setup_complete",
+                            "customer_exists",
+                            "points_insufficient",
+                            "credit_unavailable",
+                            "credit_limit_exceeded",
+                            "allocation_invalid",
+                            "balance_outstanding",
+                            "journal_unbalanced",
+                            "period_locked",
+                            "account_in_use",
+                            "invoice_has_payments",
+                            "setup_code_invalid",
+                            "internal_error"
+                          ]
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "details": {}
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/finance/reports/branch-profitability": {
+      "get": {
+        "tags": [
+          "finance"
+        ],
+        "summary": "Profit per branch, overheads unassigned or spread by revenue",
+        "description": "Requires any of: `finance.read`. Needs the plan feature `reports.advanced`.",
+        "x-permissions": [
+          "finance.read"
+        ],
+        "x-feature": "reports.advanced",
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "X-Tenant-Id",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "from",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "date",
+              "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+            }
+          },
+          {
+            "name": "to",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "date",
+              "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+            }
+          },
+          {
+            "name": "allocate",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "default": "false",
+              "type": "string",
+              "enum": [
+                "true",
+                "false"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "from": {
+                      "type": "string",
+                      "format": "date",
+                      "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+                    },
+                    "to": {
+                      "type": "string",
+                      "format": "date",
+                      "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+                    },
+                    "allocated": {
+                      "type": "boolean"
+                    },
+                    "columns": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "branchId": {
+                            "nullable": true,
+                            "type": "string",
+                            "format": "uuid",
+                            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                          },
+                          "name": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "branchId",
+                          "name"
+                        ],
+                        "additionalProperties": false
+                      }
+                    },
+                    "revenue": {
+                      "type": "array",
+                      "items": {
+                        "type": "integer",
+                        "minimum": -9007199254740991,
+                        "maximum": 9007199254740991
+                      }
+                    },
+                    "costOfSales": {
+                      "type": "array",
+                      "items": {
+                        "type": "integer",
+                        "minimum": -9007199254740991,
+                        "maximum": 9007199254740991
+                      }
+                    },
+                    "grossProfit": {
+                      "type": "array",
+                      "items": {
+                        "type": "integer",
+                        "minimum": -9007199254740991,
+                        "maximum": 9007199254740991
+                      }
+                    },
+                    "grossMarginBp": {
+                      "type": "array",
+                      "items": {
+                        "nullable": true,
+                        "type": "integer",
+                        "minimum": -9007199254740991,
+                        "maximum": 9007199254740991
+                      }
+                    },
+                    "operatingExpenses": {
+                      "type": "array",
+                      "items": {
+                        "type": "integer",
+                        "minimum": -9007199254740991,
+                        "maximum": 9007199254740991
+                      }
+                    },
+                    "otherIncome": {
+                      "type": "array",
+                      "items": {
+                        "type": "integer",
+                        "minimum": -9007199254740991,
+                        "maximum": 9007199254740991
+                      }
+                    },
+                    "otherExpenses": {
+                      "type": "array",
+                      "items": {
+                        "type": "integer",
+                        "minimum": -9007199254740991,
+                        "maximum": 9007199254740991
+                      }
+                    },
+                    "allocatedOverheads": {
+                      "type": "array",
+                      "items": {
+                        "type": "integer",
+                        "minimum": -9007199254740991,
+                        "maximum": 9007199254740991
+                      }
+                    },
+                    "netProfit": {
+                      "type": "array",
+                      "items": {
+                        "type": "integer",
+                        "minimum": -9007199254740991,
+                        "maximum": 9007199254740991
+                      }
+                    }
+                  },
+                  "required": [
+                    "from",
+                    "to",
+                    "allocated",
+                    "columns",
+                    "revenue",
+                    "costOfSales",
+                    "grossProfit",
+                    "grossMarginBp",
+                    "operatingExpenses",
+                    "otherIncome",
+                    "otherExpenses",
+                    "allocatedOverheads",
+                    "netProfit"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "error"
+                  ],
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "required": [
+                        "code",
+                        "message"
+                      ],
+                      "properties": {
+                        "code": {
+                          "type": "string",
+                          "enum": [
+                            "validation_failed",
+                            "not_found",
+                            "unauthenticated",
+                            "invalid_credentials",
+                            "session_expired",
+                            "mfa_required",
+                            "mfa_invalid_code",
+                            "mfa_already_enabled",
+                            "mfa_not_enabled",
+                            "mfa_setup_not_started",
+                            "email_not_verified",
+                            "email_taken",
+                            "token_invalid",
+                            "forbidden",
+                            "tenant_required",
+                            "tenant_not_member",
+                            "tenant_suspended",
+                            "slug_taken",
+                            "code_taken",
+                            "name_taken",
+                            "branch_not_visible",
+                            "already_member",
+                            "invitation_pending",
+                            "invitation_email_mismatch",
+                            "cannot_change_owner",
+                            "role_escalation",
+                            "system_role_readonly",
+                            "role_in_use",
+                            "idempotency_key_reused",
+                            "idempotency_in_progress",
+                            "rate_limited",
+                            "feature_not_in_plan",
+                            "subscription_inactive",
+                            "plan_limit_reached",
+                            "plan_not_configured",
+                            "support_read_only",
+                            "sku_taken",
+                            "barcode_taken",
+                            "barcode_invalid",
+                            "image_invalid",
+                            "insufficient_stock",
+                            "not_stockable",
+                            "lot_required",
+                            "lot_mismatch",
+                            "invalid_status",
+                            "quantity_exceeded",
+                            "invoice_number_taken",
+                            "file_invalid",
+                            "provider_not_configured",
+                            "idempotency_required",
+                            "session_required",
+                            "session_open",
+                            "payment_short",
+                            "payment_invalid",
+                            "sale_not_voidable",
+                            "return_exceeds_sale",
+                            "number_unavailable",
+                            "sync_pending",
+                            "setup_complete",
+                            "customer_exists",
+                            "points_insufficient",
+                            "credit_unavailable",
+                            "credit_limit_exceeded",
+                            "allocation_invalid",
+                            "balance_outstanding",
+                            "journal_unbalanced",
+                            "period_locked",
+                            "account_in_use",
+                            "invoice_has_payments",
+                            "setup_code_invalid",
+                            "internal_error"
+                          ]
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "details": {}
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/finance/reports/sales-summary": {
+      "get": {
+        "tags": [
+          "finance"
+        ],
+        "summary": "Sales by day, month, branch, category or product, with tenders",
+        "description": "Requires any of: `finance.read`, `pos.read`. Needs the plan feature `reports.basic`.",
+        "x-permissions": [
+          "finance.read",
+          "pos.read"
+        ],
+        "x-feature": "reports.basic",
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "X-Tenant-Id",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "from",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "date",
+              "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+            }
+          },
+          {
+            "name": "to",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "date",
+              "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+            }
+          },
+          {
+            "name": "branchId",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+            }
+          },
+          {
+            "name": "groupBy",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "default": "day",
+              "type": "string",
+              "enum": [
+                "day",
+                "month",
+                "branch",
+                "category",
+                "product"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "from": {
+                      "type": "string",
+                      "format": "date",
+                      "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+                    },
+                    "to": {
+                      "type": "string",
+                      "format": "date",
+                      "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+                    },
+                    "branchId": {
+                      "nullable": true,
+                      "type": "string",
+                      "format": "uuid",
+                      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                    },
+                    "groupBy": {
+                      "type": "string",
+                      "enum": [
+                        "day",
+                        "month",
+                        "branch",
+                        "category",
+                        "product"
+                      ]
+                    },
+                    "rows": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "key": {
+                            "nullable": true,
+                            "type": "string"
+                          },
+                          "label": {
+                            "type": "string"
+                          },
+                          "transactions": {
+                            "type": "integer",
+                            "minimum": -9007199254740991,
+                            "maximum": 9007199254740991
+                          },
+                          "quantity": {
+                            "type": "number"
+                          },
+                          "grossSales": {
+                            "type": "integer",
+                            "minimum": -9007199254740991,
+                            "maximum": 9007199254740991
+                          },
+                          "discounts": {
+                            "type": "integer",
+                            "minimum": -9007199254740991,
+                            "maximum": 9007199254740991
+                          },
+                          "vatExemption": {
+                            "type": "integer",
+                            "minimum": -9007199254740991,
+                            "maximum": 9007199254740991
+                          },
+                          "returns": {
+                            "type": "integer",
+                            "minimum": -9007199254740991,
+                            "maximum": 9007199254740991
+                          },
+                          "netSales": {
+                            "type": "integer",
+                            "minimum": -9007199254740991,
+                            "maximum": 9007199254740991
+                          },
+                          "vat": {
+                            "type": "integer",
+                            "minimum": -9007199254740991,
+                            "maximum": 9007199254740991
+                          }
+                        },
+                        "required": [
+                          "key",
+                          "label",
+                          "transactions",
+                          "quantity",
+                          "grossSales",
+                          "discounts",
+                          "vatExemption",
+                          "returns",
+                          "netSales",
+                          "vat"
+                        ],
+                        "additionalProperties": false
+                      }
+                    },
+                    "totals": {
+                      "type": "object",
+                      "properties": {
+                        "transactions": {
+                          "type": "integer",
+                          "minimum": -9007199254740991,
+                          "maximum": 9007199254740991
+                        },
+                        "quantity": {
+                          "type": "number"
+                        },
+                        "grossSales": {
+                          "type": "integer",
+                          "minimum": -9007199254740991,
+                          "maximum": 9007199254740991
+                        },
+                        "discounts": {
+                          "type": "integer",
+                          "minimum": -9007199254740991,
+                          "maximum": 9007199254740991
+                        },
+                        "vatExemption": {
+                          "type": "integer",
+                          "minimum": -9007199254740991,
+                          "maximum": 9007199254740991
+                        },
+                        "returns": {
+                          "type": "integer",
+                          "minimum": -9007199254740991,
+                          "maximum": 9007199254740991
+                        },
+                        "netSales": {
+                          "type": "integer",
+                          "minimum": -9007199254740991,
+                          "maximum": 9007199254740991
+                        },
+                        "vat": {
+                          "type": "integer",
+                          "minimum": -9007199254740991,
+                          "maximum": 9007199254740991
+                        }
+                      },
+                      "required": [
+                        "transactions",
+                        "quantity",
+                        "grossSales",
+                        "discounts",
+                        "vatExemption",
+                        "returns",
+                        "netSales",
+                        "vat"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "voids": {
+                      "type": "object",
+                      "properties": {
+                        "count": {
+                          "type": "integer",
+                          "minimum": -9007199254740991,
+                          "maximum": 9007199254740991
+                        },
+                        "total": {
+                          "type": "integer",
+                          "minimum": -9007199254740991,
+                          "maximum": 9007199254740991
+                        }
+                      },
+                      "required": [
+                        "count",
+                        "total"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "payments": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "method": {
+                            "type": "string"
+                          },
+                          "collected": {
+                            "type": "integer",
+                            "minimum": -9007199254740991,
+                            "maximum": 9007199254740991
+                          },
+                          "refunded": {
+                            "type": "integer",
+                            "minimum": -9007199254740991,
+                            "maximum": 9007199254740991
+                          },
+                          "net": {
+                            "type": "integer",
+                            "minimum": -9007199254740991,
+                            "maximum": 9007199254740991
+                          }
+                        },
+                        "required": [
+                          "method",
+                          "collected",
+                          "refunded",
+                          "net"
+                        ],
+                        "additionalProperties": false
+                      }
+                    }
+                  },
+                  "required": [
+                    "from",
+                    "to",
+                    "branchId",
+                    "groupBy",
+                    "rows",
+                    "totals",
+                    "voids",
+                    "payments"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "error"
+                  ],
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "required": [
+                        "code",
+                        "message"
+                      ],
+                      "properties": {
+                        "code": {
+                          "type": "string",
+                          "enum": [
+                            "validation_failed",
+                            "not_found",
+                            "unauthenticated",
+                            "invalid_credentials",
+                            "session_expired",
+                            "mfa_required",
+                            "mfa_invalid_code",
+                            "mfa_already_enabled",
+                            "mfa_not_enabled",
+                            "mfa_setup_not_started",
+                            "email_not_verified",
+                            "email_taken",
+                            "token_invalid",
+                            "forbidden",
+                            "tenant_required",
+                            "tenant_not_member",
+                            "tenant_suspended",
+                            "slug_taken",
+                            "code_taken",
+                            "name_taken",
+                            "branch_not_visible",
+                            "already_member",
+                            "invitation_pending",
+                            "invitation_email_mismatch",
+                            "cannot_change_owner",
+                            "role_escalation",
+                            "system_role_readonly",
+                            "role_in_use",
+                            "idempotency_key_reused",
+                            "idempotency_in_progress",
+                            "rate_limited",
+                            "feature_not_in_plan",
+                            "subscription_inactive",
+                            "plan_limit_reached",
+                            "plan_not_configured",
+                            "support_read_only",
+                            "sku_taken",
+                            "barcode_taken",
+                            "barcode_invalid",
+                            "image_invalid",
+                            "insufficient_stock",
+                            "not_stockable",
+                            "lot_required",
+                            "lot_mismatch",
+                            "invalid_status",
+                            "quantity_exceeded",
+                            "invoice_number_taken",
+                            "file_invalid",
+                            "provider_not_configured",
+                            "idempotency_required",
+                            "session_required",
+                            "session_open",
+                            "payment_short",
+                            "payment_invalid",
+                            "sale_not_voidable",
+                            "return_exceeds_sale",
+                            "number_unavailable",
+                            "sync_pending",
+                            "setup_complete",
+                            "customer_exists",
+                            "points_insufficient",
+                            "credit_unavailable",
+                            "credit_limit_exceeded",
+                            "allocation_invalid",
+                            "balance_outstanding",
+                            "journal_unbalanced",
+                            "period_locked",
+                            "account_in_use",
+                            "invoice_has_payments",
+                            "setup_code_invalid",
+                            "internal_error"
+                          ]
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "details": {}
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/finance/reports/vat-summary": {
+      "get": {
+        "tags": [
+          "finance"
+        ],
+        "summary": "Output and input VAT per month, with the ledger to reconcile",
+        "description": "Requires any of: `finance.read`. Needs the plan feature `reports.basic`.",
+        "x-permissions": [
+          "finance.read"
+        ],
+        "x-feature": "reports.basic",
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "X-Tenant-Id",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "from",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "date",
+              "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+            }
+          },
+          {
+            "name": "to",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "date",
+              "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "from": {
+                      "type": "string",
+                      "format": "date",
+                      "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+                    },
+                    "to": {
+                      "type": "string",
+                      "format": "date",
+                      "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+                    },
+                    "months": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "month": {
+                            "type": "string",
+                            "pattern": "^\\d{4}-\\d{2}$"
+                          },
+                          "vatableSales": {
+                            "type": "integer",
+                            "minimum": -9007199254740991,
+                            "maximum": 9007199254740991
+                          },
+                          "vatExemptSales": {
+                            "type": "integer",
+                            "minimum": -9007199254740991,
+                            "maximum": 9007199254740991
+                          },
+                          "zeroRatedSales": {
+                            "type": "integer",
+                            "minimum": -9007199254740991,
+                            "maximum": 9007199254740991
+                          },
+                          "outputVat": {
+                            "type": "integer",
+                            "minimum": -9007199254740991,
+                            "maximum": 9007199254740991
+                          },
+                          "purchasesVat": {
+                            "type": "integer",
+                            "minimum": -9007199254740991,
+                            "maximum": 9007199254740991
+                          },
+                          "expensesVat": {
+                            "type": "integer",
+                            "minimum": -9007199254740991,
+                            "maximum": 9007199254740991
+                          },
+                          "inputVat": {
+                            "type": "integer",
+                            "minimum": -9007199254740991,
+                            "maximum": 9007199254740991
+                          },
+                          "netVat": {
+                            "type": "integer",
+                            "minimum": -9007199254740991,
+                            "maximum": 9007199254740991
+                          }
+                        },
+                        "required": [
+                          "month",
+                          "vatableSales",
+                          "vatExemptSales",
+                          "zeroRatedSales",
+                          "outputVat",
+                          "purchasesVat",
+                          "expensesVat",
+                          "inputVat",
+                          "netVat"
+                        ],
+                        "additionalProperties": false
+                      }
+                    },
+                    "totals": {
+                      "type": "object",
+                      "properties": {
+                        "vatableSales": {
+                          "type": "integer",
+                          "minimum": -9007199254740991,
+                          "maximum": 9007199254740991
+                        },
+                        "vatExemptSales": {
+                          "type": "integer",
+                          "minimum": -9007199254740991,
+                          "maximum": 9007199254740991
+                        },
+                        "zeroRatedSales": {
+                          "type": "integer",
+                          "minimum": -9007199254740991,
+                          "maximum": 9007199254740991
+                        },
+                        "outputVat": {
+                          "type": "integer",
+                          "minimum": -9007199254740991,
+                          "maximum": 9007199254740991
+                        },
+                        "purchasesVat": {
+                          "type": "integer",
+                          "minimum": -9007199254740991,
+                          "maximum": 9007199254740991
+                        },
+                        "expensesVat": {
+                          "type": "integer",
+                          "minimum": -9007199254740991,
+                          "maximum": 9007199254740991
+                        },
+                        "inputVat": {
+                          "type": "integer",
+                          "minimum": -9007199254740991,
+                          "maximum": 9007199254740991
+                        },
+                        "netVat": {
+                          "type": "integer",
+                          "minimum": -9007199254740991,
+                          "maximum": 9007199254740991
+                        }
+                      },
+                      "required": [
+                        "vatableSales",
+                        "vatExemptSales",
+                        "zeroRatedSales",
+                        "outputVat",
+                        "purchasesVat",
+                        "expensesVat",
+                        "inputVat",
+                        "netVat"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "ledger": {
+                      "type": "object",
+                      "properties": {
+                        "outputVat": {
+                          "type": "integer",
+                          "minimum": -9007199254740991,
+                          "maximum": 9007199254740991
+                        },
+                        "inputVat": {
+                          "type": "integer",
+                          "minimum": -9007199254740991,
+                          "maximum": 9007199254740991
+                        }
+                      },
+                      "required": [
+                        "outputVat",
+                        "inputVat"
+                      ],
+                      "additionalProperties": false
+                    }
+                  },
+                  "required": [
+                    "from",
+                    "to",
+                    "months",
+                    "totals",
+                    "ledger"
                   ],
                   "additionalProperties": false
                 }

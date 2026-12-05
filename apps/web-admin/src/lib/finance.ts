@@ -14,6 +14,7 @@ import { useQuery } from '@tanstack/react-query';
 import { api } from './api';
 import { useAuth } from './auth';
 import { formatMoney } from './format';
+import { useReportsAccess } from './reports';
 
 export type SupplierPaymentMethod = (typeof SUPPLIER_PAYMENT_METHODS)[number];
 
@@ -251,11 +252,13 @@ export function csvMoney(minor: number): string {
 /** The finance tabs a member may open; the first is where /finance lands. */
 export function useFinanceTabs() {
   const access = useFinanceAccess();
+  const reports = useReportsAccess();
   return [
     { label: 'Journals', href: '/finance/journals', show: access.read },
     { label: 'Accounts', href: '/finance/accounts', show: access.chart },
     { label: 'Trial balance', href: '/finance/trial-balance', show: access.read },
     { label: 'Expenses', href: '/finance/expenses', show: access.expensesRead },
     { label: 'Payables', href: '/finance/payables', show: access.read || access.pay },
+    { label: 'Reports', href: '/finance/reports', show: reports.any },
   ].filter((t) => t.show);
 }

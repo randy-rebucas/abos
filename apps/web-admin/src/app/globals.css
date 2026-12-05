@@ -37,3 +37,37 @@ body {
   outline: 2px solid var(--color-brand-500);
   outline-offset: 2px;
 }
+
+/*
+ * Reports on paper (browser Print or Save as PDF): the app's sidebar, header and tabs carry
+ * print:hidden; a report prints in black on white with plain rules.
+ */
+@media print {
+  @page {
+    size: A4;
+    margin: 14mm 12mm;
+  }
+  html,
+  body {
+    background: white !important;
+  }
+  .report-print,
+  .report-print * {
+    color: black !important;
+    background: transparent !important;
+    border-color: var(--color-ink-faint) !important;
+    box-shadow: none !important;
+  }
+  .report-print a {
+    text-decoration: none;
+  }
+  .report-print table {
+    font-size: 9pt;
+  }
+  .report-print thead {
+    display: table-header-group;
+  }
+  .report-print tr {
+    break-inside: avoid;
+  }
+}

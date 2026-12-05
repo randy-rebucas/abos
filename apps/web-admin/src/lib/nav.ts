@@ -150,11 +150,13 @@ export const NAV: NavItem[] = [
   },
   {
     label: 'Reports',
-    href: '/m/reports',
+    // The finance reports (Milestone 5c) under the Finance module; this entry also opens them to
+    // members with pos.read only, who see the sales summary there.
+    href: '/finance/reports',
     icon: BarChart3,
     feature: 'reports.basic',
-    milestone: 5,
-    summary: 'Sales, profit, stock and mortality reports.',
+    anyPermission: ['finance.read', 'pos.read'],
+    summary: 'Profit and loss, balance sheet, cash flow, branch profitability, sales and VAT reports.',
   },
   {
     label: 'AI Assistant',

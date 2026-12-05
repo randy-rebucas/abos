@@ -4,7 +4,7 @@ Where the build stands, so work can resume in any session. Update this file at t
 
 - **Spec:** [spec/abos-spec.md](spec/abos-spec.md) (verbatim from the owner). Interpretations and gaps: [spec/spec-notes.md](spec/spec-notes.md).
 - **Plan:** [architecture/roadmap.md](architecture/roadmap.md), milestone by milestone.
-- **Last updated:** 2026-12-05, after Milestone 5b (finance: the books). Next: Milestone 5c (finance: reports).
+- **Last updated:** 2026-12-05, after Milestone 5c (finance reports). Next: Milestone 6 (livestock core), which needs decisions D-5 and D-8 first.
 
 ## Milestone status
 
@@ -18,7 +18,7 @@ Where the build stands, so work can resume in any session. Update this file at t
 | 4b | POS offline and hardware | Done (2026-12-05) |
 | 5a | Customers, loyalty and credit | Done (2026-12-05) |
 | 5b | Finance: the books | Done (2026-12-05) |
-| 5c | Finance: reports | Not started |
+| 5c | Finance: reports | Done (2026-12-05) |
 | 6–13 | See roadmap | Not started |
 
 ## Decisions confirmed
@@ -39,6 +39,7 @@ Where the build stands, so work can resume in any session. Update this file at t
 | 2026-12-05 | M4b: offline sales are always accepted; stock a till could not cover becomes a shortfall in a reconciliation queue for the branch manager (the ledger stays non-negative). A till holds a block of 500 pre-issued invoice numbers and stops selling after 72 hours offline. The hardware bridge is a Node service on 127.0.0.1 with a tray. The electronic journal is a text file per terminal and business date (as printed) plus a CSV, downloadable and kept in S3. |
 | 2026-12-05 | Milestone 5 is split: 5a customers, loyalty, customer accounts with credit, wholesale price lists, customer import and customers on the POS; 5b chart of accounts, automatic journal posting, expenses, AR/AP, cash flow, P&L, branch profitability, sales and VAT reports. Loyalty earns and redeems: the shop sets points per amount spent and a value per point, points pay at the POS, optional expiry after N months, returns take points back. The POS sells on credit (an "account" payment) to customers with an approved limit and terms; collections are recorded against open charges with aging. Accounting is accrual with a Philippine SME chart of accounts seeded per tenant (editable), automatic posting, manual journals and a monthly period lock; tax reports are VAT and sales summaries, BIR forms wait for the tax adviser. |
 | 2026-12-05 | Milestone 5b is split: 5b the books (chart of accounts, automatic and manual journals, monthly lock, expenses, supplier payments, trial balance); 5c the reports (P&L, balance sheet, cash flow, branch profitability, sales and VAT summaries). Expenses are simple: category mapped to an account, branch, amount with input VAT, paid now (cash drawer, bank, e-wallet) or left as a bill, optional receipt photo, no approval; voids reverse. Payables: supplier payments (full or partial, cash or bank) against open supplier invoices, oldest first or chosen, payables aging, purchase returns become supplier credits; withholding tax (EWT) is a manual journal for now. An automatic journal for a locked month is dated the first day of the first open month, keeping the original date as a reference. |
+| 2026-12-05 | Milestone 5c reports: basic reports (every plan, `reports.basic`) are P&L, balance sheet, sales summary and VAT summary; advanced reports (Professional and up, `reports.advanced`) are cash flow, branch profitability and period comparisons. Cash flow uses the direct method (money in and out of cash, bank and e-wallet accounts grouped by cause). Branch profitability shows overheads without a branch in an "Unassigned" column, with an optional spread over branches by share of sales. Statements can compare with the previous period and the same period last year; every report downloads as CSV and has a print layout (browser Save as PDF). |
 
 ## Open decisions
 
@@ -288,6 +289,46 @@ Known limits:
 - iPhone HEIC receipt photos are refused; the camera must save JPEG.
 - Reports (P&L, balance sheet, cash flow, branch profitability, sales and VAT summaries) are Milestone 5c.
 
+## Milestone 5c: finance reports (2026-12-05)
+
+Built (ADR-026), all `GET /finance/reports/…`, computed on request:
+
+- **Profit and loss** (`profit-loss`, `reports.basic`): revenue, cost of sales, gross profit, operating expenses, operating profit, other income and expenses, net profit; optional branch.
+- **Balance sheet** (`balance-sheet`, `reports.basic`): assets, liabilities and equity by subtype at a date; profit for the fiscal year as its own line, earlier profit in retained earnings; the difference is shown (always 0 in tests).
+- **Cash flow** (`cash-flow`, `reports.advanced`): direct method, by cause (customers, suppliers, expenses, taxes, other; investments; loans and owner's equity); opening + net change = closing; closing per cash account.
+- **Branch profitability** (`branch-profitability`, `reports.advanced`): per branch, Unassigned and total; gross margin; `allocate=true` spreads the unassigned net by revenue share (largest remainder).
+- **Sales summary** (`sales-summary`, `reports.basic`, `finance.read` or `pos.read`, visible branches only): by day, month, branch, category or product; gross, discounts, VAT exemption, returns, net, VAT; voids; tenders collected and refunded. Same definitions as the X and Z readings.
+- **VAT summary** (`vat-summary`, `reports.basic`): per month, output VAT from sales less returns, input VAT from supplier invoices and expenses, net VAT; the VAT accounts' movement beside it.
+- **Comparisons** (previous period, same period last year) on P&L, balance sheet and cash flow need `reports.advanced`. Periods are at most three years.
+- **Web-admin** (built by a sub-agent, reviewed):
+  - A Reports area in Finance: an index and six report pages, with period presets, compare, branch and grouping filters.
+  - CSV downloads and a print layout (A4, black on white, Save as PDF).
+  - Plan notices for advanced reports.
+  - The sidebar's "Reports" placeholder now opens these reports; users with only `pos.read` see just the sales summary.
+  - Account rows link to the ledger with the period.
+- No migrations: reports read existing tables (the `(tenant_id, account_id, entry_date)` index on journal lines).
+
+Checked:
+
+- `pnpm test`: 242 tests pass (contracts 7, security 4, database 31, API 190, worker 5, bridge 5).
+- New API report tests (12):
+  - Date arithmetic: comparison periods and balance-sheet dates.
+  - Allocation adds up exactly (largest remainder).
+  - Statements: P&L totals and sales returns as negative revenue; the branch filter; last-year columns; the balance sheet balancing, with profit for the year.
+  - Cash flow lines, opening and closing; branch profitability with and without allocation.
+  - Sales summary by day, product and category, with tenders; the VAT summary agreeing with the ledger.
+  - Access: cashiers refused, managers get the sales summary only; period validation; Starter refused cash flow, branch profitability and comparisons; tenant isolation.
+- `pnpm typecheck`, `pnpm depcheck` and the web build pass.
+- Prettier is clean, and `docs/api/openapi.json` was regenerated.
+
+Known limits:
+
+- The report screens were typechecked and built but not clicked through in a browser.
+- Periods before Milestone 5b have no journal entries, so statements for them show only manual journals; the sales and VAT summaries read the documents and do include them.
+- The VAT summary covers the whole business (one TIN); branches are not split. BIR forms (2550M/Q, 1601-EQ) are not produced; the summary is their working paper until the tax adviser confirms.
+- Livestock profitability (spec §3.11) waits for livestock costing in Milestone 6.
+- Reports aggregate on request; if volume grows, monthly balance snapshots can sit behind the same API.
+
 ## Environment facts (checked 2026-12-04)
 
 - To run: see "Commands" in [../CLAUDE.md](../CLAUDE.md). Docker Desktop must be running.
@@ -306,3 +347,4 @@ Known limits:
 | 2026-12-05 | Milestone 4b POS offline and hardware (reconciliation queue, 72 h and 500-number blocks, Node bridge with tray, text and CSV journal); first-run setup and dev database reset, as asked by the owner | Code above, 194 tests pass; commit "Milestone 4b: POS offline and hardware; first-run setup" |
 | 2026-12-05 | Milestone 5a customers, loyalty and credit (Milestone 5 split; earn and redeem; credit with limits; accrual PH chart for 5b) | Code above, 208 tests pass; commit "Milestone 5a: customers, loyalty, credit and price lists" |
 | 2026-12-05 | Milestone 5b finance, the books (5b/5c split; simple expenses with receipt photo; supplier payments and aging; locked-month entries go to the first open day) | Code above, 230 tests pass; commit "Milestone 5b: finance, the books" |
+| 2026-12-05 | Milestone 5c finance reports (basic/advanced by plan; direct cash flow; unassigned overheads with optional spread; comparisons, CSV and print) | Code above, 242 tests pass; commit "Milestone 5c: finance reports" |

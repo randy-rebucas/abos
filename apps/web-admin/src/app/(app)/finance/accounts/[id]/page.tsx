@@ -4,8 +4,8 @@ import type { AccountLedger } from '@abos/contracts';
 import { DEBIT_NORMAL } from '@abos/contracts';
 import { useQuery } from '@tanstack/react-query';
 import Link from 'next/link';
-import { useParams } from 'next/navigation';
-import { useState } from 'react';
+import { useParams, useSearchParams } from 'next/navigation';
+import { Suspense, useState } from 'react';
 import { BranchSelect, useCurrency } from '@/components/finance-fields';
 import { StatusBadge } from '@/components/status-badge';
 import {
@@ -27,14 +27,24 @@ import { monthStartIso, SOURCE_LABELS, subtypeLabel, useFinanceAccess } from '@/
 import { formatDate, formatMoney, todayIso } from '@/lib/format';
 
 export default function AccountLedgerPage() {
+  return (
+    <Suspense fallback={<Loading />}>
+      <Ledger />
+    </Suspense>
+  );
+}
+
+/** ?from, ?to and ?branchId set the starting filters (the reports link here with their period). */
+function Ledger() {
   const { id } = useParams<{ id: string }>();
+  const params = useSearchParams();
   const auth = useAuth();
   const access = useFinanceAccess();
   const tenantId = auth.tenant?.tenant.id;
   const currency = useCurrency();
-  const [from, setFrom] = useState(monthStartIso());
-  const [to, setTo] = useState(todayIso());
-  const [branchId, setBranchId] = useState('');
+  const [from, setFrom] = useState(params.get('from') ?? monthStartIso());
+  const [to, setTo] = useState(params.get('to') || todayIso());
+  const [branchId, setBranchId] = useState(params.get('branchId') ?? '');
   const ledger = useQuery({
     queryKey: ['account-ledger', tenantId, id, from, to, branchId],
     queryFn: () =>
