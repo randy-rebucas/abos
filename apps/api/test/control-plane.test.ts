@@ -182,6 +182,7 @@ describe('plans', () => {
           { key: 'branches', limitValue: 3 },
           { key: 'warehouses', limitValue: 3 },
           { key: 'members', limitValue: null },
+          { key: 'ai_credits', limitValue: 500 },
         ],
       })
       .expect(201);
@@ -260,6 +261,8 @@ describe('support access', () => {
     const ctx = await h.http().get(`/api/v1/tenants/${tenant}`).set(support.auth).expect(200);
     expect(ctx.body).toMatchObject({ access: 'support', membership: null });
     expect(ctx.body.permissions).toEqual([
+      'ai.proposals.read',
+      'ai.usage.read',
       'audit.read',
       'billing.read',
       'breeding.read',
@@ -267,6 +270,7 @@ describe('support access', () => {
       'finance.read',
       'health.read',
       'inventory.read',
+      'knowledge.documents.read',
       'livestock.read',
       'members.read',
       'pos.read',

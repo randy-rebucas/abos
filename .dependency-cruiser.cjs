@@ -29,8 +29,26 @@ module.exports = {
       severity: 'error',
       from: { path: '^apps/api/src/common' },
       to: {
-        path: '^apps/api/src/(identity|tenancy|access|audit|openapi|billing|catalog|platform|inventory|procurement|imports|pos|crm|finance|knowledge|tanks|livestock|aquatic-health|breeding)',
+        path: '^apps/api/src/(identity|tenancy|access|audit|openapi|billing|catalog|platform|inventory|procurement|imports|pos|crm|finance|knowledge|tanks|livestock|aquatic-health|breeding|ai)',
       },
+    },
+    {
+      name: 'ai-confirms-through-the-owning-module',
+      comment:
+        'AI (Milestone 8a, ADR-032) never writes business data itself: a confirmed proposal goes through the owning module (procurement for purchase-order drafts). Business modules do not depend on ai; knowledge uses the runner for search embeddings.',
+      severity: 'error',
+      from: { path: '^apps/api/src/ai' },
+      to: {
+        path: '^apps/api/src/(identity|tenancy|access|catalog|inventory|imports|pos|crm|finance|knowledge|tanks|livestock|aquatic-health|breeding)',
+      },
+    },
+    {
+      name: 'only-knowledge-and-platform-use-ai',
+      severity: 'error',
+      from: {
+        path: '^apps/api/src/(tenancy|access|audit|catalog|billing|inventory|procurement|imports|pos|crm|finance|tanks|livestock|aquatic-health|breeding)',
+      },
+      to: { path: '^apps/api/src/ai' },
     },
     {
       name: 'identity-is-below-tenancy',
@@ -49,7 +67,7 @@ module.exports = {
       name: 'tenant-modules-do-not-use-the-control-plane',
       severity: 'error',
       from: {
-        path: '^apps/api/src/(tenancy|access|audit|catalog|billing|inventory|procurement|imports|pos|crm|finance|knowledge|tanks|livestock|aquatic-health|breeding)',
+        path: '^apps/api/src/(tenancy|access|audit|catalog|billing|inventory|procurement|imports|pos|crm|finance|knowledge|tanks|livestock|aquatic-health|breeding|ai)',
       },
       to: { path: '^apps/api/src/platform' },
     },

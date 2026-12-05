@@ -1,6 +1,7 @@
 import { sql } from 'drizzle-orm';
 import {
   bigint,
+  customType,
   boolean,
   char,
   check,
@@ -17,6 +18,7 @@ import {
   unique,
   uniqueIndex,
   uuid,
+  vector,
 } from 'drizzle-orm/pg-core';
 
 /**
@@ -4635,5 +4637,250 @@ export const treatmentFryBatches = pgTable(
       foreignColumns: [fryBatches.tenantId, fryBatches.id],
     }),
     check('treatment_fry_batches_check', sql`${t.countAtStart} > 0`),
+  ],
+);
+
+// AI foundation (Milestone 8a, ADR-010, ADR-032) ---------------------------------------------------
+// Every model call is recorded in the insert-only ai_requests log with its tokens and cost in
+// micro-US-dollars; a tenant's monthly AI credits are the sum of this month's costs. Knowledge
+// documents are global (tenant_id null, built from published species knowledge) or a tenant's own.
+
+const tsvector = customType<{ data: string }>({ dataType: () => 'tsvector' });
+
+/** A tenant's own AI switch. No row: AI is on. */
+export const aiSettings = pgTable('ai_settings', {
+  tenantId: uuid('tenant_id')
+    .primaryKey()
+    .references(() => tenants.id, { onDelete: 'cascade' }),
+  enabled: boolean('enabled').notNull().default(true),
+  updatedBy: userRef('updated_by'),
+  updatedAt: updatedAt(),
+});
+
+/** Platform switches and model choices per AI feature (keys from AI_FEATURES). No row: defaults. */
+export const aiFeatureSettings = pgTable(
+  'ai_feature_settings',
+  {
+    feature: text('feature').primaryKey(),
+    enabled: boolean('enabled').notNull().default(true),
+    model: text('model'),
+    effort: text('effort'),
+    updatedBy: userRef('updated_by'),
+    updatedAt: updatedAt(),
+  },
+  (t) => [
+    check(
+      'ai_feature_settings_effort_check',
+      sql`${t.effort} is null or ${t.effort} in ('low','medium','high','xhigh','max')`,
+    ),
+  ],
+);
+
+/** One row per model call (spec §7 ai_requests and ai_model_usage). Insert-only. */
+export const aiRequests = pgTable(
+  'ai_requests',
+  {
+    id: id(),
+    /** Null for platform work (the global knowledge index, evaluations). */
+    tenantId: uuid('tenant_id').references(() => tenants.id, { onDelete: 'cascade' }),
+    userId: userRef('user_id'),
+    feature: text('feature').notNull(),
+    provider: text('provider').notNull(),
+    model: text('model').notNull(),
+    status: text('status').notNull(),
+    inputTokens: integer('input_tokens').notNull().default(0),
+    outputTokens: integer('output_tokens').notNull().default(0),
+    cacheReadTokens: integer('cache_read_tokens').notNull().default(0),
+    cacheWriteTokens: integer('cache_write_tokens').notNull().default(0),
+    images: integer('images').notNull().default(0),
+    /** Provider cost in micro-US-dollars. */
+    costMicros: bigint('cost_micros', { mode: 'number' }).notNull().default(0),
+    latencyMs: integer('latency_ms').notNull().default(0),
+    errorCode: text('error_code'),
+    promptVersion: text('prompt_version'),
+    /** What the request was about, such as a knowledge document. */
+    subjectType: text('subject_type'),
+    subjectId: uuid('subject_id'),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    unique('ai_requests_tenant_id_key').on(t.tenantId, t.id),
+    index('ai_requests_tenant_created_idx').on(t.tenantId, t.createdAt),
+    check('ai_requests_status_check', sql`${t.status} in ('succeeded','failed','refused','invalid_output')`),
+    check(
+      'ai_requests_counts_check',
+      sql`${t.inputTokens} >= 0 and ${t.outputTokens} >= 0 and ${t.cacheReadTokens} >= 0
+        and ${t.cacheWriteTokens} >= 0 and ${t.images} >= 0 and ${t.costMicros} >= 0 and ${t.latencyMs} >= 0`,
+    ),
+  ],
+);
+
+/** A person's rating of an AI answer (spec §7 ai_feedback). Insert-only, one per person and request. */
+export const aiFeedback = pgTable(
+  'ai_feedback',
+  {
+    id: id(),
+    tenantId: tenantRef(),
+    requestId: uuid('request_id').notNull(),
+    userId: userRef('user_id'),
+    rating: text('rating').notNull(),
+    comment: text('comment'),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    unique('ai_feedback_tenant_id_key').on(t.tenantId, t.id),
+    unique('ai_feedback_one_per_user').on(t.requestId, t.userId),
+    foreignKey({
+      name: 'ai_feedback_request_fk',
+      columns: [t.tenantId, t.requestId],
+      foreignColumns: [aiRequests.tenantId, aiRequests.id],
+    }),
+    check('ai_feedback_rating_check', sql`${t.rating} in ('helpful','not_helpful')`),
+  ],
+);
+
+/** Actions AI proposes and a person confirms or rejects (ADR-010). */
+export const aiProposals = pgTable(
+  'ai_proposals',
+  {
+    id: id(),
+    tenantId: tenantRef(),
+    number: text('number').notNull(),
+    kind: text('kind').notNull(),
+    status: text('status').notNull().default('pending'),
+    summary: text('summary').notNull(),
+    rationale: text('rationale'),
+    payload: jsonb('payload').notNull(),
+    aiRequestId: uuid('ai_request_id'),
+    expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
+    createdBy: userRef('created_by'),
+    createdAt: createdAt(),
+    decidedAt: timestamp('decided_at', { withTimezone: true }),
+    decidedBy: userRef('decided_by'),
+    decisionNote: text('decision_note'),
+    resultType: text('result_type'),
+    resultId: uuid('result_id'),
+  },
+  (t) => [
+    unique('ai_proposals_tenant_id_key').on(t.tenantId, t.id),
+    unique('ai_proposals_number_key').on(t.tenantId, t.number),
+    index('ai_proposals_status_idx').on(t.tenantId, t.status, t.createdAt),
+    foreignKey({
+      name: 'ai_proposals_request_fk',
+      columns: [t.tenantId, t.aiRequestId],
+      foreignColumns: [aiRequests.tenantId, aiRequests.id],
+    }),
+    check('ai_proposals_kind_check', sql`${t.kind} in ('purchase_order.draft')`),
+    check('ai_proposals_status_check', sql`${t.status} in ('pending','confirmed','rejected','expired')`),
+    check(
+      'ai_proposals_decision_check',
+      sql`(${t.status} = 'pending') = (${t.decidedAt} is null)
+        and (${t.status} <> 'confirmed' or ${t.resultId} is not null)`,
+    ),
+  ],
+);
+
+/** Knowledge the retrieval engine searches (spec §7 ai_knowledge_documents). */
+export const knowledgeDocuments = pgTable(
+  'knowledge_documents',
+  {
+    id: id(),
+    /** Null: global knowledge every business can read. */
+    tenantId: uuid('tenant_id').references(() => tenants.id, { onDelete: 'cascade' }),
+    sourceType: text('source_type').notNull(),
+    /** The species a global document was built from. */
+    sourceId: uuid('source_id'),
+    title: text('title').notNull(),
+    kind: text('kind').notNull().default('other'),
+    body: text('body').notNull(),
+    sourceNote: text('source_note'),
+    /** Sources behind a global document's facts: [{ title, url }]. */
+    sources: jsonb('sources')
+      .notNull()
+      .default(sql`'[]'::jsonb`),
+    status: text('status').notNull().default('active'),
+    version: integer('version').notNull().default(1),
+    createdBy: userRef('created_by'),
+    updatedBy: userRef('updated_by'),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [
+    unique('knowledge_documents_tenant_id_key').on(t.tenantId, t.id),
+    uniqueIndex('knowledge_documents_source_key')
+      .on(t.sourceType, t.sourceId)
+      .where(sql`${t.sourceId} is not null`),
+    index('knowledge_documents_tenant_idx').on(t.tenantId, t.status),
+    check(
+      'knowledge_documents_source_check',
+      sql`${t.sourceType} in ('species','tenant_document')
+      and (${t.sourceType} = 'tenant_document') = (${t.tenantId} is not null)
+      and (${t.sourceType} = 'species') = (${t.sourceId} is not null)`,
+    ),
+    check(
+      'knowledge_documents_kind_check',
+      sql`${t.kind} in ('care_sheet','policy','procedure','product_info','species','other')`,
+    ),
+    check('knowledge_documents_status_check', sql`${t.status} in ('active','archived')`),
+    check('knowledge_documents_version_check', sql`${t.version} >= 1`),
+  ],
+);
+
+/** Searchable pieces of a document (spec §7 ai_document_chunks): words and, when embedded, meaning. */
+export const knowledgeChunks = pgTable(
+  'knowledge_chunks',
+  {
+    id: id(),
+    tenantId: uuid('tenant_id').references(() => tenants.id, { onDelete: 'cascade' }),
+    documentId: uuid('document_id')
+      .notNull()
+      .references(() => knowledgeDocuments.id, { onDelete: 'cascade' }),
+    documentVersion: integer('document_version').notNull(),
+    seq: integer('seq').notNull(),
+    content: text('content').notNull(),
+    search: tsvector('search')
+      .notNull()
+      .generatedAlwaysAs(sql`to_tsvector('english', content)`),
+    embedding: vector('embedding', { dimensions: 1024 }),
+    embeddingModel: text('embedding_model'),
+    embeddedAt: timestamp('embedded_at', { withTimezone: true }),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    unique('knowledge_chunks_doc_seq_key').on(t.documentId, t.seq),
+    unique('knowledge_chunks_tenant_id_key').on(t.tenantId, t.id),
+    index('knowledge_chunks_tenant_idx').on(t.tenantId),
+    index('knowledge_chunks_search_idx').using('gin', t.search),
+    index('knowledge_chunks_embedding_idx').using('hnsw', t.embedding.op('vector_cosine_ops')),
+    index('knowledge_chunks_pending_idx')
+      .on(t.createdAt)
+      .where(sql`${t.embedding} is null`),
+    check('knowledge_chunks_embedding_check', sql`(${t.embedding} is null) = (${t.embeddingModel} is null)`),
+  ],
+);
+
+/** Evaluation runs (spec §7 ai_evaluations, §17). Platform data, written by the evaluation runner. */
+export const aiEvaluations = pgTable(
+  'ai_evaluations',
+  {
+    id: id(),
+    suite: text('suite').notNull(),
+    feature: text('feature').notNull(),
+    model: text('model'),
+    cases: integer('cases').notNull(),
+    passed: integer('passed').notNull(),
+    score: numeric('score', { precision: 6, scale: 4 }).notNull(),
+    threshold: numeric('threshold', { precision: 6, scale: 4 }).notNull(),
+    ok: boolean('ok').notNull(),
+    gitRef: text('git_ref'),
+    notes: text('notes'),
+    details: jsonb('details')
+      .notNull()
+      .default(sql`'[]'::jsonb`),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    index('ai_evaluations_suite_idx').on(t.suite, t.createdAt),
+    check('ai_evaluations_counts_check', sql`${t.passed} between 0 and ${t.cases}`),
   ],
 );

@@ -25,4 +25,6 @@ export * from './knowledge.js';
 export * from './livestock.js';
 export * from './care.js';
 export * from './breeding.js';
+export * from './ai.js';
+export * from './compatibility.js';
 export * as pricing from './pos-pricing.js';

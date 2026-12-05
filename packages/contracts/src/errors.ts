@@ -77,6 +77,12 @@ export const ERROR_CODES = [
   'batch_not_saleable',
   'tank_not_empty',
   'facts_uncited',
+  'ai_disabled',
+  'ai_credits_exhausted',
+  'ai_refused',
+  'ai_output_invalid',
+  'ai_provider_error',
+  'proposal_not_pending',
   'internal_error',
 ] as const;
 

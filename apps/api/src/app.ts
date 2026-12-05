@@ -46,6 +46,13 @@ import { FryController, FryService } from './breeding/fry.js';
 import { BroodstockService, PairsController, PairsService } from './breeding/pairs.js';
 import { BreedingReportController, BreedingReportService } from './breeding/report.js';
 import { PlatformKnowledgeController, PlatformKnowledgeService } from './platform/knowledge.js';
+import { gatewayFromEnv, type ModelGateway } from '@abos/ai-sdk';
+import { ProposalsController, ProposalsService } from './ai/proposals.js';
+import { AI_GATEWAY, AiRunner } from './ai/runner.js';
+import { AiUsageController, AiUsageService } from './ai/usage.js';
+import { KnowledgeDocumentsController, KnowledgeDocumentsService } from './knowledge/documents.js';
+import { CompatibilityController, CompatibilityService } from './livestock/compatibility.js';
+import { PlatformAiController, PlatformAiService } from './platform/ai.js';
 import { AdjustmentsController, AdjustmentsService } from './inventory/adjustments.js';
 import { CountsController, CountsService } from './inventory/counts.js';
 import { LedgerService } from './inventory/ledger.js';
@@ -102,7 +109,7 @@ export const API_PREFIX = 'api/v1';
 
 @Module({})
 class AppModule {
-  static register(config: AppConfig, deps: { db: unknown; redis: Redis }): DynamicModule {
+  static register(config: AppConfig, deps: { db: unknown; redis: Redis; ai: ModelGateway }): DynamicModule {
     return {
       module: AppModule,
       imports: [DiscoveryModule],
@@ -173,11 +180,17 @@ class AppModule {
         SupportAccessController,
         PlatformKnowledgeController,
         PlatformWaterProfilesController,
+        AiUsageController,
+        ProposalsController,
+        KnowledgeDocumentsController,
+        CompatibilityController,
+        PlatformAiController,
       ],
       providers: [
         { provide: CONFIG, useValue: config },
         { provide: DB, useValue: deps.db },
         { provide: REDIS, useValue: deps.redis },
+        { provide: AI_GATEWAY, useValue: deps.ai },
         JwtService,
         AuthService,
         SetupService,
@@ -250,6 +263,12 @@ class AppModule {
         SupportAccessService,
         PlatformKnowledgeService,
         PlatformWaterProfilesService,
+        AiRunner,
+        AiUsageService,
+        ProposalsService,
+        KnowledgeDocumentsService,
+        CompatibilityService,
+        PlatformAiService,
         // Order matters: authentication first, then rate limits (which key on the user).
         { provide: APP_GUARD, useClass: AuthGuard },
         { provide: APP_GUARD, useClass: RateLimitGuard },
@@ -265,11 +284,15 @@ export interface RunningApp {
   close(): Promise<void>;
 }
 
-export async function createApp(config: AppConfig, options: { logger?: boolean } = {}): Promise<RunningApp> {
+export async function createApp(
+  config: AppConfig,
+  /** aiGateway: tests pass providers that answer like the real APIs; otherwise keys from the config. */
+  options: { logger?: boolean; aiGateway?: ModelGateway } = {},
+): Promise<RunningApp> {
   const database = createDatabase(config.DATABASE_URL);
   const redis = new Redis(config.REDIS_URL, { maxRetriesPerRequest: 2, lazyConnect: false });
   const app = await NestFactory.create<NestExpressApplication>(
-    AppModule.register(config, { db: database.db, redis }),
+    AppModule.register(config, { db: database.db, redis, ai: options.aiGateway ?? gatewayFromEnv(config) }),
     {
       logger: options.logger === false ? false : ['error', 'warn', 'log'],
       bodyParser: false,

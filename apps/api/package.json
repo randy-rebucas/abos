@@ -9,9 +9,11 @@
     "start": "node --env-file-if-exists=../../.env dist/main.js",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "test": "vitest run",
-    "openapi": "tsc -p tsconfig.build.json && node --env-file-if-exists=../../.env dist/cli/openapi.js"
+    "openapi": "tsc -p tsconfig.build.json && node --env-file-if-exists=../../.env dist/cli/openapi.js",
+    "evaluate": "tsc -p tsconfig.build.json && node --env-file-if-exists=../../.env dist/cli/evaluate.js"
   },
   "dependencies": {
+    "@abos/ai-sdk": "workspace:*",
     "@abos/contracts": "workspace:*",
     "@abos/database": "workspace:*",
     "@abos/security": "workspace:*",

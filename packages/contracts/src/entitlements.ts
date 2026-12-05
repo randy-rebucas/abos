@@ -29,6 +29,10 @@ export const FEATURES = {
   ecommerce: { name: 'E-commerce', description: 'Online storefront and orders' },
   api_access: { name: 'API integrations', description: 'API keys for outside systems' },
   'access.custom_roles': { name: 'Custom permissions', description: 'Create custom roles' },
+  'ai.documents': {
+    name: 'AI knowledge documents',
+    description: 'Your own care sheets and policies, searchable and used by AI answers',
+  },
 } as const satisfies Record<string, { name: string; description: string }>;
 
 export type Feature = keyof typeof FEATURES;
@@ -42,6 +46,11 @@ export const LIMITS = {
   branches: { name: 'Branches', description: 'Active branches' },
   warehouses: { name: 'Warehouses', description: 'Active warehouses and stock locations' },
   members: { name: 'Users', description: 'Members plus pending invitations' },
+  /** A monthly allowance, not a count: usage is the cost of this month's AI requests (ADR-032). */
+  ai_credits: {
+    name: 'AI credits per month',
+    description: 'Credits AI requests may use each calendar month (1 credit = US$0.01 of model cost)',
+  },
 } as const satisfies Record<string, { name: string; description: string }>;
 
 export type Limit = keyof typeof LIMITS;
@@ -86,6 +95,7 @@ const PROFESSIONAL: readonly Feature[] = [
   'reports.advanced',
   'ai.identification',
   'customer_aquariums',
+  'ai.documents',
 ];
 const BUSINESS: readonly Feature[] = [
   ...PROFESSIONAL,
@@ -103,14 +113,14 @@ export const DEFAULT_PLANS = {
     description: 'Small aquatic shops',
     sortOrder: 10,
     features: STARTER,
-    limits: { branches: 1, warehouses: 2, members: 3 },
+    limits: { branches: 1, warehouses: 2, members: 3, ai_credits: 0 },
   },
   professional: {
     name: 'Professional',
     description: 'Established aquarium shops',
     sortOrder: 20,
     features: PROFESSIONAL,
-    limits: { branches: 2, warehouses: 5, members: 10 },
+    limits: { branches: 2, warehouses: 5, members: 10, ai_credits: 2000 },
   },
   business: {
     name: 'Business',
@@ -118,14 +128,14 @@ export const DEFAULT_PLANS = {
     sortOrder: 30,
     trialDefault: true,
     features: BUSINESS,
-    limits: { branches: 10, warehouses: 30, members: 50 },
+    limits: { branches: 10, warehouses: 30, members: 50, ai_credits: 10000 },
   },
   enterprise: {
     name: 'Enterprise',
     description: 'Large aquatic businesses and chains',
     sortOrder: 40,
     features: [...BUSINESS, 'access.custom_roles'],
-    limits: { branches: null, warehouses: null, members: null },
+    limits: { branches: null, warehouses: null, members: null, ai_credits: 50000 },
   },
 } as const satisfies Record<string, DefaultPlan>;
 
@@ -143,6 +153,8 @@ export const PLATFORM_PERMISSIONS = {
   'platform.audit.read': 'Read the platform audit log',
   'platform.knowledge.manage': 'Edit global species knowledge and its sources (drafts)',
   'platform.knowledge.publish': 'Publish species knowledge to every business',
+  'platform.ai.manage':
+    'Switch AI features and models, see AI usage and evaluations, rebuild the knowledge index',
 } as const;
 
 export type PlatformPermission = keyof typeof PLATFORM_PERMISSIONS;

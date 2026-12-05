@@ -1,9 +1,11 @@
+import { gatewayFromEnv } from '@abos/ai-sdk';
 import { createDatabase } from '@abos/database';
 import { Queue, Worker } from 'bullmq';
 import { Redis } from 'ioredis';
 import nodemailer from 'nodemailer';
 import { loadWorkerConfig } from './config.js';
 import { emailFor } from './emails.js';
+import { embedOnce } from './embeddings.js';
 import { type DomainEventJob, EVENTS_QUEUE, relayOnce } from './relay.js';
 
 const config = loadWorkerConfig();
@@ -35,6 +37,23 @@ async function relayLoop() {
   }
 }
 
+const gateway = gatewayFromEnv(config);
+async function embedLoop() {
+  if (!gateway.embeddings) {
+    console.log('Knowledge embeddings are off: VOYAGE_API_KEY is not set, so search works by words only.');
+    return;
+  }
+  while (!stopping) {
+    try {
+      const n = await embedOnce(db, gateway);
+      if (n === 0) await new Promise((r) => setTimeout(r, config.EMBED_INTERVAL_MS));
+    } catch (err) {
+      console.error('Embedding error:', err instanceof Error ? err.message : err);
+      await new Promise((r) => setTimeout(r, config.EMBED_INTERVAL_MS * 6));
+    }
+  }
+}
+
 async function shutdown() {
   stopping = true;
   await worker.close();
@@ -46,5 +65,6 @@ async function shutdown() {
 process.on('SIGINT', shutdown);
 process.on('SIGTERM', shutdown);
 
-console.log('ABOS worker started: outbox relay and domain-event consumers.');
+console.log('ABOS worker started: outbox relay, domain-event consumers and knowledge embedder.');
 void relayLoop();
+void embedLoop();

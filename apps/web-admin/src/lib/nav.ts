@@ -1,6 +1,7 @@
 import type { Feature, Permission } from '@abos/contracts';
 import {
   BarChart3,
+  BookOpen,
   CreditCard,
   Bot,
   Building2,
@@ -17,6 +18,7 @@ import {
   ScrollText,
   Settings,
   ShoppingCart,
+  Sparkles,
   Store,
   Truck,
   Upload,
@@ -166,6 +168,21 @@ export const NAV: NavItem[] = [
     summary: 'Profit and loss, balance sheet, cash flow, branch profitability, sales and VAT reports.',
   },
   {
+    label: 'Knowledge',
+    href: '/knowledge',
+    icon: BookOpen,
+    feature: 'ai.documents',
+    anyPermission: ['knowledge.documents.read', 'knowledge.documents.manage'],
+    summary: 'Your procedures, policies and care sheets, searched together with ABOS species knowledge.',
+  },
+  {
+    label: 'AI proposals',
+    href: '/ai/proposals',
+    icon: Sparkles,
+    anyPermission: ['ai.proposals.read'],
+    summary: 'Actions AI suggested, waiting for a person to confirm or reject.',
+  },
+  {
     label: 'AI Assistant',
     href: '/m/ai',
     icon: Bot,
@@ -213,6 +230,7 @@ export const SETTINGS_NAV: {
     feature: 'finance',
   },
   { label: 'Import', href: '/settings/import', icon: Upload },
+  { label: 'AI', href: '/settings/ai', icon: Bot },
   { label: 'Audit log', href: '/settings/audit', icon: ReceiptText },
   { label: 'Plan and usage', href: '/settings/plan', icon: CreditCard, permission: 'billing.read' },
 ];

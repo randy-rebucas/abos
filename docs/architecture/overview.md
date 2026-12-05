@@ -89,14 +89,14 @@ flowchart TB
     services[field-services<br/>bookings, contracts, reports]
   end
   subgraph Aquatic
-    knowledge[knowledge<br/>global species, care, compatibility rules]
+    knowledge[knowledge<br/>global species, documents, retrieval]
     livestock[livestock<br/>batches, livestock ledger, mortality, quarantine]
     tanks[tanks<br/>tanks, water readings, maintenance]
     health[health<br/>assessments, treatments]
     breeding[breeding<br/>pairs, events, fry batches]
   end
   subgraph Intelligence
-    ai[ai<br/>gateway, orchestration, tools, audit]
+    ai[ai<br/>runner, credits, request log, proposals, evals]
     analytics[analytics<br/>controlled read models]
   end
   iot[iot<br/>devices, telemetry, commands]
@@ -109,15 +109,16 @@ flowchart TB
   health --> livestock & tanks & knowledge
   services --> crm & tanks & finance
   iot --> tanks
-  ai --> knowledge & analytics
-  ai -. proposes only .-> livestock & inventory & pos
+  knowledge -. search embeddings .-> ai
+  ai --> analytics
+  ai -. confirmed proposals only .-> procurement
 ```
 
 Rules:
 
 - **Dependencies point one way.** Platform modules depend on nothing above them. Business and Aquatic modules depend on Platform. Intelligence depends on everything but owns no business data. A lint rule (`eslint-plugin-boundaries` or dependency-cruiser) fails the build on a cycle or a forbidden import.
 - **Ledgers have a single writer.** Only `inventory` writes `inventory_movements` and only `livestock` writes `livestock_movements`. POS, procurement, commerce and breeding call those modules' services inside the same database transaction (ADR-004).
-- **AI proposes and people approve.** The `ai` module never calls a write service directly. It produces a proposal record that a person with the permission confirms (spec §13, ADR-010).
+- **AI proposes and people approve.** The `ai` module never calls a write service directly. It produces a proposal record that a person with the permission confirms; confirming calls the owning module's service with that person's permission (spec §13, ADR-010, ADR-032). No business module imports `ai`; `knowledge` uses its runner for search embeddings.
 - **Events go through an outbox.** Domain events are written to an `outbox_events` table in the same transaction as the change, and a relay publishes them to BullMQ. Notifications, analytics, AI indexing and webhooks consume them. A lost publish never loses an event (ADR-005).
 
 ## 4. Request path and tenant context
@@ -173,7 +174,8 @@ POS and staff mobile must keep working without a connection (spec §3.1, §11).
 
 Detail is in [ai-and-safety.md](ai-and-safety.md). In short:
 
-- One model gateway (`packages/ai-sdk` plus the `ai` module) chooses providers, meters usage per tenant, enforces the AI allocation from entitlements, and records every request in `ai_requests`.
+- One model gateway (`packages/ai-sdk` plus the `ai` module) chooses providers (Anthropic Claude for language and vision, Voyage AI for embeddings; D-7), checks the business's monthly AI credits (plan limit `ai_credits`) before each call, and records every request with its cost in the insert-only `ai_requests`.
+- The compatibility checker is a rule engine in `packages/contracts`, shared by every client; it calls no model.
 - Retrieval is tenant-scoped: global knowledge plus the tenant's own documents, never another tenant's.
 - The business assistant answers through a fixed set of analytics tools over read models, never free-form SQL (spec §4.6).
 - Health and identification outputs are hedged, cite sources, and never authorize medication (spec §3.5, §4.5).

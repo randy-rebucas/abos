@@ -1,6 +1,6 @@
 # AI architecture and safety
 
-AI is a platform capability used by many modules, not a chatbot bolted on (spec §4). This page sets the rules every AI feature follows. Features are built in Phase 4.
+AI is a platform capability used by many modules, not a chatbot bolted on (spec §4). This page sets the rules every AI feature follows. The foundation (gateway, credits, request log, proposals, knowledge retrieval, compatibility rules, evaluation) was built in Milestone 8a (ADR-032); features that call a model start in 8b.
 
 ## 1. Components
 
@@ -15,7 +15,7 @@ flowchart LR
   rag --> pgv[(pgvector:<br/>global knowledge +<br/>tenant documents)]
   orch --> tools[tool layer<br/>read-only tools + proposals]
   tools --> analytics[(analytics read models)]
-  orch --> log[(ai_requests, ai_tool_executions,<br/>ai_feedback, ai_model_usage)]
+  orch --> log[(ai_requests, ai_feedback,<br/>ai_proposals, ai_evaluations)]
   ent[entitlements] --> gw
 ```
 
@@ -27,9 +27,9 @@ flowchart LR
 | Embedding service, vector database | pgvector in the main PostgreSQL |
 | RAG retrieval, aquatic knowledge engine | `knowledge` module |
 | Tool execution layer | `ai` module tool registry |
-| AI audit logs | `ai_requests`, `ai_tool_executions` |
+| AI audit logs | `ai_requests` (insert-only, with cost), `ai_feedback`; tool executions arrive with the first tool-using feature |
 | Human approval workflows | `ai_proposals`, confirmed by a person in the owning module |
-| Model evaluation service | `evals/` datasets and a runner in CI |
+| Model evaluation service | `evals/` datasets, `apps/api/src/ai/evals.ts`, `pnpm ai:evaluate [--record]` |
 
 ## 2. Rules for every AI feature
 
@@ -39,7 +39,7 @@ flowchart LR
 4. **Confidence is labelled honestly.** A confidence number is shown as an estimate until it is calibrated against a labelled evaluation set (spec §4.7, §17).
 5. **Tenant-scoped retrieval.** Every vector query filters on `tenant_id IS NULL` (global) or the caller's tenant, inside RLS.
 6. **No authority.** AI cannot issue refunds, change inventory, start payments, or control hardware (spec §13). It can create a proposal, which a person with the permission must confirm.
-7. **Metered and capped.** Each request checks the tenant's AI allocation before it runs and records tokens, images and cost after.
+7. **Metered and capped.** Each request checks the tenant's monthly AI credits (plan limit `ai_credits`; one credit is US$0.01 of provider cost) before it runs and records tokens, images and cost after, in an insert-only log. The model call runs outside any database transaction, so the cap is soft by the requests in flight.
 8. **Switchable.** Each feature can be turned off per plan, per tenant and platform-wide. With no provider configured, an endpoint answers `provider_not_configured`; it never returns invented output.
 9. **Prompt injection.** Retrieved documents, customer messages and photos' text are passed as data with clear delimiters. Tools are on an allowlist per feature, and the business assistant's tools are read-only.
 
@@ -49,7 +49,7 @@ flowchart LR
 Returns a ranked list of candidates, each with common and scientific names, a confidence estimate, look-alike species and limitations. Visually similar species stay as several candidates (spec). Photos are re-encoded without metadata before a model sees them.
 
 ### Compatibility engine (spec §4.3)
-Mostly rules, not a model. Water ranges, temperature, adult size, temperament, predation, territoriality, diet competition and bioload come from structured species data, and a deterministic evaluator returns one of `compatible`, `conditionally_compatible`, `not_recommended`, `insufficient_information`, with each reason. An LLM only words the explanation, and cannot change the verdict. Missing species data gives `insufficient_information`, never a guess.
+Rules, not a model (built in 8a: `evaluateCompatibility` in `packages/contracts`, `POST /livestock/compatibility`). Water ranges, temperature, adult size, temperament, predation, territoriality, diet competition and bioload come from structured species data, and a deterministic evaluator returns one of `compatible`, `conditionally_compatible`, `not_recommended`, `insufficient_information`, with each reason. An LLM only words the explanation, and cannot change the verdict. Missing species data gives `insufficient_information`, never a guess. The thresholds (`COMPATIBILITY_RULES`: shared temperature band under 1 °C, pH band under 0.3 or hardness band under 1 dGH is a condition; a fish three times larger may eat another, depending on its diet) are rules of thumb that knowledge staff should review. Territoriality, diet competition and bioload need facts the species record does not hold yet.
 
 ### Health assistant (spec §3.5, §4.5)
 Follows the spec's seven steps. Outputs are possibilities, the next observations to make and water tests to run, and when to see an aquatic veterinarian. It never states a diagnosis from photos alone and never authorizes medication. Treatment information shown to users comes only from reviewed knowledge and is checked against the tank's other species (invertebrates, biological filtration).
@@ -62,8 +62,8 @@ The model chooses among fixed analytics tools (for example `top_species_by_gross
 
 ## 4. Knowledge base
 
-Global species knowledge is curated by platform knowledge roles, versioned (`knowledge_versions`), and carries a source on every fact (`knowledge_sources`). Tenants can add their own documents (care sheets, policies) that only their retrieval sees. Building the global knowledge base, licensing data for it, and expert review are open decisions for Phase 3 (D-8).
+Global species knowledge is curated by platform knowledge roles, versioned (`knowledge_versions`), and carries a source on every fact (`knowledge_sources`). Tenants can add their own documents (care sheets, policies) that only their retrieval sees (`ai.documents` plan feature). Each published species version is also written as a global knowledge document, listing the facts nobody has published and the sources behind the rest. Documents are split into chunks of about 1,200 characters, searched by words (PostgreSQL full text) and by meaning (Voyage embeddings in pgvector, embedded by the worker), with the two rankings fused. Plain text only for now.
 
 ## 5. Evaluation
 
-Before a feature ships, an evaluation set exists for it (spec §17): identification accuracy and calibration, compatibility verdicts against expert-labelled pairs, citation accuracy, health safety (no diagnosis, no dosing, escalation when it is needed), tenant isolation, and hallucination checks. The CI runner fails on a regression.
+Before a feature ships, an evaluation set exists for it (spec §17): identification accuracy and calibration, compatibility verdicts against expert-labelled pairs, citation accuracy, health safety (no diagnosis, no dosing, escalation when it is needed), tenant isolation, and hallucination checks. The CI runner fails on a regression. Each suite is a JSON file in `evals/` with a threshold; `pnpm test` runs every suite, and `pnpm ai:evaluate --record` stores a run for the control plane. Datasets that need fixtures use made-up profiles that are labelled as such and never used as knowledge.

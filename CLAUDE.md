@@ -31,6 +31,7 @@ pnpm dev:web            # http://localhost:3210 (proxies /api/v1 to the API)
 pnpm --filter @abos/api openapi   # regenerate docs/api/openapi.json (a test checks it is current)
 # First-run setup: web /setup creates the first super admin (platform_admin) with the setup code the API
 # prints at start-up (SETUP_TOKEN in production); it must confirm its email and turn on MFA for /platform.
+pnpm ai:evaluate [--record]  # AI evaluation suites in evals/ (--record stores the run for /platform/ai; needs DATABASE_OWNER_URL)
 pnpm platform:grant <email> <platform_admin|support|billing|knowledge|revoke>   # control plane staff (web: /platform, needs MFA)
 pnpm --filter @abos/hardware-bridge build && node apps/hardware-bridge/dist/main.js [--no-tray] [--pair]   # till hardware bridge, 127.0.0.1:57700
 ```
@@ -44,6 +45,8 @@ Livestock stock moves only through `app_post_livestock()` (via `LivestockLedger`
 Water safe ranges are never global: species ∩ the tank's published water profile, or the tank's override; without knowledge there is no reference range (ADR-030). A treatment dose from stock posts through both ledgers (`treatment_use` out of inventory, `treatment_cost` into the batch cost pool); ABOS never suggests medication or doses.
 
 Breeding (ADR-031): broodstock is a livestock batch status, never saleable. Eggs and fry are fry batches outside the livestock ledger; their count and cost pool change only through insert-only `fry_batch_entries` (posted by `FryLedger` in `apps/api/src/breeding/common.ts`, checked by the `app_fry_entry` trigger), and their value sits in 1230 `breeding_wip`. A release takes round(pool × heads ÷ count), the same formula in SQL and `poolShare`.
+
+AI (ADR-032): every model call goes through `packages/ai-sdk` (`ModelGateway`; no key gives `provider_not_configured`) and `AiRunner` in `apps/api/src/ai/runner.ts`: `clearIn` checks the switches, plan feature and monthly `ai_credits` in one transaction, the call runs outside any transaction, and `recordIn` logs it in the insert-only `ai_requests`. AI changes business data only through `ai_proposals`: a proposal kind in `PROPOSAL_KINDS` names the owning action's permission, plan feature and request schema, and confirming calls that module's service (add a case in `ProposalsService.confirm` and in the `app_guard_ai_proposal` trigger). The compatibility checker is pure rules in `packages/contracts/src/compatibility.ts`; evaluation suites live in `evals/` and run in `pnpm test` and `pnpm ai:evaluate [--record]`. API tests get a fake gateway through `startHarness({}, { aiGateway })` and never reach a real provider.
 
 Entitlements: a tenant route that belongs to a plan feature passes `{ feature: '…' }` to `TenantScope.run`; limits are checked by database triggers (ADR-019). Platform routes use `PlatformScope.run` (ADR-020).
 

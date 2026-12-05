@@ -27,6 +27,7 @@ import { AppError } from '../common/errors.js';
 import type { AppRequest } from '../common/request.js';
 import { ZodPipe } from '../common/zod.pipe.js';
 import { fieldsFromRow, type SpeciesRow, type SpeciesSnapshot } from '../knowledge/species.js';
+import { refreshSpeciesDocument } from '../knowledge/documents.js';
 import { type PlatformCtx, PlatformScope } from './platform-scope.js';
 
 type Citation = z.infer<typeof createSpeciesRequest>['citations'][number];
@@ -156,6 +157,8 @@ export class PlatformKnowledgeService {
         .update(species)
         .set({ status: 'published', publishedVersion: version, unpublishedChanges: false })
         .where(eq(species.id, id));
+      // The global knowledge document follows the published version (retrieval, Milestone 8a).
+      await refreshSpeciesDocument(tx, ctx.userId, id, snapshot);
       await this.audit(tx, ctx, 'platform.species_published', id, { version });
       await emitEvent(tx, null, 'species.published', { speciesId: id, version });
       return this.record(tx, id);

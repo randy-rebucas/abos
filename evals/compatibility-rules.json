@@ -1,0 +1,418 @@
+{
+  "suite": "compatibility_rules",
+  "feature": "compatibility",
+  "description": "Expected verdicts of the rule-based compatibility engine (Milestone 8a, ADR-032). The profiles are FIXTURES made up to exercise each rule. They are not species knowledge and must never be shown, imported or cited as facts about real animals.",
+  "threshold": 1,
+  "profiles": {
+    "fixture-small-schooling": {
+      "group": "freshwater_fish",
+      "waterType": "freshwater",
+      "temperature": { "min": 22, "max": 27 },
+      "ph": { "min": 6, "max": 7.5 },
+      "hardness": { "min": 2, "max": 12 },
+      "salinity": null,
+      "diet": "omnivore",
+      "temperament": "peaceful",
+      "adultSizeCm": 3.5,
+      "minTankLiters": 60,
+      "minGroupSize": 6,
+      "reefSafe": null
+    },
+    "fixture-mid-community": {
+      "group": "freshwater_fish",
+      "waterType": "freshwater",
+      "temperature": { "min": 23, "max": 28 },
+      "ph": { "min": 6.5, "max": 7.8 },
+      "hardness": null,
+      "salinity": null,
+      "diet": "omnivore",
+      "temperament": "peaceful",
+      "adultSizeCm": 6,
+      "minTankLiters": 100,
+      "minGroupSize": null,
+      "reefSafe": null
+    },
+    "fixture-large-predator": {
+      "group": "freshwater_fish",
+      "waterType": "freshwater",
+      "temperature": { "min": 24, "max": 30 },
+      "ph": { "min": 6, "max": 8 },
+      "hardness": null,
+      "salinity": null,
+      "diet": "carnivore",
+      "temperament": "aggressive",
+      "adultSizeCm": 35,
+      "minTankLiters": 500,
+      "minGroupSize": null,
+      "reefSafe": null
+    },
+    "fixture-cool-water": {
+      "group": "freshwater_fish",
+      "waterType": "freshwater",
+      "temperature": { "min": 16, "max": 21 },
+      "ph": { "min": 7, "max": 8 },
+      "hardness": null,
+      "salinity": null,
+      "diet": "omnivore",
+      "temperament": "peaceful",
+      "adultSizeCm": 5,
+      "minTankLiters": 80,
+      "minGroupSize": null,
+      "reefSafe": null
+    },
+    "fixture-warm-narrow": {
+      "group": "freshwater_fish",
+      "waterType": "freshwater",
+      "temperature": { "min": 26.5, "max": 30 },
+      "ph": { "min": 6, "max": 7.2 },
+      "hardness": null,
+      "salinity": null,
+      "diet": "omnivore",
+      "temperament": "peaceful",
+      "adultSizeCm": 4,
+      "minTankLiters": 60,
+      "minGroupSize": null,
+      "reefSafe": null
+    },
+    "fixture-alkaline": {
+      "group": "freshwater_fish",
+      "waterType": "freshwater",
+      "temperature": { "min": 24, "max": 27 },
+      "ph": { "min": 7.8, "max": 8.6 },
+      "hardness": null,
+      "salinity": null,
+      "diet": "omnivore",
+      "temperament": "peaceful",
+      "adultSizeCm": 5,
+      "minTankLiters": 100,
+      "minGroupSize": null,
+      "reefSafe": null
+    },
+    "fixture-semi-aggressive": {
+      "group": "freshwater_fish",
+      "waterType": "freshwater",
+      "temperature": { "min": 23, "max": 27 },
+      "ph": { "min": 6.5, "max": 7.5 },
+      "hardness": null,
+      "salinity": null,
+      "diet": "omnivore",
+      "temperament": "semi_aggressive",
+      "adultSizeCm": 8,
+      "minTankLiters": 120,
+      "minGroupSize": null,
+      "reefSafe": null
+    },
+    "fixture-no-temperament": {
+      "group": "freshwater_fish",
+      "waterType": "freshwater",
+      "temperature": { "min": 22, "max": 26 },
+      "ph": { "min": 6.5, "max": 7.5 },
+      "hardness": null,
+      "salinity": null,
+      "diet": "omnivore",
+      "temperament": null,
+      "adultSizeCm": 4,
+      "minTankLiters": 60,
+      "minGroupSize": null,
+      "reefSafe": null
+    },
+    "fixture-big-no-diet": {
+      "group": "freshwater_fish",
+      "waterType": "freshwater",
+      "temperature": { "min": 22, "max": 28 },
+      "ph": { "min": 6, "max": 7.5 },
+      "hardness": null,
+      "salinity": null,
+      "diet": null,
+      "temperament": "peaceful",
+      "adultSizeCm": 20,
+      "minTankLiters": 300,
+      "minGroupSize": null,
+      "reefSafe": null
+    },
+    "fixture-grazer": {
+      "group": "freshwater_fish",
+      "waterType": "freshwater",
+      "temperature": { "min": 22, "max": 27 },
+      "ph": { "min": 6.5, "max": 7.5 },
+      "hardness": null,
+      "salinity": null,
+      "diet": "herbivore",
+      "temperament": "peaceful",
+      "adultSizeCm": 10,
+      "minTankLiters": 150,
+      "minGroupSize": null,
+      "reefSafe": null
+    },
+    "fixture-stem-plant": {
+      "group": "aquatic_plant",
+      "waterType": "freshwater",
+      "temperature": { "min": 20, "max": 28 },
+      "ph": { "min": 6, "max": 7.5 },
+      "hardness": null,
+      "salinity": null,
+      "diet": null,
+      "temperament": null,
+      "adultSizeCm": null,
+      "minTankLiters": null,
+      "minGroupSize": null,
+      "reefSafe": null
+    },
+    "fixture-marine-reef-safe": {
+      "group": "marine_fish",
+      "waterType": "marine",
+      "temperature": { "min": 24, "max": 27 },
+      "ph": { "min": 8, "max": 8.4 },
+      "hardness": null,
+      "salinity": { "min": 1.023, "max": 1.026 },
+      "diet": "omnivore",
+      "temperament": "peaceful",
+      "adultSizeCm": 6,
+      "minTankLiters": 100,
+      "minGroupSize": null,
+      "reefSafe": true
+    },
+    "fixture-marine-not-reef-safe": {
+      "group": "marine_fish",
+      "waterType": "marine",
+      "temperature": { "min": 24, "max": 27 },
+      "ph": { "min": 8, "max": 8.4 },
+      "hardness": null,
+      "salinity": { "min": 1.023, "max": 1.026 },
+      "diet": "carnivore",
+      "temperament": "semi_aggressive",
+      "adultSizeCm": 12,
+      "minTankLiters": 300,
+      "minGroupSize": null,
+      "reefSafe": false
+    },
+    "fixture-marine-reef-unknown": {
+      "group": "marine_fish",
+      "waterType": "marine",
+      "temperature": { "min": 24, "max": 27 },
+      "ph": { "min": 8, "max": 8.4 },
+      "hardness": null,
+      "salinity": { "min": 1.023, "max": 1.026 },
+      "diet": "omnivore",
+      "temperament": "peaceful",
+      "adultSizeCm": 7,
+      "minTankLiters": 150,
+      "minGroupSize": null,
+      "reefSafe": null
+    },
+    "fixture-soft-coral": {
+      "group": "coral",
+      "waterType": "marine",
+      "temperature": { "min": 24, "max": 27 },
+      "ph": { "min": 8, "max": 8.4 },
+      "hardness": null,
+      "salinity": { "min": 1.024, "max": 1.026 },
+      "diet": "photosynthetic",
+      "temperament": null,
+      "adultSizeCm": null,
+      "minTankLiters": null,
+      "minGroupSize": null,
+      "reefSafe": null
+    },
+    "unlinked-listing": null
+  },
+  "cases": [
+    {
+      "name": "two peaceful community fish with overlapping water",
+      "subjects": [
+        { "profile": "fixture-small-schooling", "quantity": 8 },
+        { "profile": "fixture-mid-community", "quantity": 4 }
+      ],
+      "expect": "compatible",
+      "checks": [
+        { "check": "temperament", "status": "ok" },
+        { "check": "predation", "status": "ok" },
+        { "check": "hardness", "status": "not_assessed" }
+      ]
+    },
+    {
+      "name": "large aggressive carnivore with a small peaceful fish",
+      "subjects": [
+        { "profile": "fixture-small-schooling", "quantity": 8 },
+        { "profile": "fixture-large-predator", "quantity": 1 }
+      ],
+      "expect": "not_recommended",
+      "checks": [
+        { "check": "temperament", "status": "conflict" },
+        { "check": "predation", "status": "conflict" }
+      ]
+    },
+    {
+      "name": "temperature ranges that do not overlap",
+      "subjects": [
+        { "profile": "fixture-small-schooling", "quantity": 8 },
+        { "profile": "fixture-cool-water", "quantity": 3 }
+      ],
+      "expect": "not_recommended",
+      "checks": [{ "check": "temperature", "status": "conflict" }]
+    },
+    {
+      "name": "a shared temperature band narrower than the rule",
+      "subjects": [
+        { "profile": "fixture-small-schooling", "quantity": 8 },
+        { "profile": "fixture-warm-narrow", "quantity": 3 }
+      ],
+      "expect": "conditionally_compatible",
+      "checks": [
+        { "check": "temperature", "status": "caution" },
+        { "check": "ph", "status": "ok" }
+      ]
+    },
+    {
+      "name": "pH ranges that do not overlap",
+      "subjects": [
+        { "profile": "fixture-small-schooling", "quantity": 8 },
+        { "profile": "fixture-alkaline", "quantity": 3 }
+      ],
+      "expect": "not_recommended",
+      "checks": [{ "check": "ph", "status": "conflict" }]
+    },
+    {
+      "name": "peaceful with semi-aggressive of similar size",
+      "subjects": [
+        { "profile": "fixture-small-schooling", "quantity": 8 },
+        { "profile": "fixture-semi-aggressive", "quantity": 1 }
+      ],
+      "expect": "conditionally_compatible",
+      "checks": [
+        { "check": "temperament", "status": "caution" },
+        { "check": "predation", "status": "ok" }
+      ]
+    },
+    {
+      "name": "a temperament nobody has published",
+      "subjects": [
+        { "profile": "fixture-small-schooling", "quantity": 8 },
+        { "profile": "fixture-no-temperament", "quantity": 2 }
+      ],
+      "expect": "insufficient_information",
+      "checks": [{ "check": "temperament", "status": "unknown" }]
+    },
+    {
+      "name": "a much larger fish whose diet is not published",
+      "subjects": [
+        { "profile": "fixture-small-schooling", "quantity": 8 },
+        { "profile": "fixture-big-no-diet", "quantity": 1 }
+      ],
+      "expect": "insufficient_information",
+      "checks": [{ "check": "predation", "status": "unknown" }]
+    },
+    {
+      "name": "a schooling fish below its minimum group",
+      "subjects": [
+        { "profile": "fixture-small-schooling", "quantity": 3 },
+        { "profile": "fixture-mid-community", "quantity": 2 }
+      ],
+      "expect": "conditionally_compatible",
+      "subjectChecks": [{ "subject": "fixture-small-schooling", "check": "group_size", "status": "caution" }]
+    },
+    {
+      "name": "a herbivore with plants",
+      "subjects": [
+        { "profile": "fixture-stem-plant", "quantity": null },
+        { "profile": "fixture-grazer", "quantity": 1 }
+      ],
+      "expect": "conditionally_compatible",
+      "checks": [{ "check": "plants", "status": "caution" }]
+    },
+    {
+      "name": "a reef-safe marine fish with coral",
+      "subjects": [
+        { "profile": "fixture-soft-coral", "quantity": null },
+        { "profile": "fixture-marine-reef-safe", "quantity": 2 }
+      ],
+      "expect": "compatible",
+      "checks": [
+        { "check": "reef_safety", "status": "ok" },
+        { "check": "salinity", "status": "ok" }
+      ]
+    },
+    {
+      "name": "a fish that is not reef safe with coral",
+      "subjects": [
+        { "profile": "fixture-soft-coral", "quantity": null },
+        { "profile": "fixture-marine-not-reef-safe", "quantity": 1 }
+      ],
+      "expect": "not_recommended",
+      "checks": [{ "check": "reef_safety", "status": "conflict" }]
+    },
+    {
+      "name": "a fish whose reef safety is not published, with coral",
+      "subjects": [
+        { "profile": "fixture-soft-coral", "quantity": null },
+        { "profile": "fixture-marine-reef-unknown", "quantity": 1 }
+      ],
+      "expect": "insufficient_information",
+      "checks": [{ "check": "reef_safety", "status": "unknown" }]
+    },
+    {
+      "name": "freshwater and marine fish",
+      "subjects": [
+        { "profile": "fixture-small-schooling", "quantity": 8 },
+        { "profile": "fixture-marine-reef-safe", "quantity": 1 }
+      ],
+      "expect": "not_recommended",
+      "checks": [{ "check": "water_type", "status": "conflict" }]
+    },
+    {
+      "name": "a listing without species knowledge",
+      "subjects": [
+        { "profile": "fixture-small-schooling", "quantity": 8 },
+        { "profile": "unlinked-listing", "quantity": 1 }
+      ],
+      "expect": "insufficient_information",
+      "checks": [{ "check": "water_type", "status": "unknown" }]
+    },
+    {
+      "name": "a listing without species knowledge, alone in a tank",
+      "subjects": [{ "profile": "unlinked-listing", "quantity": 1 }],
+      "tank": { "waterType": "freshwater", "volumeLiters": 200 },
+      "expect": "insufficient_information"
+    },
+    {
+      "name": "a school in a tank big enough",
+      "subjects": [{ "profile": "fixture-small-schooling", "quantity": 8 }],
+      "tank": { "waterType": "freshwater", "volumeLiters": 100 },
+      "expect": "compatible",
+      "subjectChecks": [
+        { "subject": "fixture-small-schooling", "check": "tank_size", "status": "ok" },
+        { "subject": "fixture-small-schooling", "check": "tank_water", "status": "ok" }
+      ]
+    },
+    {
+      "name": "a large fish in a tank too small",
+      "subjects": [{ "profile": "fixture-large-predator", "quantity": 1 }],
+      "tank": { "waterType": "freshwater", "volumeLiters": 200 },
+      "expect": "not_recommended",
+      "subjectChecks": [{ "subject": "fixture-large-predator", "check": "tank_size", "status": "conflict" }]
+    },
+    {
+      "name": "a tank with no recorded volume",
+      "subjects": [{ "profile": "fixture-small-schooling", "quantity": 8 }],
+      "tank": { "waterType": "freshwater", "volumeLiters": null },
+      "expect": "insufficient_information",
+      "subjectChecks": [{ "subject": "fixture-small-schooling", "check": "tank_size", "status": "unknown" }]
+    },
+    {
+      "name": "a freshwater fish in a marine tank",
+      "subjects": [{ "profile": "fixture-small-schooling", "quantity": 8 }],
+      "tank": { "waterType": "marine", "volumeLiters": 300 },
+      "expect": "not_recommended",
+      "subjectChecks": [{ "subject": "fixture-small-schooling", "check": "tank_water", "status": "conflict" }]
+    },
+    {
+      "name": "the worst pair decides a mix of three",
+      "subjects": [
+        { "profile": "fixture-small-schooling", "quantity": 8 },
+        { "profile": "fixture-mid-community", "quantity": 4 },
+        { "profile": "fixture-large-predator", "quantity": 1 }
+      ],
+      "expect": "not_recommended"
+    }
+  ]
+}

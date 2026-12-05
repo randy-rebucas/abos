@@ -21,7 +21,8 @@
     "dev:api": "pnpm --filter @abos/api dev",
     "dev:worker": "pnpm --filter @abos/worker dev",
     "dev:web": "pnpm --filter @abos/web-admin dev",
-    "platform:grant": "pnpm --filter @abos/database platform:grant"
+    "platform:grant": "pnpm --filter @abos/database platform:grant",
+    "ai:evaluate": "pnpm --filter @abos/api evaluate"
   },
   "devDependencies": {
     "@types/node": "^24.19.2",

@@ -287,6 +287,8 @@ describe('platform staff and support access', () => {
       tx.execute<{ k: string }>(sql`select k from app_my_permissions() k order by k`),
     );
     expect(perms.map((p) => p.k)).toEqual([
+      'ai.proposals.read',
+      'ai.usage.read',
       'audit.read',
       'billing.read',
       'breeding.read',
@@ -294,6 +296,7 @@ describe('platform staff and support access', () => {
       'finance.read',
       'health.read',
       'inventory.read',
+      'knowledge.documents.read',
       'livestock.read',
       'members.read',
       'pos.read',

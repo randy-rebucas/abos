@@ -75,6 +75,12 @@ export const STATUS: Record<ErrorCode, number> = {
   batch_not_saleable: 409,
   tank_not_empty: 409,
   facts_uncited: 422,
+  ai_disabled: 403,
+  ai_credits_exhausted: 402,
+  ai_refused: 422,
+  ai_output_invalid: 502,
+  ai_provider_error: 502,
+  proposal_not_pending: 409,
   internal_error: 500,
 };
 
@@ -146,6 +152,13 @@ const DEFAULT_MESSAGES: Partial<Record<ErrorCode, string>> = {
     'The quarantine period has not ended. Releasing early needs the early-release permission and a reason.',
   tank_not_empty: 'This tank still holds livestock. Move or record them first.',
   facts_uncited: 'Every fact needs a source before the species can be published.',
+  ai_disabled: 'AI is switched off for this business or for this feature.',
+  ai_credits_exhausted:
+    'This month’s AI credits are used up. They renew on the first of next month, or ask for add-on credits.',
+  ai_refused: 'The AI model declined this request.',
+  ai_output_invalid: 'The AI answer could not be used. Nothing was saved; try again.',
+  ai_provider_error: 'The AI service is not answering right now. Try again shortly.',
+  proposal_not_pending: 'This proposal has already been confirmed, rejected or has expired.',
   not_found: 'Not found.',
   internal_error: 'Something went wrong.',
 };

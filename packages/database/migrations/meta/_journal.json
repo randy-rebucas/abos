@@ -190,6 +190,27 @@
       "when": 1796457376162,
       "tag": "0026_breeding_security",
       "breakpoints": true
+    },
+    {
+      "idx": 27,
+      "version": "7",
+      "when": 1796473247886,
+      "tag": "0027_ai_vector",
+      "breakpoints": true
+    },
+    {
+      "idx": 28,
+      "version": "7",
+      "when": 1796473250555,
+      "tag": "0028_ai",
+      "breakpoints": true
+    },
+    {
+      "idx": 29,
+      "version": "7",
+      "when": 1796473331921,
+      "tag": "0029_ai_security",
+      "breakpoints": true
     }
   ]
 }

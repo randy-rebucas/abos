@@ -17,7 +17,8 @@ The spec's seven phases (spec §18), split into milestones that each end in work
 | 6b | Livestock trade | 3 | Receiving livestock on POs with inspection and dead-on-arrival, livestock on the POS (online and offline), tank transfers, write-downs | M6a |
 | 7a | Aquatic care | 3 | Water profiles and effective ranges, water tests, maintenance schedules, health observations, treatments with medication costing, mortality analysis, care overview | M6b |
 | 7b | Breeding | 3 | Breeding pairs, events, eggs and fry stages, growth and feeding, transfers, release into stock with a cost pool | M7a |
-| 8 | AI foundation | 4 | Model gateway, metering, proposals, retrieval, evaluation runner, fish identification, compatibility engine | M7, D-7 |
+| 8a | AI foundation | 4 | Model gateway (Claude, Voyage embeddings), AI credits and metering, AI request log and feedback, proposals, knowledge documents and retrieval, evaluation runner, rule-based compatibility engine | M7, D-7 |
+| 8b | AI identification | 4 | Fish identification from photos, compatibility explanations worded by the model, their evaluation sets | M8a |
 | 9 | AI assistants | 4 | Care assistant, health assistant, aquarium consultant, business assistant over analytics read models | M8 |
 | 10 | Customer ecosystem | 5 | Customer mobile app, owned aquariums and share grants, reminders, notifications, loyalty in the app | M9 |
 | 11 | Commerce and services | 5 | Storefront, orders, shipping rules, online payments, service requests, quotations, contracts, technician app flows, service reports | M10, D-3 |
@@ -223,3 +224,17 @@ Decisions confirmed with the owner on 2026-12-05: broodstock is a batch status (
 - "Transfers" are moves of a fry batch between tanks; a fry batch is in one tank at a time.
 - Spawns cannot be voided; a mistaken one is closed with a reason.
 - Feedings are recorded on the fry batch, not linked to tank feeding schedules.
+
+## Milestone 8a: AI foundation (done 2026-12-05)
+
+Built as planned; see ADR-032 and the Milestone 8a section of [../STATE.md](../STATE.md).
+
+Decisions confirmed with the owner on 2026-12-05 (D-7): Claude through the official Anthropic SDK for language and vision (default model `claude-opus-5-5`, set per feature in the control plane); Voyage AI for embeddings; each plan gets monthly AI credits, and add-on credits are a control-plane override; Milestone 8 is split into 8a (foundation) and 8b (identification).
+
+1. **Model gateway (`packages/ai-sdk`):** provider adapters (Anthropic messages with structured output validated by Zod; Voyage embeddings), timeouts and retries, a price table, cost in micro-US dollars and credits. No key: `provider_not_configured`.
+2. **Metering:** the `ai_credits` monthly allowance per plan (1 credit = US$0.01 of provider cost), checked before each request; an insert-only AI request log with tokens, images, cost, latency and outcome; feedback on a request; a tenant switch to turn AI off; platform switches and a model per feature.
+3. **Proposals (ADR-010):** a proposal table, list, confirm through the owning module's service with that module's permission, reject; the first kind is a purchase order draft.
+4. **Knowledge and retrieval:** tenant documents (care sheets, policies) and global documents built from published species knowledge; chunks with full-text search and Voyage embeddings (pgvector), embedded by the worker; hybrid search over global documents plus the caller's tenant.
+5. **Evaluation:** an `evals/` dataset format and a runner that records runs; the compatibility suite runs in `pnpm test`.
+6. **Compatibility engine:** deterministic, from published species facts: water type and ranges, temperament, size and predation, reef safety, plants, group size, tank volume and the tank's current livestock; verdicts `compatible`, `conditionally_compatible`, `not_recommended`, `insufficient_information`, each with reasons and citations.
+7. **Web-admin:** AI settings and usage, request log with feedback, proposals inbox, knowledge documents and search, compatibility checker; control plane AI page (switches, models, usage, evaluation runs, knowledge reindex).

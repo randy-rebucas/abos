@@ -77,25 +77,30 @@ export class PurchaseOrdersService {
   }
 
   create(req: AppRequest, input: z.infer<typeof createPurchaseOrderRequest>): Promise<PurchaseOrder> {
-    return this.scope.run(
-      req,
-      'procurement.manage',
-      async (tx, ctx) => {
-        await assertSupplier(tx, ctx, input.supplierId);
-        await this.ledger.warehouse(tx, ctx, input.warehouseId);
-        const number = await this.ledger.nextNumber(tx, 'purchase_order', 'PO');
-        const rows = await tx.execute<{ id: string }>(sql`
+    return this.scope.run(req, 'procurement.manage', (tx, ctx) => this.createIn(tx, ctx, input), PROCUREMENT);
+  }
+
+  /**
+   * Creates a draft purchase order in the caller's transaction. Also used to confirm an AI proposal
+   * (ADR-010), after the caller's procurement.manage permission and plan were checked.
+   */
+  async createIn(
+    tx: Tx,
+    ctx: TenantCtx,
+    input: z.infer<typeof createPurchaseOrderRequest>,
+  ): Promise<PurchaseOrder> {
+    await assertSupplier(tx, ctx, input.supplierId);
+    await this.ledger.warehouse(tx, ctx, input.warehouseId);
+    const number = await this.ledger.nextNumber(tx, 'purchase_order', 'PO');
+    const rows = await tx.execute<{ id: string }>(sql`
           insert into purchase_orders (tenant_id, number, supplier_id, warehouse_id, expected_date, note, currency, created_by)
           values (${ctx.tenantId}::uuid, ${number}, ${input.supplierId}::uuid, ${input.warehouseId}::uuid,
                   ${input.expectedDate}::date, ${input.note}, ${await this.ledger.currency(tx, ctx)}, ${ctx.userId}::uuid)
           returning id`);
-        const id = rows[0]!.id;
-        await this.writeLines(tx, ctx, id, input.supplierId, input.lines);
-        await this.audit(tx, ctx, 'purchase_order.created', id, { number, supplierId: input.supplierId });
-        return this.load(tx, ctx, id);
-      },
-      PROCUREMENT,
-    );
+    const id = rows[0]!.id;
+    await this.writeLines(tx, ctx, id, input.supplierId, input.lines);
+    await this.audit(tx, ctx, 'purchase_order.created', id, { number, supplierId: input.supplierId });
+    return this.load(tx, ctx, id);
   }
 
   update(

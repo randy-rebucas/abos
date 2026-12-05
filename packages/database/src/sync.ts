@@ -130,10 +130,12 @@ export async function syncAccessCatalog(db: Database): Promise<void> {
     }
 
     // A limit added in a later release reaches plans made in the control plane as unlimited, so
-    // nobody loses something they had. Default plans got their own values above.
+    // nobody loses something they had. Default plans got their own values above. AI credits are
+    // the exception: they cost money per use, so such plans start with none until staff set them.
     await tx.execute(sql`
       insert into plan_entitlements (plan_id, key, enabled, limit_value)
-      select sp.id, k.key, true, null from subscription_plans sp cross join entitlement_keys k
+      select sp.id, k.key, true, case when k.key = 'ai_credits' then 0 end
+      from subscription_plans sp cross join entitlement_keys k
       where k.kind = 'limit'
       on conflict (plan_id, key) do nothing`);
 

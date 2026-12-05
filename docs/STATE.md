@@ -4,7 +4,7 @@ Where the build stands, so work can resume in any session. Update this file at t
 
 - **Spec:** [spec/abos-spec.md](spec/abos-spec.md) (verbatim from the owner). Interpretations and gaps: [spec/spec-notes.md](spec/spec-notes.md).
 - **Plan:** [architecture/roadmap.md](architecture/roadmap.md), milestone by milestone.
-- **Last updated:** 2026-12-05, Milestone 7b (breeding) done. Next: Milestone 8 (AI foundation); it depends on decision D-7, confirm it and anything else it needs first.
+- **Last updated:** 2026-12-05, Milestone 8a (AI foundation) done. Next: Milestone 8b (AI identification).
 
 ## Milestone status
 
@@ -23,7 +23,9 @@ Where the build stands, so work can resume in any session. Update this file at t
 | 6b | Livestock trade | Done (2026-12-05) |
 | 7a | Aquatic care: water, maintenance, health | Done (2026-12-05) |
 | 7b | Breeding: broodstock, pairs, fry batches, cost pool, releases | Done (2026-12-05) |
-| 8–13 | See roadmap | Not started |
+| 8a | AI foundation: gateway, credits, proposals, retrieval, evaluation, compatibility engine | Done (2026-12-05) |
+| 8b | AI identification | Not started |
+| 9–13 | See roadmap | Not started |
 
 ## Decisions confirmed
 
@@ -48,6 +50,7 @@ Where the build stands, so work can resume in any session. Update this file at t
 | 2026-12-05 | Milestone 6b: dead-on-arrival heads never enter stock; they are recorded on the receipt line as a supplier claim (shown on supplier performance) and only live heads are valued. The POS takes the oldest saleable batch at the branch (FIFO) and the cashier may choose another batch or tank; quarantined, on-hold and sick batches are never offered. Offline tills sell livestock from their last-synced saleable batches; on sync, lines whose batch is no longer saleable or lacks heads go to the reconciliation queue. Livestock returns refund the customer but never restock saleable stock: the cost is booked as a loss, and a returned live animal may optionally go into a new quarantine batch. |
 | 2026-12-05 | Milestone 7 is split: 7a aquatic care (tank systems, water readings with effective safe ranges, maintenance schedules and logs, health records and treatments); 7b breeding (pairs, events, eggs and fry stages, growth and feeding, release into stock with a cost pool). Safe ranges: the intersection of curated species ranges, narrowed by aquarium-type profiles that platform knowledge staff publish with a citation per range, overridable per tank; nothing is seeded, and without data a reading shows "no reference range". A treatment may consume a stocked product (an inventory movement) whose cost goes into the batch cost pool; starting a treatment puts the batch in `sick`; ABOS gives no dosing advice. Bred offspring are released as saleable by default (a tenant setting can require quarantine); broodstock is never offered at the POS. |
 | 2026-12-05 | Milestone 7b breeding: parents are held as livestock with a new `broodstock` batch status (never offered at the POS, still counted and valued); a pair names tagged individuals (sire, dam) or whole broodstock batches (group spawners), and part of a batch can be set aside as a new broodstock batch. Eggs and fry are work in progress outside the livestock ledger: a fry batch has its own insert-only ledger of counts and cost, and its value sits in a "Livestock in breeding" asset account. Its cost pool takes feed and supplies from stock, manual direct costs (paid from cash or bank, or allocated from an expense already booked) and treatment doses given to its tank. Releases are partial (lots, for example graded sizes), each taking cost by head count; fry losses lower the count and stay in the pool; whatever is left when a fry batch closes is booked as a breeding loss. |
+| 2026-12-05 | D-7: Claude (Anthropic SDK) for language and vision, default model `claude-opus-5-5`, chosen per feature in the control plane; Voyage AI for embeddings (pgvector). AI usage is capped by monthly AI credits per plan (1 credit = US$0.01 of provider cost); add-on credits are a control-plane override. Milestone 8 is split: 8a foundation (gateway, credits, request log, proposals, knowledge retrieval, evaluation runner, rule-based compatibility engine); 8b fish identification and compatibility explanations worded by the model. |
 ## Open decisions
 
 Each lists the recommended default. Confirm or change it before the milestone that needs it.
@@ -56,7 +59,6 @@ Each lists the recommended default. Confirm or change it before the milestone th
 |---|---|---|---|
 | D-3 | Payment gateway for card and e-wallet payments, the storefront, and online subscription payments (the POS records payments meanwhile) | Research PayMongo, Xendit, Maya and GCash before the storefront (M9) | M9 |
 | D-6 | MQTT broker (EMQX or Mosquitto) and device credentials (password or client certificate) | EMQX with per-device passwords at first, certificates for commercial gateways | M12 |
-| D-7 | AI providers: LLM, vision and embeddings | Choose in M8, behind the model gateway | M8 |
 | D-9 | Hosting and region (for example a Singapore region for Philippine latency) | Decide before the first deployment, by M13 at the latest | M13 |
 | D-11 | Launch prices in PHP for each plan, and whether annual billing has a discount | Owner sets them in the control plane before the first paying tenant | Before launch |
 
@@ -522,6 +524,80 @@ Known limits:
 - Journal entries for feedings, costs and releases name the fry batch in the memo but have no link of their own.
 - The new screens were typechecked and built but not clicked through in a browser.
 
+## Milestone 8a: AI foundation (2026-12-05)
+
+Built (ADR-032; migrations 0027 `vector` extension, 0028 tables, 0029 functions, triggers and RLS):
+
+- **Gateway** (`packages/ai-sdk`, new):
+  - `AnthropicProvider`: structured output from a Zod schema, validated with the same schema; refusals, cut-off and invalid output reported with the usage still billed; server-side fallback models priced per iteration.
+  - `VoyageProvider`: batches of 128, 1024 dimensions.
+  - `MODEL_PRICES`; cost in integer micro-dollars, rounded up.
+  - `ModelGateway` and `gatewayFromEnv` (`ANTHROPIC_API_KEY`, `ANTHROPIC_BASE_URL`, `VOYAGE_API_KEY`, `VOYAGE_MODEL`). No key: `provider_not_configured`.
+- **Credits and the log:**
+  - The `ai_credits` plan limit: Starter 0, Professional 2,000, Business 10,000, Enterprise 50,000; plans made in the control plane start at 0. One credit is US$0.01. The month is the calendar month in the business's time zone.
+  - `AiRunner`: `clearIn` checks the provider, the platform switch, the business switch, the plan feature and the credits; the call runs outside the transaction; `recordIn` logs it.
+  - `ai_requests` and `ai_feedback` are insert-only (no update or delete).
+  - Routes: `GET /ai/usage`, `GET` and `PATCH /ai/settings`, `GET /ai/requests` (own requests, or all with `ai.usage.read`), `POST /ai/requests/:id/feedback`.
+- **Proposals:**
+  - `ai_proposals` (`AP-`, 14-day expiry computed on read), created by features through `ProposalsService.createIn`. The payload must pass the action's own schema.
+  - `POST /ai/proposals/:id/confirm` (optionally corrected) runs `PurchaseOrdersService.createIn` with the confirmer's `procurement.manage` and the `procurement` feature. A trigger allows a single decision, from pending, by the person deciding.
+  - Also list, get and reject. The first kind is `purchase_order.draft`.
+- **Knowledge:**
+  - Business documents (`/knowledge/documents`, feature `ai.documents`, `knowledge.documents.read` and `.manage`), versioned when the text changes.
+  - Every species publish (and `POST /platform/ai/knowledge/reindex`) writes a global document with the published facts, a line naming the facts not published, and the sources.
+  - Chunks of about 1,200 characters, each with a `tsvector` and `vector(1024)` (HNSW).
+  - The worker's embedder (`apps/worker/src/embeddings.ts`) embeds pending chunks, charges each call to its business (global documents are platform cost), and re-embeds when the model changes.
+  - `GET /knowledge/search`: words plus meaning, fused by reciprocal rank. It falls back to words only, with the reason, when AI is off, credits are used up, the provider is missing or fails, or under support access.
+- **Compatibility:**
+  - `evaluateCompatibility` in `packages/contracts`. Pair checks: water type, temperature, pH, hardness, salinity, temperament, predation, reef safety, plants. Per subject: tank water, tank size, group size.
+  - `POST /livestock/compatibility` (feature `livestock.basic`; `livestock.read`, `livestock.manage` or `tanks.read`) takes species, the business's listings and a tank with its current livestock, and cites exactly the facts used.
+  - No model call and no credits.
+- **Evaluation:**
+  - `evals/compatibility-rules.json`: 21 cases on made-up fixture profiles that are labelled as not species knowledge; threshold 1.0.
+  - `apps/api/src/ai/evals.ts`; `pnpm ai:evaluate [suite] [--record]` stores runs in `ai_evaluations` (owner role).
+- **Control plane:** `platform.ai.manage` (platform admins). `GET /platform/ai` shows providers, models with prices, features, this month's usage (UTC) by business, and the index. Also `PATCH /platform/ai/features/:feature` (on/off, model, effort), `GET /platform/ai/evaluations` and the reindex route.
+- **Permissions:** `ai.usage.read`, `ai.settings.manage`, `ai.proposals.read`, `knowledge.documents.read`, `knowledge.documents.manage`, added to the system roles. New errors: `ai_disabled`, `ai_credits_exhausted`, `ai_refused`, `ai_output_invalid`, `ai_provider_error`, `proposal_not_pending`.
+- **Web-admin:**
+  - Settings › AI: the switch, the credit meter, usage by feature, and the request log with ratings.
+  - `/ai/proposals`: the inbox, and a detail page with a readable purchase order and confirm or reject.
+  - `/knowledge`: search with sources, the documents list, new, view, edit, and archive or restore.
+  - Livestock › Compatibility.
+  - Control plane › AI.
+  - Nav entries for Knowledge and AI proposals.
+- `.env.example` lists the AI variables (commented out). dependency-cruiser has two new rules: `ai` confirms only through the owning module, and only knowledge and the control plane use `ai`.
+
+Checked:
+
+- `pnpm test`: 352 tests pass (ai-sdk 11, contracts 12, security 4, database 32, API 278, worker 10, bridge 5).
+- New `apps/api/test/ai.test.ts` (26 tests), using a deterministic fake embedding provider. It covers:
+  - Credits from the plan, and the business switch with its audit row.
+  - Documents: permission, plan, isolation from another business, versioning and re-chunking.
+  - Search by words, by meaning and both, with the query logged and businesses kept apart.
+  - Fallbacks on provider failure, when credits are used up and when the platform switch is off.
+  - Archived documents hidden from search.
+  - The request log (own requests versus all) and feedback (once, own only).
+  - Insert-only log tables.
+  - Proposals: schema validation, visibility, confirming with a correction into a draft PO, confirming twice, permission, rejection, expiry.
+  - Species publish writing global documents.
+  - Compatibility: conflicts, unknowns, tank checks, permission.
+  - The control plane: access, the feature switch, model refusal for an embedding feature, reindex.
+  - A server with no providers.
+- New `apps/api/test/evals.test.ts` (3): the suites pass, a wrong expectation fails, and a recorded run shows in the control plane.
+- New `apps/worker/test/embeddings.test.ts` (5) and `packages/contracts/test/compatibility.test.ts` (5).
+- Updated tests: support access now includes `ai.proposals.read`, `ai.usage.read` and `knowledge.documents.read`; a control-plane plan must state `ai_credits`. The API test harness now uses an empty gateway by default, so tests never reach a real provider whatever keys the environment has.
+- `pnpm typecheck`, `pnpm depcheck`, `pnpm ai:evaluate` (21/21) and the web build pass. `docs/api/openapi.json` was regenerated (19 new routes).
+- One fix found by the tests went into migration 0029 before it was committed: the insert-only triggers on `ai_requests` and `ai_feedback` now refuse deletes as well as updates. The local development database was given the same two triggers by hand, because it had already applied the earlier text.
+
+Known limits:
+
+- The credit cap is soft: requests already running when it is reached can take the month slightly over.
+- No tenant feature calls a language model yet. Identification and model-worded compatibility explanations are 8b, so the Anthropic adapter is tested only against a fake HTTP server.
+- Documents are plain text only (no PDF or Word extraction).
+- The compatibility thresholds are rules of thumb that knowledge staff should review. Territoriality, diet competition and bioload are not checked, because the species record does not hold those facts.
+- Control-plane monthly totals use the UTC month; each business is metered in its own time zone.
+- One embedding model for the whole platform, set in the environment; changing it re-embeds everything.
+- The new screens were typechecked and built but not clicked through in a browser.
+
 ## Environment facts (checked 2026-12-04)
 
 - To run: see "Commands" in [../CLAUDE.md](../CLAUDE.md). Docker Desktop must be running.
@@ -545,3 +621,4 @@ Known limits:
 | 2026-12-05 | Milestone 6b livestock trade (DOA as a supplier claim; FIFO with override; offline reconciliation; returns refunded, optional requarantine) | Code above, 273 tests pass; commit "Milestone 6b: livestock trade" |
 | 2026-12-05 | Milestone 7a aquatic care (Milestone 7 split 7a/7b; type profiles plus per-tank overrides; doses from stock into the cost pool; bred stock saleable by default for 7b) | Code above, 287 tests pass; commit "Milestone 7a: aquatic care" |
 | 2026-12-05 | Milestone 7b breeding (broodstock status; fry as work in progress; pool of feed, direct costs and doses; partial releases) | Code above, 302 tests pass; commit "Milestone 7b: breeding" |
+| 2026-12-05 | Milestone 8a AI foundation (D-7: Claude with `claude-opus-5-5` by default, Voyage embeddings; monthly AI credits per plan; Milestone 8 split 8a/8b) | Code above, 352 tests pass; commit "Milestone 8a: AI foundation" |

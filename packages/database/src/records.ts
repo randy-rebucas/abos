@@ -268,6 +268,18 @@ export interface EventPayloads {
     status: string;
   };
   'breeding.fry_batch_closed': { fryBatchId: string; headsWrittenOff: number; valueWrittenOff: number };
+  /** AI proposals (ADR-010): created by an AI feature, decided by a person. */
+  'ai.proposal_created': { proposalId: string; kind: string; number: string };
+  'ai.proposal_confirmed': {
+    proposalId: string;
+    kind: string;
+    resultType: string;
+    resultId: string;
+    edited: boolean;
+  };
+  'ai.proposal_rejected': { proposalId: string; kind: string };
+  /** A knowledge document was added or changed; the worker embeds its new chunks. */
+  'knowledge.document_changed': { documentId: string; version: number; scope: 'global' | 'business' };
 }
 
 export type EventType = keyof EventPayloads;

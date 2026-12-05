@@ -5,6 +5,7 @@ import { useQuery } from '@tanstack/react-query';
 import {
   ArrowLeft,
   BookOpen,
+  Bot,
   Building2,
   CreditCard,
   Fish,
@@ -43,6 +44,7 @@ const ITEMS = [
     permission: 'platform.knowledge.manage',
   },
   { label: 'Sources', href: '/platform/sources', icon: BookOpen, permission: 'platform.knowledge.manage' },
+  { label: 'AI', href: '/platform/ai', icon: Bot, permission: 'platform.ai.manage' },
 ];
 
 /**

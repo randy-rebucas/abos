@@ -35,6 +35,12 @@ const schema = z.object({
    * makes one and prints it at start-up while setup is needed.
    */
   SETUP_TOKEN: z.string().min(12, 'must be at least 12 characters').optional(),
+  /** Claude (D-7). Unset: AI features answer provider_not_configured. */
+  ANTHROPIC_API_KEY: z.string().optional(),
+  ANTHROPIC_BASE_URL: z.string().url().optional(),
+  /** Voyage AI embeddings (D-7). Unset: knowledge search is by words only. */
+  VOYAGE_API_KEY: z.string().optional(),
+  VOYAGE_MODEL: z.enum(['voyage-3.5', 'voyage-3.5-lite']).default('voyage-3.5'),
   COOKIE_SECURE: z
     .enum(['true', 'false'])
     .optional()

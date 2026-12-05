@@ -28,6 +28,8 @@ export interface RouteDoc {
     | 'livestock'
     | 'care'
     | 'breeding'
+    | 'ai'
+    | 'knowledge'
     | 'platform'
     | 'system';
   /**
@@ -2291,6 +2293,129 @@ ROUTES.push(
   }),
 );
 
+const aiRoute = (
+  method: RouteDoc['method'],
+  path: string,
+  summary: string,
+  extra: Omit<RouteDoc, 'method' | 'path' | 'summary' | 'tag' | 'auth' | 'status'> & { status?: number },
+): RouteDoc => ({
+  method,
+  path,
+  summary,
+  tag: 'ai',
+  auth: 'tenant',
+  status: method === 'post' ? 201 : 200,
+  ...extra,
+});
+const kn = route('knowledge', 'ai.documents');
+const K_READ = ['knowledge.documents.read', 'knowledge.documents.manage'] as const;
+
+ROUTES.push(
+  aiRoute('get', '/ai/usage', "This month's AI credits, usage by feature, and provider status", {
+    permission: ['ai.usage.read', 'ai.settings.manage', 'billing.read'],
+    response: c.aiUsage,
+  }),
+  aiRoute('get', '/ai/settings', "The business's AI switch", { response: c.aiSettings }),
+  aiRoute('patch', '/ai/settings', 'Turn AI on or off for the business', {
+    permission: 'ai.settings.manage',
+    body: c.updateAiSettingsRequest,
+    response: c.aiSettings,
+  }),
+  aiRoute('get', '/ai/requests', "The AI request log (everyone's with ai.usage.read, otherwise your own)", {
+    query: c.aiRequestQuery,
+    response: c.aiRequestPage,
+  }),
+  aiRoute('post', '/ai/requests/{id}/feedback', 'Rate an AI answer', {
+    body: c.aiFeedbackRequest,
+    response: c.aiRequestView,
+  }),
+  aiRoute('get', '/ai/proposals', 'Actions AI proposed (all with ai.proposals.read, otherwise your own)', {
+    query: c.proposalQuery,
+    response: c.proposalPage,
+  }),
+  aiRoute('get', '/ai/proposals/{id}', 'A proposal', { response: c.proposalView }),
+  aiRoute(
+    'post',
+    '/ai/proposals/{id}/confirm',
+    "Confirm a proposal, optionally corrected; the owning module does the work with that action's permission",
+    { body: c.confirmProposalRequest, response: c.proposalView, status: 200 },
+  ),
+  aiRoute('post', '/ai/proposals/{id}/reject', 'Reject a proposal', {
+    body: c.rejectProposalRequest,
+    response: c.proposalView,
+    status: 200,
+  }),
+  kn('get', '/knowledge/documents', "The business's knowledge documents", {
+    permission: K_READ,
+    query: c.knowledgeDocumentQuery,
+    response: c.knowledgeDocumentPage,
+  }),
+  kn('post', '/knowledge/documents', 'Add a knowledge document (cut into searchable chunks)', {
+    permission: 'knowledge.documents.manage',
+    body: c.createKnowledgeDocumentRequest,
+    response: c.knowledgeDocument,
+  }),
+  kn('get', '/knowledge/documents/{id}', 'A knowledge document', {
+    permission: K_READ,
+    response: c.knowledgeDocument,
+  }),
+  kn('patch', '/knowledge/documents/{id}', 'Edit or archive a knowledge document', {
+    permission: 'knowledge.documents.manage',
+    body: c.updateKnowledgeDocumentRequest,
+    response: c.knowledgeDocument,
+  }),
+  kn(
+    'get',
+    '/knowledge/search',
+    "Search global knowledge and the business's documents by words, and by meaning when embeddings are available",
+    { permission: K_READ, query: c.knowledgeSearchQuery, response: c.knowledgeSearchResult },
+  ),
+  ls(
+    'post',
+    '/livestock/compatibility',
+    'Check species (and a tank with its livestock) for compatibility, by rules on published species knowledge',
+    {
+      permission: ['livestock.read', 'livestock.manage', 'tanks.read'],
+      body: c.compatibilityRequest,
+      response: c.compatibilityResult,
+      status: 200,
+    },
+  ),
+  plat(
+    'get',
+    '/platform/ai',
+    'AI providers, feature switches and models, usage this month, and the knowledge index',
+    {
+      permission: 'platform.ai.manage',
+      response: c.platformAiOverview,
+    },
+  ),
+  plat(
+    'patch',
+    '/platform/ai/features/{feature}',
+    'Switch an AI feature on or off, or choose its model and effort',
+    {
+      permission: 'platform.ai.manage',
+      body: c.updatePlatformAiFeatureRequest,
+      response: c.platformAiFeature,
+    },
+  ),
+  plat('get', '/platform/ai/evaluations', 'Recorded evaluation runs', {
+    permission: 'platform.ai.manage',
+    response: c.aiEvaluationRunList,
+  }),
+  plat(
+    'post',
+    '/platform/ai/knowledge/reindex',
+    'Rebuild the global knowledge documents from published species',
+    {
+      permission: 'platform.ai.manage',
+      response: c.reindexResult,
+      status: 200,
+    },
+  ),
+);
+
 function queryParams(s: z.ZodType) {
   const json = schema(s, 'input') as { properties?: Record<string, unknown>; required?: string[] };
   return Object.entries(json.properties ?? {}).map(([name, sch]) => ({
@@ -2312,7 +2437,9 @@ export function buildOpenApiDocument() {
           ? idParam[0]
           : name === 'kind'
             ? { name, in: 'path', required: true, schema: { type: 'string', enum: [...c.IMPORT_KINDS] } }
-            : { name, in: 'path', required: true, schema: { type: 'string', format: 'uuid' } },
+            : name === 'feature'
+              ? { name, in: 'path', required: true, schema: { type: 'string', enum: [...c.AI_FEATURE_KEYS] } }
+              : { name, in: 'path', required: true, schema: { type: 'string', format: 'uuid' } },
       );
     }
     if (r.auth === 'tenant' && !r.path.startsWith('/tenants/')) {

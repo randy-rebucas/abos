@@ -158,6 +158,24 @@ export const PERMISSIONS = {
     module: 'breeding',
     description: 'Release offspring from fry batches into livestock stock',
   },
+  'ai.usage.read': {
+    module: 'ai',
+    description: "See the business's AI credits, usage and the log of AI requests",
+  },
+  'ai.settings.manage': { module: 'ai', description: 'Turn AI features on or off for the business' },
+  'ai.proposals.read': {
+    module: 'ai',
+    description:
+      'See actions AI has proposed; confirming one also needs the permission for that action, such as drafting a purchase order',
+  },
+  'knowledge.documents.read': {
+    module: 'knowledge',
+    description: "Read the business's knowledge documents and search the knowledge base",
+  },
+  'knowledge.documents.manage': {
+    module: 'knowledge',
+    description: 'Add, edit and archive knowledge documents such as care sheets and policies',
+  },
 } as const satisfies Record<string, { module: string; description: string }>;
 
 export type Permission = keyof typeof PERMISSIONS;
@@ -177,6 +195,11 @@ export const SYSTEM_ROLES = {
     name: 'Business administrator',
     description: 'Runs the business settings, people and roles',
     permissions: [
+      'ai.usage.read',
+      'ai.settings.manage',
+      'ai.proposals.read',
+      'knowledge.documents.read',
+      'knowledge.documents.manage',
       'tenant.settings.manage',
       'branches.manage',
       'warehouses.manage',
@@ -284,6 +307,7 @@ export const SYSTEM_ROLES = {
       'livestock.read',
       'livestock.adjust',
       'tanks.read',
+      'ai.proposals.read',
     ],
   },
   livestock_specialist: {
@@ -305,6 +329,8 @@ export const SYSTEM_ROLES = {
       'health.record',
       'health.treat',
       'breeding.read',
+      'knowledge.documents.read',
+      'knowledge.documents.manage',
     ],
   },
   technician: {
@@ -317,6 +343,7 @@ export const SYSTEM_ROLES = {
       'tanks.maintain',
       'health.read',
       'health.record',
+      'knowledge.documents.read',
     ],
   },
   breeder: {
@@ -336,6 +363,7 @@ export const SYSTEM_ROLES = {
       'breeding.read',
       'breeding.manage',
       'breeding.release',
+      'knowledge.documents.read',
     ],
   },
   accountant: {
@@ -358,6 +386,7 @@ export const SYSTEM_ROLES = {
       'livestock.read',
       'breeding.read',
       'breeding.costs',
+      'ai.usage.read',
     ],
   },
 } as const satisfies Record<

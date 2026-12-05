@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { ModelGateway } from '@abos/ai-sdk';
 import { createDatabase, type DatabaseHandle } from '@abos/database';
 import { deriveToken, type TokenPurpose } from '@abos/security';
 import { sql } from 'drizzle-orm';
@@ -28,8 +29,16 @@ export interface Harness {
   close(): Promise<void>;
 }
 
-export async function startHarness(overrides: Record<string, string> = {}): Promise<Harness> {
-  const running = await createApp(testConfig(overrides), { logger: false });
+/** `aiGateway` replaces the providers from the environment (tests use a fake; none means not configured). */
+export async function startHarness(
+  overrides: Record<string, string> = {},
+  opts: { aiGateway?: ModelGateway } = {},
+): Promise<Harness> {
+  const running = await createApp(testConfig(overrides), {
+    logger: false,
+    // Tests never reach a real provider, whatever keys the environment has.
+    aiGateway: opts.aiGateway ?? new ModelGateway({}),
+  });
   const owner = createDatabase(process.env.TEST_DATABASE_OWNER_URL!, { max: 2 });
   return {
     running,
