@@ -98,6 +98,9 @@ export const tank = z.object({
   heightCm: z.number().nullable(),
   /** Tanks sharing one filtration system (a sump) share a group name. */
   systemGroup: z.string().nullable(),
+  /** The aquarium-type profile (platform knowledge) that narrows the tank's safe water ranges. */
+  profileId: uuid.nullable(),
+  profileName: z.string().nullable(),
   status: tankStatus,
   notes: z.string().nullable(),
   /** Live animals in the tank now, and the batches they belong to. */
@@ -126,6 +129,7 @@ export const createTankRequest = z.object({
   widthCm: cm.default(null),
   heightCm: cm.default(null),
   systemGroup: optText(60),
+  profileId: uuid.nullable().default(null),
   notes: optText(1000),
 });
 export const updateTankRequest = z
@@ -139,6 +143,7 @@ export const updateTankRequest = z
     widthCm: cm,
     heightCm: cm,
     systemGroup: patchText(60),
+    profileId: uuid.nullable(),
     notes: patchText(1000),
     /** A tank is retired only when empty. */
     status: tankStatus,
@@ -262,6 +267,7 @@ export const LIVESTOCK_MOVEMENT_TYPES = [
   'transfer_in',
   'write_down',
   'return_in',
+  'treatment_cost',
 ] as const;
 export const livestockMovementType = z.enum(LIVESTOCK_MOVEMENT_TYPES);
 export const LIVESTOCK_SOURCE_TYPES = [
@@ -273,6 +279,7 @@ export const LIVESTOCK_SOURCE_TYPES = [
   'pos_exception',
   'livestock_transfer',
   'livestock_write_down',
+  'livestock_treatment',
 ] as const;
 
 export const itemSex = z.enum(['male', 'female', 'unknown']);

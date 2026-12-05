@@ -23,4 +23,5 @@ export * from './finance.js';
 export * from './finance-reports.js';
 export * from './knowledge.js';
 export * from './livestock.js';
+export * from './care.js';
 export * as pricing from './pos-pricing.js';

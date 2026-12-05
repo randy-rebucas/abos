@@ -928,17 +928,17 @@ export const inventoryMovements = pgTable(
     }),
     check(
       'inventory_movements_type_check',
-      sql`${t.type} in ('opening','adjustment','count','transfer_out','transfer_in','transfer_shortage','receipt','purchase_return','sale','sale_void','sale_return')`,
+      sql`${t.type} in ('opening','adjustment','count','transfer_out','transfer_in','transfer_shortage','receipt','purchase_return','sale','sale_void','sale_return','treatment_use')`,
     ),
     check(
       'inventory_movements_source_check',
-      sql`${t.sourceType} in ('stock_adjustment','stock_count','stock_transfer','goods_receipt','purchase_return','sale','sale_return')`,
+      sql`${t.sourceType} in ('stock_adjustment','stock_count','stock_transfer','goods_receipt','purchase_return','sale','sale_return','livestock_treatment')`,
     ),
     check(
       'inventory_movements_sign_check',
       sql`${t.quantity} <> 0 and (${t.value} = 0 or sign(${t.value}) = sign(${t.quantity}))
         and (${t.type} not in ('opening','transfer_in','receipt','sale_void','sale_return') or ${t.quantity} > 0)
-        and (${t.type} not in ('transfer_out','transfer_shortage','purchase_return','sale') or ${t.quantity} < 0)`,
+        and (${t.type} not in ('transfer_out','transfer_shortage','purchase_return','sale','treatment_use') or ${t.quantity} < 0)`,
     ),
     check('inventory_movements_unit_cost_check', sql`${t.unitCost} >= 0`),
   ],
@@ -2851,7 +2851,7 @@ export const journalEntries = pgTable(
       sql`${t.sourceType} in ('manual','sale','sale_return','cash_session','pos_exception','customer_payment',
         'customer_account_entry','loyalty_transaction','stock_adjustment','stock_count','stock_transfer','goods_receipt',
         'purchase_return','supplier_invoice','supplier_payment','expense','livestock_batch','livestock_mortality',
-        'livestock_write_down')
+        'livestock_write_down','treatment_dose')
         and ((${t.sourceType} = 'manual') = (${t.sourceId} is null))`,
     ),
   ],
@@ -3241,7 +3241,7 @@ export const knowledgeVersions = pgTable(
   },
   (t) => [
     unique('knowledge_versions_key').on(t.entityType, t.entityId, t.version),
-    check('knowledge_versions_entity_check', sql`${t.entityType} in ('species')`),
+    check('knowledge_versions_entity_check', sql`${t.entityType} in ('species','water_profile')`),
     check('knowledge_versions_version_check', sql`${t.version} >= 1`),
   ],
 );
@@ -3301,6 +3301,8 @@ export const tanks = pgTable(
     widthCm: numeric('width_cm', { precision: 7, scale: 1 }),
     heightCm: numeric('height_cm', { precision: 7, scale: 1 }),
     systemGroup: text('system_group'),
+    /** The aquarium-type profile that narrows the tank's safe ranges (Milestone 7a). */
+    profileId: uuid('profile_id').references(() => waterProfiles.id, { onDelete: 'restrict' }),
     status: text('status').notNull().default('active'),
     notes: text('notes'),
     createdAt: createdAt(),
@@ -3539,17 +3541,18 @@ export const livestockMovements = pgTable(
     check(
       'livestock_movements_type_check',
       sql`${t.type} in ('opening','mortality','mortality_void','receipt','sale','sale_void','transfer_out',
-        'transfer_in','write_down','return_in')`,
+        'transfer_in','write_down','return_in','treatment_cost')`,
     ),
     check(
       'livestock_movements_source_check',
       sql`${t.sourceType} in ('livestock_batch','livestock_mortality','goods_receipt','sale','sale_return',
-        'pos_exception','livestock_transfer','livestock_write_down')`,
+        'pos_exception','livestock_transfer','livestock_write_down','livestock_treatment')`,
     ),
     check(
       'livestock_movements_sign_check',
       sql`((${t.type} = 'write_down' and ${t.quantity} = 0 and ${t.value} < 0)
-          or (${t.type} <> 'write_down' and ${t.quantity} <> 0 and (${t.value} = 0 or sign(${t.value}) = sign(${t.quantity}))))
+          or (${t.type} = 'treatment_cost' and ${t.quantity} = 0 and ${t.value} > 0)
+          or (${t.type} not in ('write_down','treatment_cost') and ${t.quantity} <> 0 and (${t.value} = 0 or sign(${t.value}) = sign(${t.quantity}))))
         and (${t.type} not in ('opening','mortality_void','receipt','sale_void','transfer_in','return_in') or ${t.quantity} > 0)
         and (${t.type} not in ('mortality','sale','transfer_out') or ${t.quantity} < 0)
         and ${t.unitCost} >= 0 and ${t.onHandAfter} >= 0 and ${t.valueAfter} >= 0`,
@@ -3709,5 +3712,424 @@ export const livestockWriteDowns = pgTable(
       foreignColumns: [livestockBatches.tenantId, livestockBatches.id],
     }),
     check('livestock_write_downs_amount_check', sql`${t.amount} > 0`),
+  ],
+);
+
+// Aquatic care (Milestone 7a) ------------------------------------------------------------------------
+// Water tests are judged against a tank's effective ranges: stocked species, the tank's aquarium-type
+// profile (platform knowledge, published with a source per range) and the shop's overrides. Health
+// observations, treatments and doses; a dose from stock posts through both ledgers (ADR-004, ADR-027).
+
+const WATER_PARAMETER_SQL = sql.raw(
+  `('temperature','ph','ammonia','nitrite','nitrate','gh','kh','salinity','dissolved_oxygen','phosphate','conductivity')`,
+);
+const reading = (name: string) => numeric(name, { precision: 12, scale: 3 });
+
+/** Aquarium-type reference profiles: global knowledge, curated like species (ADR-028). */
+export const waterProfiles = pgTable(
+  'water_profiles',
+  {
+    id: id(),
+    name: text('name').notNull(),
+    waterType: text('water_type').notNull(),
+    description: text('description'),
+    /** The working copy's ranges: [{ parameter, min, max }]. Businesses read published versions. */
+    ranges: jsonb('ranges')
+      .notNull()
+      .default(sql`'[]'::jsonb`),
+    status: text('status').notNull().default('draft'),
+    publishedVersion: integer('published_version'),
+    unpublishedChanges: boolean('unpublished_changes').notNull().default(true),
+    createdBy: userRef('created_by'),
+    updatedBy: userRef('updated_by'),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [
+    uniqueIndex('water_profiles_name_key').on(sql`lower(${t.name})`),
+    check('water_profiles_water_type_check', sql`${t.waterType} in ${WATER_TYPE_SQL}`),
+    check('water_profiles_status_check', sql`${t.status} in ('draft','published','archived')`),
+    check(
+      'water_profiles_published_check',
+      sql`(${t.status} = 'draft' or ${t.publishedVersion} is not null) and coalesce(${t.publishedVersion}, 1) >= 1`,
+    ),
+    check('water_profiles_ranges_check', sql`jsonb_typeof(${t.ranges}) = 'array'`),
+  ],
+);
+
+/** The source of one range of a profile. */
+export const waterProfileCitations = pgTable(
+  'water_profile_citations',
+  {
+    profileId: uuid('profile_id')
+      .notNull()
+      .references(() => waterProfiles.id, { onDelete: 'cascade' }),
+    parameter: text('parameter').notNull(),
+    sourceId: uuid('source_id')
+      .notNull()
+      .references(() => knowledgeSources.id, { onDelete: 'restrict' }),
+    note: text('note'),
+  },
+  (t) => [
+    primaryKey({ columns: [t.profileId, t.parameter, t.sourceId] }),
+    index('water_profile_citations_source_idx').on(t.sourceId),
+    check('water_profile_citations_parameter_check', sql`${t.parameter} in ${WATER_PARAMETER_SQL}`),
+  ],
+);
+
+/** A shop's own safe range for one parameter of one tank; it replaces the knowledge ranges. */
+export const tankParameterRanges = pgTable(
+  'tank_parameter_ranges',
+  {
+    tenantId: tenantRef(),
+    tankId: uuid('tank_id').notNull(),
+    parameter: text('parameter').notNull(),
+    minValue: reading('min_value').notNull(),
+    maxValue: reading('max_value').notNull(),
+    note: text('note'),
+    updatedBy: userRef('updated_by'),
+    updatedAt: updatedAt(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.tenantId, t.tankId, t.parameter] }),
+    foreignKey({
+      name: 'tank_parameter_ranges_tank_fk',
+      columns: [t.tenantId, t.tankId],
+      foreignColumns: [tanks.tenantId, tanks.id],
+    }),
+    check('tank_parameter_ranges_parameter_check', sql`${t.parameter} in ${WATER_PARAMETER_SQL}`),
+    check('tank_parameter_ranges_check', sql`${t.minValue} <= ${t.maxValue}`),
+  ],
+);
+
+export const tankMaintenanceSchedules = pgTable(
+  'tank_maintenance_schedules',
+  {
+    id: id(),
+    tenantId: tenantRef(),
+    tankId: uuid('tank_id').notNull(),
+    task: text('task').notNull(),
+    title: text('title').notNull(),
+    intervalDays: integer('interval_days').notNull(),
+    nextDueOn: date('next_due_on').notNull(),
+    lastDoneOn: date('last_done_on'),
+    active: boolean('active').notNull().default(true),
+    notes: text('notes'),
+    createdBy: userRef('created_by'),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [
+    unique('tank_maintenance_schedules_tenant_id_key').on(t.tenantId, t.id),
+    index('tank_maintenance_schedules_due_idx').on(t.tenantId, t.active, t.nextDueOn),
+    index('tank_maintenance_schedules_tank_idx').on(t.tenantId, t.tankId),
+    foreignKey({
+      name: 'tank_maintenance_schedules_tank_fk',
+      columns: [t.tenantId, t.tankId],
+      foreignColumns: [tanks.tenantId, tanks.id],
+    }),
+    check(
+      'tank_maintenance_schedules_task_check',
+      sql`${t.task} in ('water_change','filter_clean','glass_clean','gravel_vacuum','equipment_check','water_test','dosing','plant_trim','other')`,
+    ),
+    check('tank_maintenance_schedules_interval_check', sql`${t.intervalDays} between 1 and 365`),
+  ],
+);
+
+/** Work done on a tank. Insert-only, except that an entry can be voided once. */
+export const tankMaintenanceLogs = pgTable(
+  'tank_maintenance_logs',
+  {
+    id: id(),
+    tenantId: tenantRef(),
+    tankId: uuid('tank_id').notNull(),
+    scheduleId: uuid('schedule_id'),
+    task: text('task').notNull(),
+    performedAt: timestamp('performed_at', { withTimezone: true }).notNull(),
+    waterChangePercent: integer('water_change_percent'),
+    notes: text('notes'),
+    performedBy: userRef('performed_by'),
+    /** The schedule's due date before this entry moved it, so a void can put it back. */
+    previousDueOn: date('previous_due_on'),
+    previousDoneOn: date('previous_done_on'),
+    voidedAt: timestamp('voided_at', { withTimezone: true }),
+    voidedBy: userRef('voided_by'),
+    voidReason: text('void_reason'),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    unique('tank_maintenance_logs_tenant_id_key').on(t.tenantId, t.id),
+    index('tank_maintenance_logs_tank_idx').on(t.tenantId, t.tankId, t.performedAt),
+    index('tank_maintenance_logs_schedule_idx').on(t.tenantId, t.scheduleId),
+    foreignKey({
+      name: 'tank_maintenance_logs_tank_fk',
+      columns: [t.tenantId, t.tankId],
+      foreignColumns: [tanks.tenantId, tanks.id],
+    }),
+    foreignKey({
+      name: 'tank_maintenance_logs_schedule_fk',
+      columns: [t.tenantId, t.scheduleId],
+      foreignColumns: [tankMaintenanceSchedules.tenantId, tankMaintenanceSchedules.id],
+    }),
+    check(
+      'tank_maintenance_logs_task_check',
+      sql`${t.task} in ('water_change','filter_clean','glass_clean','gravel_vacuum','equipment_check','water_test','dosing','plant_trim','other')`,
+    ),
+    check(
+      'tank_maintenance_logs_percent_check',
+      sql`${t.waterChangePercent} is null or (${t.task} = 'water_change' and ${t.waterChangePercent} between 1 and 100)`,
+    ),
+    check('tank_maintenance_logs_void_check', sql`(${t.voidedAt} is null) = (${t.voidReason} is null)`),
+  ],
+);
+
+/** One water test of a tank: several parameters measured together. Voidable once. */
+export const waterTests = pgTable(
+  'water_tests',
+  {
+    id: id(),
+    tenantId: tenantRef(),
+    tankId: uuid('tank_id').notNull(),
+    measuredAt: timestamp('measured_at', { withTimezone: true }).notNull(),
+    method: text('method').notNull(),
+    source: text('source').notNull().default('manual'),
+    maintenanceId: uuid('maintenance_id'),
+    notes: text('notes'),
+    recordedBy: userRef('recorded_by'),
+    voidedAt: timestamp('voided_at', { withTimezone: true }),
+    voidedBy: userRef('voided_by'),
+    voidReason: text('void_reason'),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    unique('water_tests_tenant_id_key').on(t.tenantId, t.id),
+    index('water_tests_tank_idx').on(t.tenantId, t.tankId, t.measuredAt),
+    foreignKey({
+      name: 'water_tests_tank_fk',
+      columns: [t.tenantId, t.tankId],
+      foreignColumns: [tanks.tenantId, tanks.id],
+    }),
+    foreignKey({
+      name: 'water_tests_maintenance_fk',
+      columns: [t.tenantId, t.maintenanceId],
+      foreignColumns: [tankMaintenanceLogs.tenantId, tankMaintenanceLogs.id],
+    }),
+    check('water_tests_method_check', sql`${t.method} in ('test_strip','liquid_kit','meter','sensor','lab')`),
+    check(
+      'water_tests_source_check',
+      sql`${t.source} in ('manual','maintenance') and ((${t.source} = 'maintenance') = (${t.maintenanceId} is not null))`,
+    ),
+    check('water_tests_void_check', sql`(${t.voidedAt} is null) = (${t.voidReason} is null)`),
+  ],
+);
+
+/** The values of a water test, with the range they were judged against. Insert-only. */
+export const waterReadings = pgTable(
+  'water_readings',
+  {
+    id: id(),
+    tenantId: tenantRef(),
+    testId: uuid('test_id').notNull(),
+    tankId: uuid('tank_id').notNull(),
+    parameter: text('parameter').notNull(),
+    value: reading('value').notNull(),
+    rangeMin: reading('range_min'),
+    rangeMax: reading('range_max'),
+    evaluation: text('evaluation').notNull(),
+    measuredAt: timestamp('measured_at', { withTimezone: true }).notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    unique('water_readings_tenant_id_key').on(t.tenantId, t.id),
+    unique('water_readings_test_parameter_key').on(t.testId, t.parameter),
+    index('water_readings_tank_idx').on(t.tenantId, t.tankId, t.parameter, t.measuredAt),
+    foreignKey({
+      name: 'water_readings_test_fk',
+      columns: [t.tenantId, t.testId],
+      foreignColumns: [waterTests.tenantId, waterTests.id],
+    }),
+    foreignKey({
+      name: 'water_readings_tank_fk',
+      columns: [t.tenantId, t.tankId],
+      foreignColumns: [tanks.tenantId, tanks.id],
+    }),
+    check('water_readings_parameter_check', sql`${t.parameter} in ${WATER_PARAMETER_SQL}`),
+    check(
+      'water_readings_evaluation_check',
+      sql`${t.evaluation} in ('in_range','low','high','no_reference')`,
+    ),
+    check(
+      'water_readings_range_check',
+      sql`(${t.rangeMin} is null) = (${t.rangeMax} is null) and ${t.rangeMin} <= ${t.rangeMax}
+        and ((${t.evaluation} = 'no_reference') = (${t.rangeMin} is null))`,
+    ),
+  ],
+);
+
+/** What a person saw on a batch (spec §3.5 health assessments, symptom records). Insert-only. */
+export const healthObservations = pgTable(
+  'health_observations',
+  {
+    id: id(),
+    tenantId: tenantRef(),
+    number: text('number').notNull(),
+    batchId: uuid('batch_id').notNull(),
+    tankId: uuid('tank_id'),
+    itemId: uuid('item_id'),
+    observedAt: timestamp('observed_at', { withTimezone: true }).notNull(),
+    symptoms: text('symptoms').array().notNull(),
+    severity: text('severity').notNull(),
+    affectedCount: integer('affected_count'),
+    notes: text('notes'),
+    recordedBy: userRef('recorded_by'),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    unique('health_observations_tenant_id_key').on(t.tenantId, t.id),
+    unique('health_observations_number_key').on(t.tenantId, t.number),
+    index('health_observations_batch_idx').on(t.tenantId, t.batchId, t.id),
+    foreignKey({
+      name: 'health_observations_batch_fk',
+      columns: [t.tenantId, t.batchId],
+      foreignColumns: [livestockBatches.tenantId, livestockBatches.id],
+    }),
+    foreignKey({
+      name: 'health_observations_tank_fk',
+      columns: [t.tenantId, t.tankId],
+      foreignColumns: [tanks.tenantId, tanks.id],
+    }),
+    foreignKey({
+      name: 'health_observations_item_fk',
+      columns: [t.tenantId, t.itemId],
+      foreignColumns: [livestockItems.tenantId, livestockItems.id],
+    }),
+    check('health_observations_severity_check', sql`${t.severity} in ('mild','moderate','severe')`),
+    check(
+      'health_observations_symptoms_check',
+      sql`${t.symptoms} <@ array['white_spots','fin_damage','clamped_fins','lethargy','not_eating','gasping',
+        'rapid_breathing','erratic_swimming','flashing','bloating','cloudy_eyes','swollen_eyes','ulcers','discolouration',
+        'cotton_growth','wasting','buoyancy','excess_mucus','other']::text[]
+        and (cardinality(${t.symptoms}) > 0 or ${t.notes} is not null)`,
+    ),
+    check('health_observations_count_check', sql`${t.affectedCount} is null or ${t.affectedCount} > 0`),
+  ],
+);
+
+/** A course of treatment for one or more batches (spec §3.5 treatment and medication records). */
+export const livestockTreatments = pgTable(
+  'livestock_treatments',
+  {
+    id: id(),
+    tenantId: tenantRef(),
+    number: text('number').notNull(),
+    warehouseId: uuid('warehouse_id').notNull(),
+    /** Set when a whole tank was treated. */
+    tankId: uuid('tank_id'),
+    reason: text('reason').notNull(),
+    observationId: uuid('observation_id'),
+    startedAt: timestamp('started_at', { withTimezone: true }).notNull(),
+    startedBy: userRef('started_by'),
+    status: text('status').notNull().default('active'),
+    closedAt: timestamp('closed_at', { withTimezone: true }),
+    closedBy: userRef('closed_by'),
+    outcome: text('outcome'),
+    closingNotes: text('closing_notes'),
+    notes: text('notes'),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [
+    unique('livestock_treatments_tenant_id_key').on(t.tenantId, t.id),
+    unique('livestock_treatments_number_key').on(t.tenantId, t.number),
+    index('livestock_treatments_status_idx').on(t.tenantId, t.status, t.id),
+    foreignKey({
+      name: 'livestock_treatments_warehouse_fk',
+      columns: [t.tenantId, t.warehouseId],
+      foreignColumns: [warehouses.tenantId, warehouses.id],
+    }),
+    foreignKey({
+      name: 'livestock_treatments_tank_fk',
+      columns: [t.tenantId, t.tankId],
+      foreignColumns: [tanks.tenantId, tanks.id],
+    }),
+    foreignKey({
+      name: 'livestock_treatments_observation_fk',
+      columns: [t.tenantId, t.observationId],
+      foreignColumns: [healthObservations.tenantId, healthObservations.id],
+    }),
+    check(
+      'livestock_treatments_status_check',
+      sql`(${t.status} = 'active' and ${t.closedAt} is null and ${t.outcome} is null)
+        or (${t.status} = 'closed' and ${t.closedAt} is not null
+            and ${t.outcome} in ('recovered','improved','no_change','worsened','died','stopped'))`,
+    ),
+  ],
+);
+
+/** The batches a treatment covers, as they were when it started. Insert-only. */
+export const treatmentBatches = pgTable(
+  'treatment_batches',
+  {
+    tenantId: tenantRef(),
+    treatmentId: uuid('treatment_id').notNull(),
+    batchId: uuid('batch_id').notNull(),
+    headsAtStart: integer('heads_at_start').notNull(),
+    previousStatus: text('previous_status').notNull(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.tenantId, t.treatmentId, t.batchId] }),
+    index('treatment_batches_batch_idx').on(t.tenantId, t.batchId),
+    foreignKey({
+      name: 'treatment_batches_treatment_fk',
+      columns: [t.tenantId, t.treatmentId],
+      foreignColumns: [livestockTreatments.tenantId, livestockTreatments.id],
+    }),
+    foreignKey({
+      name: 'treatment_batches_batch_fk',
+      columns: [t.tenantId, t.batchId],
+      foreignColumns: [livestockBatches.tenantId, livestockBatches.id],
+    }),
+    check(
+      'treatment_batches_check',
+      sql`${t.headsAtStart} > 0 and ${t.previousStatus} in ('quarantine','saleable','on_hold','sick')`,
+    ),
+  ],
+);
+
+/** What was given, and when. A dose from stock carries the cost the ledgers posted. Insert-only. */
+export const treatmentDoses = pgTable(
+  'treatment_doses',
+  {
+    id: id(),
+    tenantId: tenantRef(),
+    treatmentId: uuid('treatment_id').notNull(),
+    givenAt: timestamp('given_at', { withTimezone: true }).notNull(),
+    medication: text('medication').notNull(),
+    amount: text('amount'),
+    variantId: uuid('variant_id'),
+    quantity: qty('quantity'),
+    cost: money('cost').notNull().default(0),
+    notes: text('notes'),
+    recordedBy: userRef('recorded_by'),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    unique('treatment_doses_tenant_id_key').on(t.tenantId, t.id),
+    index('treatment_doses_treatment_idx').on(t.tenantId, t.treatmentId, t.id),
+    foreignKey({
+      name: 'treatment_doses_treatment_fk',
+      columns: [t.tenantId, t.treatmentId],
+      foreignColumns: [livestockTreatments.tenantId, livestockTreatments.id],
+    }),
+    foreignKey({
+      name: 'treatment_doses_variant_fk',
+      columns: [t.tenantId, t.variantId],
+      foreignColumns: [productVariants.tenantId, productVariants.id],
+    }),
+    check(
+      'treatment_doses_stock_check',
+      sql`((${t.variantId} is null) = (${t.quantity} is null)) and (${t.quantity} is null or ${t.quantity} > 0)
+        and ${t.cost} >= 0 and (${t.variantId} is not null or ${t.cost} = 0)`,
+    ),
   ],
 );

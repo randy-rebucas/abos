@@ -14,6 +14,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import Link from 'next/link';
 import { useParams } from 'next/navigation';
 import { useState } from 'react';
+import { BatchHealth } from '@/components/batch-health';
 import { BatchStatusBadge } from '@/components/batch-status';
 import { FormShell } from '@/components/customer-form';
 import { StatusBadge } from '@/components/status-badge';
@@ -135,6 +136,8 @@ export default function BatchPage() {
             </Table>
           )}
         </Card>
+
+        <BatchHealth batch={b} />
 
         <MortalityForm batch={b} onRecorded={refresh} />
 

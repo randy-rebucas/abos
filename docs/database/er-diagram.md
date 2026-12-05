@@ -278,7 +278,7 @@ Later milestones add pair compatibility rules, diseases and care guides (Milesto
 
 ## 4. Livestock, tanks, health and breeding
 
-Built in Milestone 6a: `tanks`, `livestock_settings`, `quarantine_policies`, `livestock_batches`, `livestock_positions`, `livestock_items`, `livestock_movements`, `livestock_mortalities`, `livestock_status_events` (ADR-027). Milestone 6b added `livestock_transfers` and `livestock_write_downs`, and livestock references on purchase order, goods receipt, sale, return and POS exception lines (ADR-029). The rest is the plan for Milestones 7 and 12.
+Built in Milestone 6a: `tanks`, `livestock_settings`, `quarantine_policies`, `livestock_batches`, `livestock_positions`, `livestock_items`, `livestock_movements`, `livestock_mortalities`, `livestock_status_events` (ADR-027). Milestone 6b added `livestock_transfers` and `livestock_write_downs`, and livestock references on purchase order, goods receipt, sale, return and POS exception lines (ADR-029). Milestone 7a added water profiles (global, curated like species), tank overrides, water tests and readings, maintenance schedules and logs, health observations, treatments, treatment batches and doses (ADR-030). Breeding (7b) and device alerts (12) are still the plan.
 
 ```mermaid
 erDiagram
@@ -296,10 +296,19 @@ erDiagram
   livestock_batches ||--o{ livestock_write_downs : "written down"
   goods_receipt_lines |o--o| livestock_batches : "creates"
   sale_lines }o--o| livestock_batches : "sold from"
-  livestock_batches ||--o{ livestock_health_records : "health (M7)"
-  tank_systems ||--o{ tanks : "shared water (M7)"
-  tanks ||--o{ water_parameter_readings : "readings (M7)"
-  tanks ||--o{ tank_maintenance : "maintained (M7)"
+  water_profiles ||--o{ tanks : "aquarium type (7a)"
+  water_profiles ||--o{ water_profile_citations : "sourced by"
+  tanks ||--o{ tank_parameter_ranges : "overrides"
+  tanks ||--o{ water_tests : "tested"
+  water_tests ||--|{ water_readings : values
+  tanks ||--o{ tank_maintenance_schedules : planned
+  tank_maintenance_schedules ||--o{ tank_maintenance_logs : completed
+  tank_maintenance_logs |o--o| water_tests : "readings taken"
+  livestock_batches ||--o{ health_observations : observed
+  livestock_treatments ||--|{ treatment_batches : covers
+  livestock_batches ||--o{ treatment_batches : treated
+  livestock_treatments ||--o{ treatment_doses : given
+  treatment_doses }o--o| product_variants : "from stock"
   tanks ||--o{ tank_alerts : "alerts (M7, M12)"
   breeding_pairs ||--o{ breeding_events : spawns
   breeding_events ||--o{ fry_batches : produces
@@ -420,17 +429,40 @@ erDiagram
     text system_group
     text status "active|retired"
   }
-  water_parameter_readings {
+  water_tests {
     uuid id PK
     uuid tenant_id FK
     uuid tank_id FK
+    timestamptz measured_at
+    text method "test_strip|liquid_kit|meter|sensor|lab"
+    text source "manual|maintenance (device: M12)"
+    timestamptz voided_at
+  }
+  water_readings {
+    uuid id PK
+    uuid test_id FK
     text parameter
     numeric value
-    text unit
-    text method
-    text source "manual|service|device"
-    uuid device_id
-    timestamptz measured_at
+    numeric range_min "as judged"
+    numeric range_max
+    text evaluation "in_range|low|high|no_reference"
+  }
+  livestock_treatments {
+    uuid id PK
+    text number UK "TR-000001"
+    uuid warehouse_id FK
+    uuid tank_id "whole tank"
+    text status "active|closed"
+    text outcome
+  }
+  treatment_doses {
+    uuid id PK
+    uuid treatment_id FK
+    text medication
+    text amount "as given"
+    uuid variant_id "from stock"
+    numeric quantity
+    bigint cost
   }
   fry_batches {
     uuid id PK

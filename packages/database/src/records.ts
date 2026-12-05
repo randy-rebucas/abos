@@ -220,6 +220,24 @@ export interface EventPayloads {
     quantity: number;
     value: number;
   };
+  // Aquatic care (Milestone 7a).
+  'water_profile.published': { profileId: string; version: number };
+  /** A person recorded values outside the tank's effective range (never from one sensor reading). */
+  'water.out_of_range': {
+    tankId: string;
+    testId: string;
+    values: { parameter: string; value: number; evaluation: string }[];
+  };
+  'tank.maintenance_recorded': { logId: string; tankId: string; task: string; scheduleId: string | null };
+  'health.observation_recorded': {
+    observationId: string;
+    batchId: string;
+    severity: string;
+    symptoms: string[];
+  };
+  'health.treatment_started': { treatmentId: string; batchIds: string[]; tankId: string | null };
+  'health.dose_recorded': { treatmentId: string; doseId: string; cost: number };
+  'health.treatment_closed': { treatmentId: string; outcome: string };
 }
 
 export type EventType = keyof EventPayloads;

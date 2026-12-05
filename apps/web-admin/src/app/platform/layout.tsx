@@ -11,6 +11,7 @@ import {
   LifeBuoy,
   ScrollText,
   ShieldCheck,
+  Waves,
 } from 'lucide-react';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
@@ -33,6 +34,12 @@ const ITEMS = [
     label: 'Species knowledge',
     href: '/platform/species',
     icon: Fish,
+    permission: 'platform.knowledge.manage',
+  },
+  {
+    label: 'Water profiles',
+    href: '/platform/water-profiles',
+    icon: Waves,
     permission: 'platform.knowledge.manage',
   },
   { label: 'Sources', href: '/platform/sources', icon: BookOpen, permission: 'platform.knowledge.manage' },

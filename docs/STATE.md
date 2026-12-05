@@ -4,7 +4,7 @@ Where the build stands, so work can resume in any session. Update this file at t
 
 - **Spec:** [spec/abos-spec.md](spec/abos-spec.md) (verbatim from the owner). Interpretations and gaps: [spec/spec-notes.md](spec/spec-notes.md).
 - **Plan:** [architecture/roadmap.md](architecture/roadmap.md), milestone by milestone.
-- **Last updated:** 2026-12-05, Milestone 6b (livestock trade) done. Next: Milestone 7 (see the roadmap); confirm its open decisions first.
+- **Last updated:** 2026-12-05, Milestone 7a (aquatic care) done. Next: Milestone 7b (breeding); its release-status and broodstock decisions are confirmed, confirm anything else it needs first.
 
 ## Milestone status
 
@@ -21,7 +21,8 @@ Where the build stands, so work can resume in any session. Update this file at t
 | 5c | Finance: reports | Done (2026-12-05) |
 | 6a | Livestock core and species knowledge | Done (2026-12-05) |
 | 6b | Livestock trade | Done (2026-12-05) |
-| 7–13 | See roadmap | Not started |
+| 7a | Aquatic care: water, maintenance, health | Done (2026-12-05) |
+| 7b–13 | See roadmap | Not started |
 
 ## Decisions confirmed
 
@@ -44,6 +45,7 @@ Where the build stands, so work can resume in any session. Update this file at t
 | 2026-12-05 | Milestone 5c reports: basic reports (every plan, `reports.basic`) are P&L, balance sheet, sales summary and VAT summary; advanced reports (Professional and up, `reports.advanced`) are cash flow, branch profitability and period comparisons. Cash flow uses the direct method (money in and out of cash, bank and e-wallet accounts grouped by cause). Branch profitability shows overheads without a branch in an "Unassigned" column, with an optional spread over branches by share of sales. Statements can compare with the previous period and the same period last year; every report downloads as CSV and has a print layout (browser Save as PDF). |
 | 2026-12-05 | D-5: both mortality policies, chosen per tenant; new tenants default to **expense as loss** (the owner confirms with an accountant). D-8: Milestone 6 builds the species knowledge structure and control-plane curation tools with a source on every fact; **nothing is seeded**, and shops can list species before they are curated. Milestone 6 is split: 6a species (global and tenant listings), tanks, batches and the livestock ledger, quarantine and status, mortality with costing and journals, individual animals; 6b receiving livestock on POs and goods receipts, livestock on the POS (online and offline), tank transfers and write-downs. Quarantine is required by default (14 days, per tenant and species group), waivable per species group; early release needs a permission and a reason. |
 | 2026-12-05 | Milestone 6b: dead-on-arrival heads never enter stock; they are recorded on the receipt line as a supplier claim (shown on supplier performance) and only live heads are valued. The POS takes the oldest saleable batch at the branch (FIFO) and the cashier may choose another batch or tank; quarantined, on-hold and sick batches are never offered. Offline tills sell livestock from their last-synced saleable batches; on sync, lines whose batch is no longer saleable or lacks heads go to the reconciliation queue. Livestock returns refund the customer but never restock saleable stock: the cost is booked as a loss, and a returned live animal may optionally go into a new quarantine batch. |
+| 2026-12-05 | Milestone 7 is split: 7a aquatic care (tank systems, water readings with effective safe ranges, maintenance schedules and logs, health records and treatments); 7b breeding (pairs, events, eggs and fry stages, growth and feeding, release into stock with a cost pool). Safe ranges: the intersection of curated species ranges, narrowed by aquarium-type profiles that platform knowledge staff publish with a citation per range, overridable per tank; nothing is seeded, and without data a reading shows "no reference range". A treatment may consume a stocked product (an inventory movement) whose cost goes into the batch cost pool; starting a treatment puts the batch in `sick`; ABOS gives no dosing advice. Bred offspring are released as saleable by default (a tenant setting can require quarantine); broodstock is never offered at the POS. |
 ## Open decisions
 
 Each lists the recommended default. Confirm or change it before the milestone that needs it.
@@ -435,6 +437,49 @@ Known limits:
 - The new screens were typechecked and built but not clicked through in a browser.
 - The dev database got the corrected `app_post_livestock` by hand, because 0021 was edited before commit. A fresh `pnpm db:reset` gives the same result.
 
+## Milestone 7a: aquatic care (2026-12-05)
+
+Built (ADR-030; migrations 0023 and 0024):
+
+- **Water profiles** (global knowledge, control plane `/platform/water-profiles`): curated like species, with a source per range before publishing and versions in `knowledge_versions`. A tank points at a published profile (`profileId`).
+- **Effective ranges** (`GET /tanks/{id}/water`): species ∩ profile per parameter, a conflict flag when they do not overlap, per-tank overrides (`PUT /tanks/{id}/water-ranges`, `tanks.manage`), and the latest values judged now. Without knowledge there is no reference range.
+- **Water tests** (`tanks.maintain`): several parameters at once, optionally on every tank of the system group. Readings are stored with their range and evaluation; values out of range emit `water.out_of_range`; a test can be voided once.
+- **Maintenance:** schedules (`tanks.manage`), work records (`tanks.maintain`) that move the schedule, voids that move it back, a due list, and readings taken with the work.
+- **Health** (feature `health`; `health.read`, `health.record`, `health.treat`):
+  - Observations (`HO-`).
+  - Treatments (`TR-`) of batches or a whole tank put them in `sick`; a batch has at most one active treatment.
+  - Doses are recorded as given. From stock they post through `app_post_movement` (`treatment_use`) and `app_post_livestock` (`treatment_cost`, split by live heads), with a journal Dr 1220, Cr inventory (source `treatment_dose`).
+  - Closing records the outcome and returns batches to their previous status.
+- **Insights:** `GET /health/mortality-analysis` and `GET /care/overview`.
+- **Web-admin** (built by a sub-agent; typechecked and built): tank detail with water and maintenance tabs; the Care area (overview, observations, treatments with doses and close, mortality analysis); a health card on batch pages; water profiles in the control plane.
+- Members with only `tanks.maintain` can now read tanks.
+
+Checked:
+
+- `pnpm test`: 287 tests pass (contracts 7, security 4, database 32, API 234, worker 5, bridge 5).
+- New `apps/api/test/care.test.ts` (14 tests):
+  - Profile citations and drafts.
+  - Ranges by intersection, conflict and override; tanks without knowledge.
+  - System-group tests, out-of-range events and voids.
+  - Maintenance moving and restoring schedules.
+  - Observations; treating a whole tank.
+  - Doses into the cost pool with an exact split and journal; a dose beyond stock is refused.
+  - Deaths since the start, and closing.
+  - Mortality analysis, care overview, permissions and another tenant.
+- Both ledgers match their movements after the dose steps.
+- `pnpm typecheck`, `pnpm depcheck` and the web build pass. depcheck has a new rule: aquatic-health does not use pos, procurement, imports, crm or platform.
+- Prettier is clean, and `docs/api/openapi.json` was regenerated.
+- Two tests were updated: support access now includes `health.read`.
+
+Known limits:
+
+- Doses cannot be voided; correct a mistake with a stock adjustment and a write-down.
+- Observations have no photos, and there are no custom water parameters.
+- Events (out of range, severe observations) are emitted but not delivered until notifications exist. There is no overdue-maintenance event (no scheduler yet).
+- A treatment links its observation to the batch's observation list; there is no single-observation page.
+- Batch pickers in the Care screens need `livestock.read`.
+- The new screens were typechecked and built but not clicked through in a browser.
+
 ## Environment facts (checked 2026-12-04)
 
 - To run: see "Commands" in [../CLAUDE.md](../CLAUDE.md). Docker Desktop must be running.
@@ -456,3 +501,4 @@ Known limits:
 | 2026-12-05 | Milestone 5c finance reports (basic/advanced by plan; direct cash flow; unassigned overheads with optional spread; comparisons, CSV and print) | Code above, 242 tests pass; commit "Milestone 5c: finance reports" |
 | 2026-12-05 | Milestone 6a livestock core (D-5 both policies, default expense; D-8 curation tools, no seed; Milestone 6 split; quarantine required, waivable per group) | Code above, 262 tests pass; commit "Milestone 6a: livestock core and species knowledge" |
 | 2026-12-05 | Milestone 6b livestock trade (DOA as a supplier claim; FIFO with override; offline reconciliation; returns refunded, optional requarantine) | Code above, 273 tests pass; commit "Milestone 6b: livestock trade" |
+| 2026-12-05 | Milestone 7a aquatic care (Milestone 7 split 7a/7b; type profiles plus per-tank overrides; doses from stock into the cost pool; bred stock saleable by default for 7b) | Code above, 287 tests pass; commit "Milestone 7a: aquatic care" |

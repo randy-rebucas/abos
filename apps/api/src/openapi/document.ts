@@ -26,6 +26,7 @@ export interface RouteDoc {
     | 'customers'
     | 'finance'
     | 'livestock'
+    | 'care'
     | 'platform'
     | 'system';
   /**
@@ -1797,7 +1798,7 @@ ROUTES.push(
     response: c.species,
   }),
   tk('get', '/tanks', 'Tanks, with the livestock in them', {
-    permission: ['tanks.read', 'tanks.manage'],
+    permission: ['tanks.read', 'tanks.manage', 'tanks.maintain'],
     query: c.tankQuery,
     response: c.tankList,
   }),
@@ -1806,7 +1807,10 @@ ROUTES.push(
     body: c.createTankRequest,
     response: c.tank,
   }),
-  tk('get', '/tanks/{id}', 'A tank', { permission: ['tanks.read', 'tanks.manage'], response: c.tank }),
+  tk('get', '/tanks/{id}', 'A tank', {
+    permission: ['tanks.read', 'tanks.manage', 'tanks.maintain'],
+    response: c.tank,
+  }),
   tk('patch', '/tanks/{id}', 'Edit or retire a tank (retired only when empty)', {
     permission: 'tanks.manage',
     body: c.updateTankRequest,
@@ -1981,6 +1985,185 @@ ROUTES.push(
   }),
 );
 
+// Milestone 7a: aquatic care -------------------------------------------------------------------------
+const care = route('care', 'tanks');
+const hl = route('care', 'health');
+const T_READ = ['tanks.read', 'tanks.manage', 'tanks.maintain'] as const;
+const H_READ = ['health.read', 'health.record', 'health.treat'] as const;
+
+ROUTES.push(
+  care('get', '/water-profiles', 'Published aquarium-type water profiles', {
+    permission: T_READ,
+    response: c.waterProfileList,
+  }),
+  care('get', '/water-profiles/{id}', 'A published water profile, with its sources', {
+    permission: T_READ,
+    response: c.waterProfile,
+  }),
+  care(
+    'get',
+    '/tanks/{id}/water',
+    "A tank's effective safe ranges, where they come from, and the latest values",
+    {
+      permission: T_READ,
+      response: c.tankWater,
+    },
+  ),
+  care('put', '/tanks/{id}/water-ranges', "Replace the tank's own safe ranges (overrides)", {
+    permission: 'tanks.manage',
+    body: c.setTankRangesRequest,
+    response: c.tankWater,
+  }),
+  care(
+    'post',
+    '/tanks/{id}/water-tests',
+    'Record a water test (optionally on every tank of its system group)',
+    {
+      permission: 'tanks.maintain',
+      body: c.recordWaterTestRequest,
+      response: c.waterTestList,
+    },
+  ),
+  care('get', '/tanks/{id}/water-tests', 'Water tests of a tank, newest first', {
+    permission: T_READ,
+    query: c.waterTestQuery,
+    response: c.waterTestPage,
+  }),
+  care('get', '/water-tests/{id}', 'A water test', { permission: T_READ, response: c.waterTest }),
+  care('post', '/water-tests/{id}/void', 'Void a water test entered by mistake', {
+    permission: 'tanks.maintain',
+    body: c.voidRequest,
+    response: c.waterTest,
+  }),
+  care('get', '/tanks/{id}/maintenance-schedules', 'Maintenance schedules of a tank', {
+    permission: T_READ,
+    response: c.maintenanceScheduleList,
+  }),
+  care('post', '/tanks/{id}/maintenance-schedules', 'Plan a recurring maintenance task', {
+    permission: 'tanks.manage',
+    body: c.createMaintenanceScheduleRequest,
+    response: c.maintenanceSchedule,
+  }),
+  care('get', '/maintenance-schedules/due', 'Maintenance due within a number of days, overdue first', {
+    permission: T_READ,
+    query: c.maintenanceDueQuery,
+    response: c.maintenanceScheduleList,
+  }),
+  care('patch', '/maintenance-schedules/{id}', 'Edit, pause or resume a maintenance schedule', {
+    permission: 'tanks.manage',
+    body: c.updateMaintenanceScheduleRequest,
+    response: c.maintenanceSchedule,
+  }),
+  care('post', '/tanks/{id}/maintenance', 'Record maintenance done (completes a schedule when named)', {
+    permission: 'tanks.maintain',
+    body: c.recordMaintenanceRequest,
+    response: c.maintenanceLog,
+  }),
+  care('get', '/tanks/{id}/maintenance', 'Maintenance history of a tank, newest first', {
+    permission: T_READ,
+    query: c.maintenanceLogQuery,
+    response: c.maintenanceLogPage,
+  }),
+  care('post', '/tank-maintenance/{id}/void', 'Void maintenance entered by mistake', {
+    permission: 'tanks.maintain',
+    body: c.voidRequest,
+    response: c.maintenanceLog,
+  }),
+  care('get', '/care/overview', 'Tanks out of range, maintenance due, treatments and sick batches', {
+    permission: [...T_READ, ...H_READ],
+    query: c.careOverviewQuery,
+    response: c.careOverview,
+  }),
+  hl(
+    'post',
+    '/health/observations',
+    'Record health signs seen on a batch (an observation, not a diagnosis)',
+    {
+      permission: 'health.record',
+      body: c.recordObservationRequest,
+      response: c.observation,
+    },
+  ),
+  hl('get', '/health/observations', 'Health observations, newest first', {
+    permission: H_READ,
+    query: c.observationQuery,
+    response: c.observationPage,
+  }),
+  hl('get', '/health/observations/{id}', 'A health observation', {
+    permission: H_READ,
+    response: c.observation,
+  }),
+  hl('post', '/health/treatments', 'Start a treatment of batches or a whole tank (puts them in sick)', {
+    permission: 'health.treat',
+    idempotent: true,
+    body: c.startTreatmentRequest,
+    response: c.treatment,
+  }),
+  hl('get', '/health/treatments', 'Treatments, newest first', {
+    permission: H_READ,
+    query: c.treatmentQuery,
+    response: c.treatmentPage,
+  }),
+  hl('get', '/health/treatments/{id}', 'A treatment with its batches and doses', {
+    permission: H_READ,
+    response: c.treatment,
+  }),
+  hl(
+    'post',
+    '/health/treatments/{id}/doses',
+    'Record a dose; from stock, its cost goes into the treated batches',
+    {
+      permission: 'health.treat',
+      idempotent: true,
+      body: c.addDoseRequest,
+      response: c.treatment,
+    },
+  ),
+  hl('post', '/health/treatments/{id}/close', 'Close a treatment with its outcome', {
+    permission: 'health.treat',
+    idempotent: true,
+    body: c.closeTreatmentRequest,
+    response: c.treatment,
+  }),
+  hl('get', '/health/mortality-analysis', 'Deaths and their cost by cause, listing and tank', {
+    permission: [...H_READ, 'livestock.read'],
+    query: c.mortalityAnalysisQuery,
+    response: c.mortalityAnalysis,
+  }),
+  plat('get', '/platform/water-profiles', 'Water profiles, drafts included', {
+    permission: 'platform.knowledge.manage',
+    response: c.waterProfileRecordList,
+  }),
+  plat('post', '/platform/water-profiles', 'Create a water profile (draft)', {
+    permission: 'platform.knowledge.manage',
+    body: c.createWaterProfileRequest,
+    response: c.waterProfileRecord,
+  }),
+  plat('get', '/platform/water-profiles/{id}', 'A water profile, working copy', {
+    permission: 'platform.knowledge.manage',
+    response: c.waterProfileRecord,
+  }),
+  plat('patch', '/platform/water-profiles/{id}', 'Edit a water profile', {
+    permission: 'platform.knowledge.manage',
+    body: c.updateWaterProfileRequest,
+    response: c.waterProfileRecord,
+  }),
+  plat(
+    'post',
+    '/platform/water-profiles/{id}/publish',
+    'Publish a water profile (every range needs a source)',
+    {
+      permission: 'platform.knowledge.publish',
+      body: c.publishSpeciesRequest,
+      response: c.waterProfileRecord,
+    },
+  ),
+  plat('post', '/platform/water-profiles/{id}/archive', 'Archive a published water profile', {
+    permission: 'platform.knowledge.publish',
+    response: c.waterProfileRecord,
+  }),
+);
+
 function queryParams(s: z.ZodType) {
   const json = schema(s, 'input') as { properties?: Record<string, unknown>; required?: string[] };
   return Object.entries(json.properties ?? {}).map(([name, sch]) => ({
@@ -2074,7 +2257,7 @@ export function buildOpenApiDocument() {
     info: {
       title: 'ABOS API',
       version: '1.0.0',
-      description: 'Aquatic Business Operating System. Milestone 6a: livestock core and species knowledge.',
+      description: 'Aquatic Business Operating System. Milestone 7a: aquatic care.',
     },
     servers: [{ url: '/api/v1' }],
     components: { securitySchemes: { bearer: { type: 'http', scheme: 'bearer', bearerFormat: 'JWT' } } },

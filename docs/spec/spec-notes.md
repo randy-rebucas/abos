@@ -10,6 +10,12 @@
 | §3.1 POS in Phase 2, livestock in Phase 3 (§18) | Phase 2 POS sells products and services; livestock lines arrive in Phase 3 with batches. The sale-line model allows both from the start | domain-model §2 |
 | §3.11 "configurable costing methods" | Weighted average for products (FIFO optional); livestock cost pool per batch with two mortality policies | domain-model §5 |
 | §3.4 species-specific thresholds | Effective tank range = intersection of stocked species' ranges, narrowed by aquarium type, overridable per tank | domain-model §8 |
+| §3.4 aquarium-type profiles | Global water profiles curated by platform knowledge staff with a source per range; nothing seeded; no reference range without knowledge | ADR-030 |
+| §3.4 configurable parameters | A fixed catalogue of the 11 listed parameters with fixed units; a tank uses any of them. Custom parameters are not supported yet | ADR-030 |
+| §3.4 tank systems | A tank's system group (shared sump); one water test can be recorded on every tank of the group | ADR-030 |
+| §3.5 health assessments, symptoms | Observations from a fixed list of visible signs with severity and notes; never a diagnosis | ADR-030 |
+| §3.5 treatment and medication records | Treatments of batches or a tank; doses as given (no dosing advice); a dose from stock adds its cost to the batches | ADR-030 |
+| §3.5 health alerts | Care overview and outbox events (out-of-range water, severe observations); delivery to people comes with notifications | ADR-030 |
 | §11 customer data stays private | Customer app data is owned by the customer and shared to shops by grant | ADR-008 |
 | §4.3 compatibility engine | Deterministic rules decide the verdict; the LLM only explains | ai-and-safety §3 |
 | §15 separate control plane | A protected area of web-admin with its own API surface, at first | ADR-006 |

@@ -126,7 +126,20 @@ export const PERMISSIONS = {
   'livestock.mortality.record': { module: 'livestock', description: 'Record animals that died' },
   'livestock.transfer': { module: 'livestock', description: 'Move animals between tanks' },
   'tanks.read': { module: 'tanks', description: 'See tanks and the livestock in them' },
-  'tanks.manage': { module: 'tanks', description: 'Create, edit and retire tanks' },
+  'tanks.manage': {
+    module: 'tanks',
+    description: 'Create, edit and retire tanks, set their water profile and ranges, and plan maintenance',
+  },
+  'tanks.maintain': { module: 'tanks', description: 'Record water tests and tank maintenance' },
+  'health.read': {
+    module: 'health',
+    description: 'See health observations, treatments and mortality analysis',
+  },
+  'health.record': { module: 'health', description: 'Record health observations' },
+  'health.treat': {
+    module: 'health',
+    description: 'Start and close treatments and record doses, including medication taken from stock',
+  },
 } as const satisfies Record<string, { module: string; description: string }>;
 
 export type Permission = keyof typeof PERMISSIONS;
@@ -192,6 +205,10 @@ export const SYSTEM_ROLES = {
       'livestock.transfer',
       'tanks.read',
       'tanks.manage',
+      'tanks.maintain',
+      'health.read',
+      'health.record',
+      'health.treat',
     ],
   },
   branch_manager: {
@@ -222,6 +239,9 @@ export const SYSTEM_ROLES = {
       'livestock.mortality.record',
       'livestock.transfer',
       'tanks.read',
+      'tanks.maintain',
+      'health.read',
+      'health.record',
     ],
   },
   cashier: { name: 'Cashier', description: 'Sells at the POS', permissions: ['pos.sell'] },
@@ -257,12 +277,23 @@ export const SYSTEM_ROLES = {
       'livestock.transfer',
       'tanks.read',
       'tanks.manage',
+      'tanks.maintain',
+      'health.read',
+      'health.record',
+      'health.treat',
     ],
   },
   technician: {
     name: 'Aquatic technician',
     description: 'Carries out aquarium services',
-    permissions: ['tanks.read', 'livestock.read', 'livestock.transfer'],
+    permissions: [
+      'tanks.read',
+      'livestock.read',
+      'livestock.transfer',
+      'tanks.maintain',
+      'health.read',
+      'health.record',
+    ],
   },
   breeder: {
     name: 'Breeder',
@@ -273,6 +304,9 @@ export const SYSTEM_ROLES = {
       'livestock.mortality.record',
       'livestock.transfer',
       'tanks.read',
+      'tanks.maintain',
+      'health.read',
+      'health.record',
     ],
   },
   accountant: {

@@ -162,6 +162,20 @@
       "when": 1796451516336,
       "tag": "0022_livestock_exceptions",
       "breakpoints": true
+    },
+    {
+      "idx": 23,
+      "version": "7",
+      "when": 1796453495230,
+      "tag": "0023_care",
+      "breakpoints": true
+    },
+    {
+      "idx": 24,
+      "version": "7",
+      "when": 1796453521157,
+      "tag": "0024_care_security",
+      "breakpoints": true
     }
   ]
 }

@@ -812,3 +812,33 @@ export async function postLivestockWriteDown(tx: Tx, ctx: Ctx, writeDownId: stri
     ],
   });
 }
+
+/**
+ * A treatment dose taken from stock (Milestone 7a): the medication's value leaves product inventory
+ * and joins the treated batches' cost pool in livestock inventory.
+ */
+export async function postTreatmentDose(tx: Tx, ctx: Ctx, doseId: string): Promise<void> {
+  const rows = await tx.execute<{
+    number: string;
+    warehouse_id: string;
+    given_at: string;
+    treatment_id: string;
+  }>(sql`
+    select t.number, t.warehouse_id, d.given_at, d.treatment_id from treatment_doses d
+    join livestock_treatments t on t.id = d.treatment_id
+    where d.tenant_id = ${ctx.tenantId}::uuid and d.id = ${doseId}::uuid`);
+  const d = rows[0]!;
+  const used = await tx.execute<{ v: string }>(sql`
+    select coalesce(sum(m.value), 0) as v from inventory_movements m
+    where m.tenant_id = ${ctx.tenantId}::uuid and m.source_type = 'livestock_treatment'
+      and m.source_id = ${d.treatment_id}::uuid and m.source_line_id = ${doseId}::uuid and m.type = 'treatment_use'`);
+  const value = -Number(used[0]!.v);
+  const branchId = await warehouseBranch(tx, ctx, d.warehouse_id);
+  await postJournal(tx, {
+    sourceType: 'treatment_dose',
+    sourceId: doseId,
+    date: await businessDate(tx, ctx, d.given_at, branchId),
+    memo: `${d.number} medication`,
+    lines: [dr('livestock_inventory', value, { branchId }), cr('inventory', value, { branchId })],
+  });
+}

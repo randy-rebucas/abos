@@ -263,7 +263,8 @@ export class PlatformKnowledgeService {
       created_at: string;
       updated_at: string;
     }>(sql`
-      select k.*, (select count(*) from species_citations c where c.source_id = k.id) as citations
+      select k.*, (select count(*) from species_citations c where c.source_id = k.id)
+        + (select count(*) from water_profile_citations c where c.source_id = k.id) as citations
       from knowledge_sources k
       ${id ? sql`where k.id = ${id}::uuid` : sql``}
       order by lower(k.title), k.id`);

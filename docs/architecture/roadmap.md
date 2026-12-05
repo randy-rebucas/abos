@@ -15,7 +15,8 @@ The spec's seven phases (spec §18), split into milestones that each end in work
 | 5c | Finance: reports | 2 | P&L, balance sheet, cash flow, branch profitability, sales and VAT summaries | M5b |
 | 6a | Livestock core | 3 | Global species knowledge (structure and curation tools), species listings, tanks, livestock batches and ledger, quarantine, mortality with costing, individual animals | M5, D-5, D-8 |
 | 6b | Livestock trade | 3 | Receiving livestock on POs with inspection and dead-on-arrival, livestock on the POS (online and offline), tank transfers, write-downs | M6a |
-| 7 | Aquatic care | 3 | Water readings and effective thresholds, maintenance schedules, health records and treatments, breeding pairs, events, fry batches and release | M6a |
+| 7a | Aquatic care | 3 | Water profiles and effective ranges, water tests, maintenance schedules, health observations, treatments with medication costing, mortality analysis, care overview | M6b |
+| 7b | Breeding | 3 | Breeding pairs, events, eggs and fry stages, growth and feeding, transfers, release into stock with a cost pool | M7a |
 | 8 | AI foundation | 4 | Model gateway, metering, proposals, retrieval, evaluation runner, fish identification, compatibility engine | M7, D-7 |
 | 9 | AI assistants | 4 | Care assistant, health assistant, aquarium consultant, business assistant over analytics read models | M8 |
 | 10 | Customer ecosystem | 5 | Customer mobile app, owned aquariums and share grants, reminders, notifications, loyalty in the app | M9 |
@@ -191,3 +192,18 @@ Decisions confirmed with the owner on 2026-12-05: dead-on-arrival heads are a su
 
 - Livestock cannot be returned to suppliers yet; DOA claims are recorded but do not produce debit notes.
 - Shipments and acclimation times on the receipt line were not added; inspection notes and condition cover them for now.
+
+## Milestone 7a: aquatic care (done 2026-12-05)
+
+Decisions confirmed with the owner on 2026-12-05: Milestone 7 is split into 7a (care) and 7b (breeding); safe ranges come from published species and aquarium-type profiles (platform knowledge, a source per range), overridable per tank, and nothing is seeded; a treatment dose from stock adds its cost to the treated batches; bred offspring will be released saleable by default (7b).
+
+1. **Water (ADR-030):** water profiles curated in the control plane; a tank's effective ranges with their sources and conflicts; per-tank overrides; water tests (one tank or its whole system group) judged and stored with their ranges; out-of-range events.
+2. **Maintenance:** recurring schedules, work records that move them, voids that move them back, due and overdue lists.
+3. **Health:** observations; treatments of batches or a tank (sick while treated, back to their previous status when closed); doses from stock into the batch cost pool with a journal; mortality analysis; the care overview.
+4. **Web-admin:** tank detail with water and maintenance, the care area, treatments and doses, mortality analysis, water profiles in the control plane.
+
+### What changed from this plan
+
+- Breeding moved to Milestone 7b.
+- "Tank systems" stay the tank's system group name; a water test can cover the whole group.
+- Doses cannot be voided; observations have no photos (AI photo analysis comes in Milestone 8).

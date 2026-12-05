@@ -46,6 +46,7 @@ export const SOURCE_LABELS: Record<JournalSourceType, string> = {
   livestock_batch: 'Opening livestock',
   livestock_mortality: 'Livestock mortality',
   livestock_write_down: 'Livestock write-down',
+  treatment_dose: 'Treatment medication',
 };
 
 export const SUPPLIER_METHOD_LABELS: Record<SupplierPaymentMethod, string> = {
@@ -226,6 +227,9 @@ export function journalSourceHref(
       return id && `/livestock/mortality/${id}`;
     case 'livestock_write_down':
       return id && `/livestock/write-downs/${id}`;
+    // A dose has no page of its own (the treatment is not on the entry).
+    case 'treatment_dose':
+      return null;
     case 'manual':
       return null;
   }

@@ -34,6 +34,13 @@ import {
 } from './livestock/moves.js';
 import { LivestockSettingsController, LivestockSettingsService } from './livestock/settings.js';
 import { TanksController, TanksService } from './tanks/tanks.js';
+import { WaterController, WaterService } from './tanks/water.js';
+import { MaintenanceController, MaintenanceService } from './tanks/maintenance.js';
+import { WaterProfilesController, WaterProfilesService } from './knowledge/water-profiles.js';
+import { PlatformWaterProfilesController, PlatformWaterProfilesService } from './platform/water-profiles.js';
+import { ObservationsController, ObservationsService } from './aquatic-health/observations.js';
+import { TreatmentsController, TreatmentsService } from './aquatic-health/treatments.js';
+import { CareInsightsController, CareInsightsService } from './aquatic-health/insights.js';
 import { PlatformKnowledgeController, PlatformKnowledgeService } from './platform/knowledge.js';
 import { AdjustmentsController, AdjustmentsService } from './inventory/adjustments.js';
 import { CountsController, CountsService } from './inventory/counts.js';
@@ -130,6 +137,12 @@ class AppModule {
         ReportsController,
         SpeciesController,
         TanksController,
+        WaterController,
+        MaintenanceController,
+        WaterProfilesController,
+        ObservationsController,
+        TreatmentsController,
+        CareInsightsController,
         LivestockSettingsController,
         ListingsController,
         BatchesController,
@@ -152,6 +165,7 @@ class AppModule {
         PlatformPlansController,
         SupportAccessController,
         PlatformKnowledgeController,
+        PlatformWaterProfilesController,
       ],
       providers: [
         { provide: CONFIG, useValue: config },
@@ -192,6 +206,12 @@ class AppModule {
         ReportsService,
         SpeciesService,
         TanksService,
+        WaterService,
+        MaintenanceService,
+        WaterProfilesService,
+        ObservationsService,
+        TreatmentsService,
+        CareInsightsService,
         LivestockLedger,
         LivestockSettingsService,
         ListingsService,
@@ -217,6 +237,7 @@ class AppModule {
         PlatformPlansService,
         SupportAccessService,
         PlatformKnowledgeService,
+        PlatformWaterProfilesService,
         // Order matters: authentication first, then rate limits (which key on the user).
         { provide: APP_GUARD, useClass: AuthGuard },
         { provide: APP_GUARD, useClass: RateLimitGuard },

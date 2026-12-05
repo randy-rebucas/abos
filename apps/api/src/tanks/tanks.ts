@@ -9,7 +9,7 @@ import { type TenantCtx, TenantScope } from '../common/tenant-scope.js';
 import { ZodPipe } from '../common/zod.pipe.js';
 
 const TANKS = { feature: 'tanks' } as const;
-const READ = ['tanks.read', 'tanks.manage'] as const;
+const READ = ['tanks.read', 'tanks.manage', 'tanks.maintain'] as const;
 
 /**
  * Tanks (spec §3.4; Milestone 6a builds the register, Milestone 7 adds water readings and
@@ -39,10 +39,10 @@ export class TanksService {
         if (w[0].status !== 'active') throw new AppError('validation_failed', 'That warehouse is archived.');
         const rows = await tx.execute<{ id: string }>(sql`
           insert into tanks (tenant_id, warehouse_id, code, name, purpose, water_type, volume_liters, length_cm,
-                             width_cm, height_cm, system_group, notes)
+                             width_cm, height_cm, system_group, profile_id, notes)
           values (${ctx.tenantId}::uuid, ${input.warehouseId}::uuid, ${input.code}, ${input.name}, ${input.purpose},
                   ${input.waterType}, ${input.volumeLiters}, ${input.lengthCm}, ${input.widthCm}, ${input.heightCm},
-                  ${input.systemGroup}, ${input.notes})
+                  ${input.systemGroup}, ${input.profileId}::uuid, ${input.notes})
           returning id`);
         const id = rows[0]!.id;
         await appendAudit(tx, {
@@ -51,7 +51,12 @@ export class TanksService {
           action: 'tank.created',
           entityType: 'tank',
           entityId: id,
-          metadata: { code: input.code, warehouseId: input.warehouseId, purpose: input.purpose },
+          metadata: {
+            code: input.code,
+            warehouseId: input.warehouseId,
+            purpose: input.purpose,
+            profileId: input.profileId,
+          },
           ip: ctx.ip,
         });
         return this.one(tx, ctx, id);
@@ -78,6 +83,7 @@ export class TanksService {
           widthCm: 'width_cm',
           heightCm: 'height_cm',
           systemGroup: 'system_group',
+          profileId: 'profile_id',
           notes: 'notes',
           status: 'status',
         };
@@ -131,6 +137,8 @@ export async function loadTanks(
     width_cm: string | null;
     height_cm: string | null;
     system_group: string | null;
+    profile_id: string | null;
+    profile_name: string | null;
     status: Tank['status'];
     notes: string | null;
     heads: string;
@@ -138,10 +146,11 @@ export async function loadTanks(
     created_at: string;
     updated_at: string;
   }>(sql`
-    select t.*, w.code as warehouse_code, w.branch_id,
+    select t.*, w.code as warehouse_code, w.branch_id, wp.name as profile_name,
            coalesce(p.heads, 0) as heads, coalesce(p.batches, 0) as batches
     from tanks t
     join warehouses w on w.id = t.warehouse_id and w.tenant_id = t.tenant_id
+    left join water_profiles wp on wp.id = t.profile_id
     left join (select ps.tank_id, sum(ps.on_hand) as heads, count(*) filter (where ps.on_hand > 0) as batches
                from livestock_positions ps where ps.tenant_id = ${ctx.tenantId}::uuid and ps.tank_id is not null
                group by ps.tank_id) p on p.tank_id = t.id
@@ -166,6 +175,8 @@ export async function loadTanks(
     widthCm: n(r.width_cm),
     heightCm: n(r.height_cm),
     systemGroup: r.system_group,
+    profileId: r.profile_id,
+    profileName: r.profile_name,
     status: r.status,
     notes: r.notes,
     headCount: Number(r.heads),

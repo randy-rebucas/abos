@@ -172,6 +172,7 @@ export const JOURNAL_SOURCE_TYPES = [
   'livestock_batch',
   'livestock_mortality',
   'livestock_write_down',
+  'treatment_dose',
 ] as const;
 export const journalSourceType = z.enum(JOURNAL_SOURCE_TYPES);
 export type JournalSourceType = z.infer<typeof journalSourceType>;

@@ -95,6 +95,7 @@ export const LIVESTOCK_MOVEMENT_LABELS: Record<string, string> = {
   transfer_in: 'Moved into tank',
   write_down: 'Write-down',
   return_in: 'Customer return',
+  treatment_cost: 'Treatment cost',
 };
 
 /** The page of the document behind a livestock movement; null when there is none. */
@@ -114,6 +115,8 @@ export function livestockSourceHref(type: string, id: string): string | null {
       return `/livestock/write-downs/${id}`;
     case 'pos_exception':
       return '/pos/exceptions';
+    case 'livestock_treatment':
+      return `/care/treatments/${id}`;
     default:
       return null;
   }

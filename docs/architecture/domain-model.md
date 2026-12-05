@@ -132,6 +132,8 @@ Spec workflow A, as ABOS models it:
 - A **tank** belongs to a branch (shop tanks), a customer aquarium (service clients), or a breeding area. It has volume, dimensions, water type (freshwater, brackish, marine, reef) and a system group (several tanks on one sump share water).
 - Readings come from manual entry, a service visit, or a device. Each records its parameter, value, unit, method (test strip, liquid kit, meter, sensor), and source.
 - Thresholds are not global (spec §3.4). The effective safe range for a tank is the intersection of the ranges of the species stocked in it, from the knowledge base, narrowed by the aquarium-type profile, and overridable per tank. When the intersection is empty, the tank is flagged as an incompatible mix.
+- As built (Milestone 7a, ADR-030): the aquarium-type profile is a global water profile published by platform knowledge staff with a source per range; a tank points at one. An override replaces the knowledge range for its parameter. Without knowledge a value has "no reference range". A test is several readings taken together; it can cover every tank of the same system group. Readings keep the range they were judged against.
+- Treatments (ADR-030) put their batches in `sick` while they run. A dose from stock leaves product inventory and joins the treated batches' cost pools, split by live heads, so medication is part of what the animals cost.
 
 ## 9. Customer aquariums and data ownership
 
