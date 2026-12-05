@@ -292,9 +292,11 @@ describe('platform staff and support access', () => {
       'customers.read',
       'finance.read',
       'inventory.read',
+      'livestock.read',
       'members.read',
       'pos.read',
       'procurement.read',
+      'tanks.read',
     ]);
 
     // A grant cannot be extended, only ended; once ended, access is gone.

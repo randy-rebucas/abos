@@ -13,8 +13,9 @@ The spec's seven phases (spec §18), split into milestones that each end in work
 | 5a | Customers, loyalty and credit | 2 | Customers, loyalty points, customer accounts with credit limits and collections, wholesale price lists, customer import, customers on the POS | M4a |
 | 5b | Finance: the books | 2 | Chart of accounts, automatic journal posting, manual journals and the month lock, expenses, supplier payments and payables aging, trial balance and account ledgers | M5a |
 | 5c | Finance: reports | 2 | P&L, balance sheet, cash flow, branch profitability, sales and VAT summaries | M5b |
-| 6 | Livestock core | 3 | Global species knowledge (structure and curation tools), species listings, tanks, livestock batches and ledger, receiving with inspection, quarantine, mortality with costing, livestock on the POS | M5, D-5, D-8 |
-| 7 | Aquatic care | 3 | Water readings and effective thresholds, maintenance schedules, health records and treatments, breeding pairs, events, fry batches and release | M6 |
+| 6a | Livestock core | 3 | Global species knowledge (structure and curation tools), species listings, tanks, livestock batches and ledger, quarantine, mortality with costing, individual animals | M5, D-5, D-8 |
+| 6b | Livestock trade | 3 | Receiving livestock on POs with inspection and dead-on-arrival, livestock on the POS (online and offline), tank transfers, write-downs | M6a |
+| 7 | Aquatic care | 3 | Water readings and effective thresholds, maintenance schedules, health records and treatments, breeding pairs, events, fry batches and release | M6a |
 | 8 | AI foundation | 4 | Model gateway, metering, proposals, retrieval, evaluation runner, fish identification, compatibility engine | M7, D-7 |
 | 9 | AI assistants | 4 | Care assistant, health assistant, aquarium consultant, business assistant over analytics read models | M8 |
 | 10 | Customer ecosystem | 5 | Customer mobile app, owned aquariums and share grants, reminders, notifications, loyalty in the app | M9 |
@@ -163,3 +164,16 @@ Decisions confirmed with the owner on 2026-12-05: basic reports on every plan (P
 
 - Livestock profitability (spec §3.11) waits for livestock costing in Milestone 6.
 - BIR VAT and withholding forms are not produced; the VAT summary is their working paper.
+
+## Milestone 6a: livestock core (done 2026-12-05)
+
+Decisions confirmed with the owner on 2026-12-05: both mortality policies, per tenant, default "expense" (D-5); curation tools with no seeded species (D-8); quarantine required by default (14 days), per species group, waivable; early release needs a permission and a reason; Milestone 6 split into 6a and 6b.
+
+1. **Species knowledge (ADR-028):** platform curation of species with per-fact citations, sources, publishing and versions; tenants read published species.
+2. **Livestock ledger (ADR-027):** tanks, species listings, batches with opening stock, positions, statuses and quarantine, mortality with costing and journals, voids, individual animals.
+3. **Web-admin:** livestock, tanks and species screens; platform species and sources screens.
+
+### What changed from this plan
+
+- Receiving with inspection and livestock on the POS moved to Milestone 6b, with tank transfers and write-downs.
+- Batches start as opening stock only until 6b; there is no 'received' status: new stock starts in quarantine (or saleable when the group is waived). A 'sick' status was added.

@@ -5,7 +5,7 @@ import postgres from 'postgres';
  * Grants or removes a platform staff role (ADR-006). The API has no route for this on purpose:
  * platform access is given by someone with database owner access, and every change is audited.
  *
- *   pnpm platform:grant <email> <platform_admin|support|billing>
+ *   pnpm platform:grant <email> <platform_admin|support|billing|knowledge>
  *   pnpm platform:grant <email> revoke
  */
 const [email, role] = process.argv.slice(2).filter((a) => a !== '--');

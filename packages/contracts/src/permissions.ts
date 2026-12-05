@@ -101,6 +101,30 @@ export const PERMISSIONS = {
   'periods.lock': { module: 'finance', description: 'Lock accounting months and reopen them' },
   'expenses.manage': { module: 'finance', description: 'Record, pay and void expenses and attach receipts' },
   'payables.pay': { module: 'finance', description: 'Record and void payments to suppliers' },
+  'livestock.read': {
+    module: 'livestock',
+    description:
+      'See species listings, livestock batches, individual animals, movements, mortality and livestock value',
+  },
+  'livestock.manage': {
+    module: 'livestock',
+    description: 'Create and edit species listings, individual animal records and the quarantine policy',
+  },
+  'livestock.adjust': {
+    module: 'livestock',
+    description: 'Record opening livestock and void mortality records entered by mistake',
+  },
+  'livestock.status': {
+    module: 'livestock',
+    description: 'Move batches between quarantine, saleable, on hold and sick',
+  },
+  'livestock.quarantine.release_early': {
+    module: 'livestock',
+    description: 'Release a batch from quarantine before its quarantine period ends (with a reason)',
+  },
+  'livestock.mortality.record': { module: 'livestock', description: 'Record animals that died' },
+  'tanks.read': { module: 'tanks', description: 'See tanks and the livestock in them' },
+  'tanks.manage': { module: 'tanks', description: 'Create, edit and retire tanks' },
 } as const satisfies Record<string, { module: string; description: string }>;
 
 export type Permission = keyof typeof PERMISSIONS;
@@ -157,6 +181,14 @@ export const SYSTEM_ROLES = {
       'periods.lock',
       'expenses.manage',
       'payables.pay',
+      'livestock.read',
+      'livestock.manage',
+      'livestock.adjust',
+      'livestock.status',
+      'livestock.quarantine.release_early',
+      'livestock.mortality.record',
+      'tanks.read',
+      'tanks.manage',
     ],
   },
   branch_manager: {
@@ -181,6 +213,11 @@ export const SYSTEM_ROLES = {
       'customers.manage',
       'customers.collect',
       'expenses.manage',
+      'livestock.read',
+      'livestock.status',
+      'livestock.quarantine.release_early',
+      'livestock.mortality.record',
+      'tanks.read',
     ],
   },
   cashier: { name: 'Cashier', description: 'Sells at the POS', permissions: ['pos.sell'] },
@@ -197,15 +234,36 @@ export const SYSTEM_ROLES = {
       'suppliers.manage',
       'procurement.manage',
       'procurement.receive',
+      'livestock.read',
+      'livestock.adjust',
+      'tanks.read',
     ],
   },
   livestock_specialist: {
     name: 'Livestock specialist',
     description: 'Looks after livestock, tanks and health records',
-    permissions: [],
+    permissions: [
+      'inventory.read',
+      'livestock.read',
+      'livestock.manage',
+      'livestock.adjust',
+      'livestock.status',
+      'livestock.quarantine.release_early',
+      'livestock.mortality.record',
+      'tanks.read',
+      'tanks.manage',
+    ],
   },
-  technician: { name: 'Aquatic technician', description: 'Carries out aquarium services', permissions: [] },
-  breeder: { name: 'Breeder', description: 'Manages breeding pairs and fry', permissions: [] },
+  technician: {
+    name: 'Aquatic technician',
+    description: 'Carries out aquarium services',
+    permissions: ['tanks.read'],
+  },
+  breeder: {
+    name: 'Breeder',
+    description: 'Manages breeding pairs and fry',
+    permissions: ['livestock.read', 'livestock.status', 'livestock.mortality.record', 'tanks.read'],
+  },
   accountant: {
     name: 'Accountant',
     description: 'Keeps the books: journals, expenses, payables and the month lock',
@@ -223,6 +281,7 @@ export const SYSTEM_ROLES = {
       'periods.lock',
       'expenses.manage',
       'payables.pay',
+      'livestock.read',
     ],
   },
 } as const satisfies Record<

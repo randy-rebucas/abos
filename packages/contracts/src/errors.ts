@@ -73,6 +73,9 @@ export const ERROR_CODES = [
   'account_in_use',
   'invoice_has_payments',
   'setup_code_invalid',
+  'quarantine_not_complete',
+  'tank_not_empty',
+  'facts_uncited',
   'internal_error',
 ] as const;
 

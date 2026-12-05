@@ -20,6 +20,15 @@ import { JournalsController, JournalsService } from './finance/journals.js';
 import { PayablesController, PayablesService } from './finance/payables.js';
 import { ReportsController, ReportsService } from './finance/reports.js';
 import { ProductsController, ProductsService } from './catalog/products.js';
+import { SpeciesController, SpeciesService } from './knowledge/species.js';
+import { BatchesController, BatchesService } from './livestock/batches.js';
+import { LivestockLedger } from './livestock/common.js';
+import { ItemsController, ItemsService } from './livestock/items.js';
+import { ListingsController, ListingsService } from './livestock/listings.js';
+import { MortalityController, MortalityService } from './livestock/mortality.js';
+import { LivestockSettingsController, LivestockSettingsService } from './livestock/settings.js';
+import { TanksController, TanksService } from './tanks/tanks.js';
+import { PlatformKnowledgeController, PlatformKnowledgeService } from './platform/knowledge.js';
 import { AdjustmentsController, AdjustmentsService } from './inventory/adjustments.js';
 import { CountsController, CountsService } from './inventory/counts.js';
 import { LedgerService } from './inventory/ledger.js';
@@ -113,6 +122,13 @@ class AppModule {
         ExpensesController,
         PayablesController,
         ReportsController,
+        SpeciesController,
+        TanksController,
+        LivestockSettingsController,
+        ListingsController,
+        BatchesController,
+        ItemsController,
+        MortalityController,
         PosSettingsController,
         OfflineController,
         ExceptionsController,
@@ -127,6 +143,7 @@ class AppModule {
         PlatformTenantsController,
         PlatformPlansController,
         SupportAccessController,
+        PlatformKnowledgeController,
       ],
       providers: [
         { provide: CONFIG, useValue: config },
@@ -165,6 +182,14 @@ class AppModule {
         ExpensesService,
         PayablesService,
         ReportsService,
+        SpeciesService,
+        TanksService,
+        LivestockLedger,
+        LivestockSettingsService,
+        ListingsService,
+        BatchesService,
+        ItemsService,
+        MortalityService,
         ImportsService,
         PosSettingsService,
         TerminalsService,
@@ -181,6 +206,7 @@ class AppModule {
         PlatformTenantsService,
         PlatformPlansService,
         SupportAccessService,
+        PlatformKnowledgeService,
         // Order matters: authentication first, then rate limits (which key on the user).
         { provide: APP_GUARD, useClass: AuthGuard },
         { provide: APP_GUARD, useClass: RateLimitGuard },

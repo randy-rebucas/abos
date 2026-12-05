@@ -33,23 +33,29 @@ The POS lists livestock as a species listing (for example "Neon tetra, 2–3 cm"
 
 ```mermaid
 stateDiagram-v2
-  [*] --> received: goods receipt or breeding release
-  received --> quarantine: assigned to a quarantine tank
-  received --> saleable: quarantine waived (policy allows)
-  quarantine --> saleable: released after inspection
-  quarantine --> on_hold: health concern
+  [*] --> quarantine: new stock (opening, receipt or breeding release)
+  [*] --> saleable: quarantine waived for the species group
+  quarantine --> saleable: released (early needs a permission and a reason)
+  quarantine --> on_hold
+  quarantine --> sick
   saleable --> on_hold: health concern
-  on_hold --> quarantine
+  saleable --> sick
+  saleable --> quarantine: back to quarantine
   on_hold --> saleable: cleared
-  saleable --> depleted: quantity reaches 0
+  on_hold --> quarantine
+  sick --> quarantine
+  sick --> saleable: recovered
+  saleable --> depleted: on hand reaches 0 (automatic)
   quarantine --> depleted
   on_hold --> depleted
+  sick --> depleted
+  depleted --> saleable: a void restores heads (earlier status)
   depleted --> [*]
 ```
 
 - Status changes are recorded in `livestock_status_events` with the person and the reason, so the release decision is auditable.
 - A batch can be split across tanks; each position has its own quantity. A transfer between tanks is a pair of movements.
-- The quarantine period is configurable per tenant and per species group. Releasing early needs the `livestock.quarantine.release_early` permission and a reason.
+- As built (Milestone 6a, ADR-027): there is no `received` status, `sick` was added, and `depleted` is set and cleared only by the ledger. The quarantine period is configurable per tenant (default 14 days) and per species group, which can also waive it. Releasing early needs the `livestock.quarantine.release_early` permission and a reason.
 
 ## 4. Mortality
 
@@ -74,14 +80,14 @@ ABOS keeps a cost pool per batch:
 | `unit_cost` | Current carrying cost per head |
 | Movements | Each carries `unit_cost` at the time, so cost of goods sold and losses are exact |
 
-Each tenant chooses one of two mortality policies (open decision D-5, to confirm with an accountant):
+Each tenant chooses one of two mortality policies (D-5, confirmed 2026-12-05; new tenants start on "expense as loss"):
 
 | Policy | Mortality of 5 | Sale of 20 | Remaining 75 |
 |---|---|---|---|
 | **Expense as loss** (default) | ₱50 posted to *Livestock mortality loss*; unit cost stays ₱10 | Cost of goods sold ₱200 | Carried at ₱750 |
 | **Absorb as normal loss** | No separate expense; the ₱1,000 is spread over the 95 survivors, unit cost ≈ ₱10.53 | Cost of goods sold ≈ ₱210.53 | Carried at ≈ ₱789.47 |
 
-Expensing is the default because it shows the owner what dying stock costs them, which the spec's first problem statement is about. With absorption, mortality is still recorded and reported in head count; only the accounting differs.
+Under absorption, if a batch dies out entirely, the value left in its pool is booked as a mortality loss, since no survivors remain to carry it. A void of a mortality puts back exactly the value it took. Expensing is the default because it shows the owner what dying stock costs them, which the spec's first problem statement is about. With absorption, mortality is still recorded and reported in head count; only the accounting differs.
 
 Other cost events:
 
@@ -116,9 +122,9 @@ Spec workflow A, as ABOS models it:
 1. A purchase order lists species listings and quantities (or a supplier's catalog lines).
 2. A **shipment** records the supplier reference, expected arrival, and import documents.
 3. The **goods receipt** records, per line: quantity shipped, arrived alive, dead on arrival, condition, inspection notes, photos, and acclimation start and end.
-4. Posting the receipt creates one `livestock_batch` per line in `received` status, writes `receipt` movements for live animals only, allocates landed cost, and creates the supplier payable.
+4. Posting the receipt creates one `livestock_batch` per line in `quarantine` status (or `saleable` when the group is waived), writes `receipt` movements for live animals only, allocates landed cost, and creates the supplier payable.
 5. Dead-on-arrival counts become a supplier claim line (shown on supplier performance), not mortality.
-6. The batch is assigned to a quarantine tank, or released if the tenant's policy waives quarantine for that species group.
+6. The batch is placed in a tank (a quarantine tank, unless the group is waived). Receiving livestock comes in Milestone 6b.
 
 ## 8. Tanks and water quality
 

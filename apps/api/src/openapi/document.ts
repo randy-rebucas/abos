@@ -25,6 +25,7 @@ export interface RouteDoc {
     | 'pos'
     | 'customers'
     | 'finance'
+    | 'livestock'
     | 'platform'
     | 'system';
   /**
@@ -1761,6 +1762,189 @@ ROUTES.push(
   ),
 );
 
+// Milestone 6a: species knowledge, tanks and livestock -------------------------------------------------
+const ls = route('livestock', 'livestock.basic');
+const tk = route('livestock', 'tanks');
+const L_READ = ['livestock.read', 'livestock.manage'] as const;
+const plat = (
+  method: RouteDoc['method'],
+  path: string,
+  summary: string,
+  extra: Omit<RouteDoc, 'method' | 'path' | 'summary' | 'tag' | 'auth' | 'status'> & { status?: number },
+): RouteDoc => ({
+  method,
+  path,
+  summary,
+  tag: 'platform',
+  auth: 'platform',
+  status: method === 'post' ? 201 : 200,
+  ...extra,
+});
+
+ROUTES.push(
+  ls('get', '/species', 'Published global species, by name', {
+    permission: L_READ,
+    query: c.speciesQuery,
+    response: c.speciesPage,
+  }),
+  ls('get', '/species/{id}', 'The latest published version of a species, with its sources', {
+    permission: L_READ,
+    response: c.species,
+  }),
+  tk('get', '/tanks', 'Tanks, with the livestock in them', {
+    permission: ['tanks.read', 'tanks.manage'],
+    query: c.tankQuery,
+    response: c.tankList,
+  }),
+  tk('post', '/tanks', 'Add a tank', {
+    permission: 'tanks.manage',
+    body: c.createTankRequest,
+    response: c.tank,
+  }),
+  tk('get', '/tanks/{id}', 'A tank', { permission: ['tanks.read', 'tanks.manage'], response: c.tank }),
+  tk('patch', '/tanks/{id}', 'Edit or retire a tank (retired only when empty)', {
+    permission: 'tanks.manage',
+    body: c.updateTankRequest,
+    response: c.tank,
+  }),
+  ls('get', '/livestock/settings', 'Mortality policy and quarantine policy per species group', {
+    permission: ['livestock.read', 'livestock.manage', 'accounts.manage'],
+    response: c.livestockSettings,
+  }),
+  ls(
+    'patch',
+    '/livestock/settings',
+    'Change the mortality policy (accounts.manage) or quarantine policy (livestock.manage)',
+    {
+      permission: ['livestock.manage', 'accounts.manage'],
+      body: c.updateLivestockSettingsRequest,
+      response: c.livestockSettings,
+    },
+  ),
+  ls('get', '/livestock/listings', 'Species listings, newest first', {
+    permission: L_READ,
+    query: c.listingQuery,
+    response: c.speciesListingPage,
+  }),
+  ls('post', '/livestock/listings', 'Add a species listing', {
+    permission: 'livestock.manage',
+    body: c.createListingRequest,
+    response: c.speciesListing,
+  }),
+  ls('get', '/livestock/listings/{id}', 'A species listing with its live heads', {
+    permission: L_READ,
+    response: c.speciesListing,
+  }),
+  ls('patch', '/livestock/listings/{id}', 'Edit, price or archive a species listing', {
+    permission: 'livestock.manage',
+    body: c.updateListingRequest,
+    response: c.speciesListing,
+  }),
+  ls('get', '/livestock/batches', 'Livestock batches, newest first', {
+    permission: L_READ,
+    query: c.batchQuery,
+    response: c.batchPage,
+  }),
+  ls('post', '/livestock/batches', 'Record opening livestock as a new batch', {
+    permission: 'livestock.adjust',
+    idempotent: true,
+    body: c.createBatchRequest,
+    response: c.batch,
+  }),
+  ls('get', '/livestock/batches/{id}', 'A batch with its movements, status history and animals', {
+    permission: L_READ,
+    response: c.batch,
+  }),
+  ls('post', '/livestock/batches/{id}/status', 'Quarantine, release, hold, mark sick or clear a batch', {
+    permission: 'livestock.status',
+    body: c.changeBatchStatusRequest,
+    response: c.batch,
+  }),
+  ls('get', '/livestock/items', 'Individual animals', {
+    permission: L_READ,
+    query: c.itemQuery,
+    response: c.livestockItemList,
+  }),
+  ls('get', '/livestock/items/{id}', 'An individual animal', {
+    permission: L_READ,
+    response: c.livestockItem,
+  }),
+  ls('patch', '/livestock/items/{id}', 'Edit an animal: tag, name, sex, hatch date, parentage, notes', {
+    permission: 'livestock.manage',
+    body: c.updateItemRequest,
+    response: c.livestockItem,
+  }),
+  ls('get', '/livestock/mortality', 'Mortality records, newest first, with totals', {
+    permission: L_READ,
+    query: c.mortalityQuery,
+    response: c.mortalityPage,
+  }),
+  ls('post', '/livestock/mortality', 'Record animals that died; lowers the head count and books the cost', {
+    permission: 'livestock.mortality.record',
+    idempotent: true,
+    body: c.recordMortalityRequest,
+    response: c.mortality,
+  }),
+  ls('get', '/livestock/mortality/{id}', 'A mortality record', { permission: L_READ, response: c.mortality }),
+  ls('post', '/livestock/mortality/{id}/void', 'Void a mortality record entered by mistake', {
+    permission: 'livestock.adjust',
+    idempotent: true,
+    body: c.voidMortalityRequest,
+    response: c.mortality,
+  }),
+  plat('get', '/platform/species', 'Species knowledge records, drafts included', {
+    permission: 'platform.knowledge.manage',
+    query: c.platformSpeciesQuery,
+    response: c.speciesRecordPage,
+  }),
+  plat('post', '/platform/species', 'Add a species (a draft)', {
+    permission: 'platform.knowledge.manage',
+    body: c.createSpeciesRequest,
+    response: c.speciesRecord,
+  }),
+  plat('get', '/platform/species/{id}', 'A species working copy, its citations and uncited facts', {
+    permission: 'platform.knowledge.manage',
+    response: c.speciesRecord,
+  }),
+  plat('patch', '/platform/species/{id}', 'Edit a species working copy and its citations', {
+    permission: 'platform.knowledge.manage',
+    body: c.updateSpeciesRequest,
+    response: c.speciesRecord,
+  }),
+  plat(
+    'post',
+    '/platform/species/{id}/publish',
+    'Publish the working copy as the next version (every fact cited)',
+    {
+      permission: 'platform.knowledge.publish',
+      body: c.publishSpeciesRequest,
+      response: c.speciesRecord,
+    },
+  ),
+  plat('post', '/platform/species/{id}/archive', 'Withdraw a published species from new listings', {
+    permission: 'platform.knowledge.publish',
+    response: c.speciesRecord,
+  }),
+  plat('get', '/platform/species/{id}/versions', 'Published versions of a species', {
+    permission: 'platform.knowledge.manage',
+    response: c.knowledgeVersionList,
+  }),
+  plat('get', '/platform/knowledge-sources', 'Knowledge sources', {
+    permission: 'platform.knowledge.manage',
+    response: c.knowledgeSourceList,
+  }),
+  plat('post', '/platform/knowledge-sources', 'Add a knowledge source', {
+    permission: 'platform.knowledge.manage',
+    body: c.createKnowledgeSourceRequest,
+    response: c.knowledgeSource,
+  }),
+  plat('patch', '/platform/knowledge-sources/{id}', 'Edit a knowledge source', {
+    permission: 'platform.knowledge.manage',
+    body: c.updateKnowledgeSourceRequest,
+    response: c.knowledgeSource,
+  }),
+);
+
 function queryParams(s: z.ZodType) {
   const json = schema(s, 'input') as { properties?: Record<string, unknown>; required?: string[] };
   return Object.entries(json.properties ?? {}).map(([name, sch]) => ({
@@ -1854,7 +2038,7 @@ export function buildOpenApiDocument() {
     info: {
       title: 'ABOS API',
       version: '1.0.0',
-      description: 'Aquatic Business Operating System. Milestone 5c: finance reports.',
+      description: 'Aquatic Business Operating System. Milestone 6a: livestock core and species knowledge.',
     },
     servers: [{ url: '/api/v1' }],
     components: { securitySchemes: { bearer: { type: 'http', scheme: 'bearer', bearerFormat: 'JWT' } } },

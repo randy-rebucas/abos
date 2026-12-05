@@ -71,6 +71,9 @@ export const STATUS: Record<ErrorCode, number> = {
   account_in_use: 409,
   invoice_has_payments: 409,
   setup_code_invalid: 403,
+  quarantine_not_complete: 409,
+  tank_not_empty: 409,
+  facts_uncited: 422,
   internal_error: 500,
 };
 
@@ -136,6 +139,10 @@ const DEFAULT_MESSAGES: Partial<Record<ErrorCode, string>> = {
   account_in_use:
     'This account already has entries, so its type cannot change. Archive it and add a new one.',
   invoice_has_payments: 'Payments are recorded against this invoice. Void them first.',
+  quarantine_not_complete:
+    'The quarantine period has not ended. Releasing early needs the early-release permission and a reason.',
+  tank_not_empty: 'This tank still holds livestock. Move or record them first.',
+  facts_uncited: 'Every fact needs a source before the species can be published.',
   not_found: 'Not found.',
   internal_error: 'Something went wrong.',
 };
@@ -176,6 +183,10 @@ const UNIQUE_CODES: Record<string, ErrorCode> = {
   price_lists_tenant_name_key: 'name_taken',
   gl_accounts_tenant_code_key: 'code_taken',
   expense_categories_tenant_name_key: 'name_taken',
+  tanks_tenant_code_key: 'code_taken',
+  species_listings_tenant_code_key: 'sku_taken',
+  livestock_items_tenant_tag_key: 'code_taken',
+  species_scientific_name_key: 'name_taken',
 };
 
 interface PgLike {

@@ -711,3 +711,75 @@ export async function postSupplierInvoiceVoid(tx: Tx, ctx: Ctx, invoiceId: strin
     memo: 'Supplier invoice voided',
   });
 }
+
+// Livestock (Milestone 6a, ADR-027) -----------------------------------------------------------------
+
+async function livestockValue(tx: Tx, ctx: Ctx, sourceType: string, sourceId: string, type: string) {
+  const rows = await tx.execute<{ v: string }>(sql`
+    select coalesce(sum(m.value), 0) as v from livestock_movements m
+    where m.tenant_id = ${ctx.tenantId}::uuid and m.source_type = ${sourceType} and m.source_id = ${sourceId}::uuid
+      and m.type = ${type}`);
+  return Number(rows[0]!.v);
+}
+
+/** Opening livestock: its value into livestock inventory against opening balance equity. */
+export async function postLivestockOpening(tx: Tx, ctx: Ctx, batchId: string): Promise<void> {
+  const rows = await tx.execute<{ number: string; warehouse_id: string; created_at: string }>(
+    sql`select number, warehouse_id, created_at from livestock_batches
+        where tenant_id = ${ctx.tenantId}::uuid and id = ${batchId}::uuid`,
+  );
+  const b = rows[0]!;
+  const value = await livestockValue(tx, ctx, 'livestock_batch', batchId, 'opening');
+  const branchId = await warehouseBranch(tx, ctx, b.warehouse_id);
+  await postJournal(tx, {
+    sourceType: 'livestock_batch',
+    sourceId: batchId,
+    date: await businessDate(tx, ctx, b.created_at, branchId),
+    memo: `${b.number} opening livestock`,
+    lines: [
+      dr('livestock_inventory', value, { branchId }),
+      cr('opening_balance_equity', value, { branchId }),
+    ],
+  });
+}
+
+/**
+ * Mortality (D-5): the value the ledger took out of the batch, to livestock mortality losses. Under
+ * the absorb policy that is nothing, unless the batch died out, so often no entry is written.
+ */
+export async function postLivestockMortality(tx: Tx, ctx: Ctx, mortalityId: string): Promise<void> {
+  const rows = await tx.execute<{ number: string; warehouse_id: string; occurred_on: string }>(sql`
+    select m.number, b.warehouse_id, m.occurred_on::text as occurred_on
+    from livestock_mortalities m join livestock_batches b on b.id = m.batch_id
+    where m.tenant_id = ${ctx.tenantId}::uuid and m.id = ${mortalityId}::uuid`);
+  const m = rows[0]!;
+  const loss = -(await livestockValue(tx, ctx, 'livestock_mortality', mortalityId, 'mortality'));
+  const branchId = await warehouseBranch(tx, ctx, m.warehouse_id);
+  await postJournal(tx, {
+    sourceType: 'livestock_mortality',
+    sourceId: mortalityId,
+    date: m.occurred_on,
+    memo: `${m.number} livestock mortality`,
+    lines: [
+      dr('livestock_mortality_loss', loss, { branchId }),
+      cr('livestock_inventory', loss, { branchId }),
+    ],
+  });
+}
+
+/** A voided mortality: its entry reversed on the day of the void. */
+export async function postLivestockMortalityVoid(tx: Tx, ctx: Ctx, mortalityId: string): Promise<void> {
+  const entry = await journalIdOf(tx, 'livestock_mortality', mortalityId);
+  if (!entry) return;
+  const rows = await tx.execute<{ warehouse_id: string }>(sql`
+    select b.warehouse_id from livestock_mortalities m join livestock_batches b on b.id = m.batch_id
+    where m.tenant_id = ${ctx.tenantId}::uuid and m.id = ${mortalityId}::uuid`);
+  const branchId = await warehouseBranch(tx, ctx, rows[0]!.warehouse_id);
+  await reverseJournal(tx, entry, {
+    sourceType: 'livestock_mortality',
+    sourceId: mortalityId,
+    event: 'void',
+    date: await businessDate(tx, ctx, null, branchId),
+    memo: 'Mortality voided',
+  });
+}

@@ -31,13 +31,15 @@ pnpm dev:web            # http://localhost:3210 (proxies /api/v1 to the API)
 pnpm --filter @abos/api openapi   # regenerate docs/api/openapi.json (a test checks it is current)
 # First-run setup: web /setup creates the first super admin (platform_admin) with the setup code the API
 # prints at start-up (SETUP_TOKEN in production); it must confirm its email and turn on MFA for /platform.
-pnpm platform:grant <email> <platform_admin|support|billing|revoke>   # control plane staff (web: /platform, needs MFA)
+pnpm platform:grant <email> <platform_admin|support|billing|knowledge|revoke>   # control plane staff (web: /platform, needs MFA)
 pnpm --filter @abos/hardware-bridge build && node apps/hardware-bridge/dist/main.js [--no-tray] [--pair]   # till hardware bridge, 127.0.0.1:57700
 ```
 
 Product images go to S3 (RustFS in development); the `S3_*` variables are in `.env.example`, and the bucket is created on first use outside production.
 
 POS pricing is pure code in `packages/contracts/src/pos-pricing.ts` (namespace `pricing`), shared by the API and the offline till; change it there only (ADR-023).
+
+Livestock stock moves only through `app_post_livestock()` (via `LivestockLedger` in `apps/api/src/livestock/common.ts`); batch value is a cost pool and the mortality policy is per tenant (ADR-027). Species knowledge is published as versions by platform knowledge staff, with a citation per fact (ADR-028).
 
 Entitlements: a tenant route that belongs to a plan feature passes `{ feature: '…' }` to `TenantScope.run`; limits are checked by database triggers (ADR-019). Platform routes use `PlatformScope.run` (ADR-020).
 

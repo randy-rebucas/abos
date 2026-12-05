@@ -2,7 +2,16 @@
 
 import type { PlatformMe } from '@abos/contracts';
 import { useQuery } from '@tanstack/react-query';
-import { ArrowLeft, Building2, CreditCard, LifeBuoy, ScrollText, ShieldCheck } from 'lucide-react';
+import {
+  ArrowLeft,
+  BookOpen,
+  Building2,
+  CreditCard,
+  Fish,
+  LifeBuoy,
+  ScrollText,
+  ShieldCheck,
+} from 'lucide-react';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import { type ReactNode, useEffect } from 'react';
@@ -20,6 +29,13 @@ const ITEMS = [
     permission: 'platform.support.access',
   },
   { label: 'Audit log', href: '/platform/audit', icon: ScrollText, permission: 'platform.audit.read' },
+  {
+    label: 'Species knowledge',
+    href: '/platform/species',
+    icon: Fish,
+    permission: 'platform.knowledge.manage',
+  },
+  { label: 'Sources', href: '/platform/sources', icon: BookOpen, permission: 'platform.knowledge.manage' },
 ];
 
 /**
@@ -40,6 +56,18 @@ export default function PlatformLayout({ children }: { children: ReactNode }) {
     if (auth.status === 'signed_out') router.replace(`/sign-in?next=${encodeURIComponent(pathname)}`);
   }, [auth.status, pathname, router]);
 
+  const perms = new Set<string>(me.data?.permissions ?? []);
+  const allowed = ITEMS.filter((i) => perms.has(i.permission));
+  // The landing page lists tenants; staff who cannot read tenants (knowledge curators) start at their first area.
+  const landing =
+    me.data && pathname === '/platform' && !perms.has('platform.tenants.read')
+      ? (allowed[0]?.href ?? null)
+      : null;
+
+  useEffect(() => {
+    if (landing && landing !== '/platform') router.replace(landing);
+  }, [landing, router]);
+
   if (auth.status !== 'signed_in' || !auth.me) return <Loading />;
 
   let blocked: ReactNode = null;
@@ -59,8 +87,6 @@ export default function PlatformLayout({ children }: { children: ReactNode }) {
     );
   else if (me.isError) blocked = <Alert>{errorMessage(me.error)}</Alert>;
 
-  const perms = new Set(me.data?.permissions ?? []);
-
   return (
     <div className="min-h-screen">
       <header className="flex flex-wrap items-center gap-4 border-b border-line bg-brand-900 px-4 py-3 text-white md:px-8">
@@ -77,13 +103,13 @@ export default function PlatformLayout({ children }: { children: ReactNode }) {
       </header>
       {blocked ? (
         <main className="mx-auto max-w-xl px-4 py-10">{blocked}</main>
-      ) : !me.data ? (
+      ) : !me.data || (landing && landing !== '/platform') ? (
         <Loading />
       ) : (
         <div className="mx-auto grid max-w-6xl gap-8 px-4 py-8 md:grid-cols-[180px_1fr] md:px-8">
           <nav aria-label="Control plane">
             <ul className="flex gap-1 overflow-x-auto md:flex-col">
-              {ITEMS.filter((i) => perms.has(i.permission)).map((i) => {
+              {allowed.map((i) => {
                 const active =
                   i.href === '/platform'
                     ? pathname === '/platform' || pathname.startsWith('/platform/tenants')

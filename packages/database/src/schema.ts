@@ -572,7 +572,12 @@ export const platformStaff = pgTable(
     role: text('role').notNull(),
     createdAt: createdAt(),
   },
-  (t) => [check('platform_staff_role_check', sql`${t.role} in ('platform_admin', 'support', 'billing')`)],
+  (t) => [
+    check(
+      'platform_staff_role_check',
+      sql`${t.role} in ('platform_admin', 'support', 'billing', 'knowledge')`,
+    ),
+  ],
 );
 
 /** Synced from `@abos/contracts` PLATFORM_ROLES by the migrate command. */
@@ -2758,7 +2763,7 @@ export const journalEntries = pgTable(
       'journal_entries_source_check',
       sql`${t.sourceType} in ('manual','sale','sale_return','cash_session','pos_exception','customer_payment',
         'customer_account_entry','loyalty_transaction','stock_adjustment','stock_count','stock_transfer','goods_receipt',
-        'purchase_return','supplier_invoice','supplier_payment','expense')
+        'purchase_return','supplier_invoice','supplier_payment','expense','livestock_batch','livestock_mortality')
         and ((${t.sourceType} = 'manual') = (${t.sourceId} is null))`,
     ),
   ],
@@ -3017,5 +3022,521 @@ export const supplierPaymentCredits = pgTable(
       foreignColumns: [purchaseReturns.tenantId, purchaseReturns.id],
     }),
     check('supplier_payment_credits_amount_check', sql`${t.amount} > 0`),
+  ],
+);
+
+// Species knowledge (Milestone 6a, ADR-028) --------------------------------------------------------
+// Global: no tenant_id. Platform knowledge staff edit the working copy; tenants read only published
+// versions (knowledge_versions). Every fact with a value needs a citation before it is published.
+
+const SPECIES_GROUP_SQL = sql.raw(
+  `('freshwater_fish','brackish_fish','marine_fish','shrimp','snail','crab','other_invertebrate','aquatic_plant','coral','other')`,
+);
+const WATER_TYPE_SQL = sql.raw(`('freshwater','brackish','marine')`);
+
+export const knowledgeSources = pgTable('knowledge_sources', {
+  id: id(),
+  title: text('title').notNull(),
+  publisher: text('publisher'),
+  url: text('url'),
+  licence: text('licence'),
+  notes: text('notes'),
+  createdBy: userRef('created_by'),
+  createdAt: createdAt(),
+  updatedAt: updatedAt(),
+});
+
+export const species = pgTable(
+  'species',
+  {
+    id: id(),
+    scientificName: text('scientific_name').notNull(),
+    commonNames: text('common_names')
+      .array()
+      .notNull()
+      .default(sql`'{}'::text[]`),
+    speciesGroup: text('species_group').notNull(),
+    orderName: text('order_name'),
+    family: text('family'),
+    waterType: text('water_type'),
+    temperatureMin: numeric('temperature_min', { precision: 4, scale: 1 }),
+    temperatureMax: numeric('temperature_max', { precision: 4, scale: 1 }),
+    phMin: numeric('ph_min', { precision: 3, scale: 1 }),
+    phMax: numeric('ph_max', { precision: 3, scale: 1 }),
+    hardnessMin: numeric('hardness_min', { precision: 4, scale: 1 }),
+    hardnessMax: numeric('hardness_max', { precision: 4, scale: 1 }),
+    salinityMin: numeric('salinity_min', { precision: 5, scale: 3 }),
+    salinityMax: numeric('salinity_max', { precision: 5, scale: 3 }),
+    diet: text('diet'),
+    dietNotes: text('diet_notes'),
+    temperament: text('temperament'),
+    adultSizeCm: numeric('adult_size_cm', { precision: 6, scale: 1 }),
+    minTankLiters: integer('min_tank_liters'),
+    careLevel: text('care_level'),
+    minGroupSize: integer('min_group_size'),
+    reefSafe: boolean('reef_safe'),
+    compatibilityNotes: text('compatibility_notes'),
+    legalNotes: text('legal_notes'),
+    citesAppendix: text('cites_appendix'),
+    status: text('status').notNull().default('draft'),
+    publishedVersion: integer('published_version'),
+    /** The working copy differs from the published version. */
+    unpublishedChanges: boolean('unpublished_changes').notNull().default(true),
+    createdBy: userRef('created_by'),
+    updatedBy: userRef('updated_by'),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [
+    uniqueIndex('species_scientific_name_key').on(sql`lower(${t.scientificName})`),
+    index('species_status_idx').on(t.status, t.speciesGroup),
+    check('species_group_check', sql`${t.speciesGroup} in ${SPECIES_GROUP_SQL}`),
+    check('species_water_type_check', sql`${t.waterType} is null or ${t.waterType} in ${WATER_TYPE_SQL}`),
+    check(
+      'species_enums_check',
+      sql`(${t.temperament} is null or ${t.temperament} in ('peaceful','semi_aggressive','aggressive'))
+        and (${t.careLevel} is null or ${t.careLevel} in ('easy','moderate','difficult','expert'))
+        and (${t.diet} is null or ${t.diet} in ('herbivore','omnivore','carnivore','planktivore','detritivore','photosynthetic'))
+        and (${t.citesAppendix} is null or ${t.citesAppendix} in ('I','II','III'))`,
+    ),
+    check(
+      'species_ranges_check',
+      sql`(${t.temperatureMin} is null) = (${t.temperatureMax} is null) and ${t.temperatureMin} <= ${t.temperatureMax}
+        and (${t.phMin} is null) = (${t.phMax} is null) and ${t.phMin} <= ${t.phMax}
+        and (${t.hardnessMin} is null) = (${t.hardnessMax} is null) and ${t.hardnessMin} <= ${t.hardnessMax}
+        and (${t.salinityMin} is null) = (${t.salinityMax} is null) and ${t.salinityMin} <= ${t.salinityMax}`,
+    ),
+    check('species_status_check', sql`${t.status} in ('draft','published','archived')`),
+    check(
+      'species_published_check',
+      sql`(${t.status} = 'draft' or ${t.publishedVersion} is not null) and coalesce(${t.publishedVersion}, 1) >= 1`,
+    ),
+  ],
+);
+
+/** The source of one fact of a species. */
+export const speciesCitations = pgTable(
+  'species_citations',
+  {
+    speciesId: uuid('species_id')
+      .notNull()
+      .references(() => species.id, { onDelete: 'cascade' }),
+    fact: text('fact').notNull(),
+    sourceId: uuid('source_id')
+      .notNull()
+      .references(() => knowledgeSources.id, { onDelete: 'restrict' }),
+    note: text('note'),
+  },
+  (t) => [
+    primaryKey({ columns: [t.speciesId, t.fact, t.sourceId] }),
+    index('species_citations_source_idx').on(t.sourceId),
+    check(
+      'species_citations_fact_check',
+      sql`${t.fact} in ('taxonomy','water_type','temperature','ph','hardness','salinity','diet','temperament',
+        'adult_size','min_tank','care_level','group_size','reef_safe','compatibility','legal')`,
+    ),
+  ],
+);
+
+/** Published snapshots of knowledge records, with their citations. Insert-only. */
+export const knowledgeVersions = pgTable(
+  'knowledge_versions',
+  {
+    id: id(),
+    entityType: text('entity_type').notNull(),
+    entityId: uuid('entity_id').notNull(),
+    version: integer('version').notNull(),
+    data: jsonb('data').notNull(),
+    note: text('note'),
+    publishedBy: userRef('published_by'),
+    publishedAt: timestamp('published_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    unique('knowledge_versions_key').on(t.entityType, t.entityId, t.version),
+    check('knowledge_versions_entity_check', sql`${t.entityType} in ('species')`),
+    check('knowledge_versions_version_check', sql`${t.version} >= 1`),
+  ],
+);
+
+// Livestock (Milestone 6a, ADR-004, ADR-027) -------------------------------------------------------
+// Head counts are integers; values are integer minor units. A batch's on_hand and value, and its
+// positions, are written only by app_post_livestock() (migration 0019), with the insert-only
+// livestock_movements ledger.
+
+export const livestockSettings = pgTable(
+  'livestock_settings',
+  {
+    tenantId: uuid('tenant_id')
+      .primaryKey()
+      .references(() => tenants.id, { onDelete: 'cascade' }),
+    mortalityPolicy: text('mortality_policy').notNull().default('expense'),
+    defaultQuarantineDays: integer('default_quarantine_days').notNull().default(14),
+    updatedAt: updatedAt(),
+  },
+  (t) => [
+    check('livestock_settings_policy_check', sql`${t.mortalityPolicy} in ('expense','absorb')`),
+    check('livestock_settings_days_check', sql`${t.defaultQuarantineDays} between 1 and 180`),
+  ],
+);
+
+export const quarantinePolicies = pgTable(
+  'quarantine_policies',
+  {
+    tenantId: tenantRef(),
+    speciesGroup: text('species_group').notNull(),
+    quarantineDays: integer('quarantine_days'),
+    waived: boolean('waived').notNull().default(false),
+    updatedAt: updatedAt(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.tenantId, t.speciesGroup] }),
+    check('quarantine_policies_group_check', sql`${t.speciesGroup} in ${SPECIES_GROUP_SQL}`),
+    check(
+      'quarantine_policies_days_check',
+      sql`${t.quarantineDays} is null or ${t.quarantineDays} between 1 and 180`,
+    ),
+  ],
+);
+
+export const tanks = pgTable(
+  'tanks',
+  {
+    id: id(),
+    tenantId: tenantRef(),
+    warehouseId: uuid('warehouse_id').notNull(),
+    code: text('code').notNull(),
+    name: text('name').notNull(),
+    purpose: text('purpose').notNull().default('display'),
+    waterType: text('water_type').notNull(),
+    volumeLiters: numeric('volume_liters', { precision: 10, scale: 1 }),
+    lengthCm: numeric('length_cm', { precision: 7, scale: 1 }),
+    widthCm: numeric('width_cm', { precision: 7, scale: 1 }),
+    heightCm: numeric('height_cm', { precision: 7, scale: 1 }),
+    systemGroup: text('system_group'),
+    status: text('status').notNull().default('active'),
+    notes: text('notes'),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [
+    unique('tanks_tenant_id_key').on(t.tenantId, t.id),
+    unique('tanks_tenant_code_key').on(t.tenantId, t.code),
+    index('tanks_warehouse_idx').on(t.tenantId, t.warehouseId),
+    foreignKey({
+      name: 'tanks_warehouse_fk',
+      columns: [t.tenantId, t.warehouseId],
+      foreignColumns: [warehouses.tenantId, warehouses.id],
+    }),
+    check(
+      'tanks_purpose_check',
+      sql`${t.purpose} in ('display','quarantine','holding','hospital','breeding','grow_out','other')`,
+    ),
+    check('tanks_water_type_check', sql`${t.waterType} in ${WATER_TYPE_SQL}`),
+    check('tanks_status_check', sql`${t.status} in ('active','retired')`),
+  ],
+);
+
+export const speciesListings = pgTable(
+  'species_listings',
+  {
+    id: id(),
+    tenantId: tenantRef(),
+    code: text('code').notNull(),
+    name: text('name').notNull(),
+    speciesId: uuid('species_id').references(() => species.id, { onDelete: 'restrict' }),
+    scientificName: text('scientific_name'),
+    speciesGroup: text('species_group').notNull(),
+    sizeGrade: text('size_grade'),
+    price: money('price').notNull(),
+    taxClass: text('tax_class').notNull().default('vat'),
+    individualTracking: boolean('individual_tracking').notNull().default(false),
+    description: text('description'),
+    status: text('status').notNull().default('active'),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [
+    unique('species_listings_tenant_id_key').on(t.tenantId, t.id),
+    unique('species_listings_tenant_code_key').on(t.tenantId, t.code),
+    index('species_listings_species_idx').on(t.tenantId, t.speciesId),
+    check('species_listings_group_check', sql`${t.speciesGroup} in ${SPECIES_GROUP_SQL}`),
+    check('species_listings_name_check', sql`${t.speciesId} is null or ${t.scientificName} is null`),
+    check('species_listings_price_check', sql`${t.price} >= 0`),
+    check('species_listings_tax_check', sql`${t.taxClass} in ('vat','vat_exempt','zero_rated')`),
+    check('species_listings_status_check', sql`${t.status} in ('active','archived')`),
+  ],
+);
+
+export const livestockBatches = pgTable(
+  'livestock_batches',
+  {
+    id: id(),
+    tenantId: tenantRef(),
+    number: text('number').notNull(),
+    listingId: uuid('listing_id').notNull(),
+    speciesId: uuid('species_id').references(() => species.id, { onDelete: 'restrict' }),
+    warehouseId: uuid('warehouse_id').notNull(),
+    origin: text('origin').notNull(),
+    supplierId: uuid('supplier_id'),
+    sourceNote: text('source_note'),
+    acquiredOn: date('acquired_on').notNull(),
+    quantityReceived: integer('quantity_received').notNull(),
+    acquisitionCost: money('acquisition_cost').notNull(),
+    onHand: integer('on_hand').notNull().default(0),
+    value: money('value').notNull().default(0),
+    status: text('status').notNull(),
+    quarantineUntil: date('quarantine_until'),
+    notes: text('notes'),
+    createdBy: userRef('created_by'),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [
+    unique('livestock_batches_tenant_id_key').on(t.tenantId, t.id),
+    unique('livestock_batches_number_key').on(t.tenantId, t.number),
+    index('livestock_batches_listing_idx').on(t.tenantId, t.listingId, t.status),
+    index('livestock_batches_warehouse_idx').on(t.tenantId, t.warehouseId, t.id),
+    foreignKey({
+      name: 'livestock_batches_listing_fk',
+      columns: [t.tenantId, t.listingId],
+      foreignColumns: [speciesListings.tenantId, speciesListings.id],
+    }),
+    foreignKey({
+      name: 'livestock_batches_warehouse_fk',
+      columns: [t.tenantId, t.warehouseId],
+      foreignColumns: [warehouses.tenantId, warehouses.id],
+    }),
+    foreignKey({
+      name: 'livestock_batches_supplier_fk',
+      columns: [t.tenantId, t.supplierId],
+      foreignColumns: [suppliers.tenantId, suppliers.id],
+    }),
+    check('livestock_batches_origin_check', sql`${t.origin} in ('opening','purchase','bred','other')`),
+    check(
+      'livestock_batches_status_check',
+      sql`${t.status} in ('quarantine','saleable','on_hold','sick','depleted')
+        and (${t.status} <> 'quarantine' or ${t.quarantineUntil} is not null)`,
+    ),
+    check(
+      'livestock_batches_amounts_check',
+      sql`${t.quantityReceived} > 0 and ${t.acquisitionCost} >= 0 and ${t.onHand} >= 0
+        and ${t.value} >= 0 and (${t.onHand} > 0 or ${t.value} = 0)`,
+    ),
+  ],
+);
+
+/** Where a batch's animals are: per tank, or without a tank. A cache of the ledger. */
+export const livestockPositions = pgTable(
+  'livestock_positions',
+  {
+    id: id(),
+    tenantId: tenantRef(),
+    batchId: uuid('batch_id').notNull(),
+    tankId: uuid('tank_id'),
+    onHand: integer('on_hand').notNull().default(0),
+    updatedAt: updatedAt(),
+  },
+  (t) => [
+    unique('livestock_positions_key').on(t.batchId, t.tankId).nullsNotDistinct(),
+    index('livestock_positions_tank_idx').on(t.tenantId, t.tankId),
+    foreignKey({
+      name: 'livestock_positions_batch_fk',
+      columns: [t.tenantId, t.batchId],
+      foreignColumns: [livestockBatches.tenantId, livestockBatches.id],
+    }),
+    foreignKey({
+      name: 'livestock_positions_tank_fk',
+      columns: [t.tenantId, t.tankId],
+      foreignColumns: [tanks.tenantId, tanks.id],
+    }),
+    check('livestock_positions_on_hand_check', sql`${t.onHand} >= 0`),
+  ],
+);
+
+/** Individual animals of individually tracked listings (spec §3.3). */
+export const livestockItems = pgTable(
+  'livestock_items',
+  {
+    id: id(),
+    tenantId: tenantRef(),
+    batchId: uuid('batch_id').notNull(),
+    tag: text('tag').notNull(),
+    name: text('name'),
+    sex: text('sex').notNull().default('unknown'),
+    hatchedOn: date('hatched_on'),
+    sireId: uuid('sire_id'),
+    damId: uuid('dam_id'),
+    tankId: uuid('tank_id'),
+    status: text('status').notNull().default('alive'),
+    notes: text('notes'),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [
+    unique('livestock_items_tenant_id_key').on(t.tenantId, t.id),
+    unique('livestock_items_tenant_tag_key').on(t.tenantId, t.tag),
+    index('livestock_items_batch_idx').on(t.tenantId, t.batchId),
+    foreignKey({
+      name: 'livestock_items_batch_fk',
+      columns: [t.tenantId, t.batchId],
+      foreignColumns: [livestockBatches.tenantId, livestockBatches.id],
+    }),
+    foreignKey({
+      name: 'livestock_items_sire_fk',
+      columns: [t.tenantId, t.sireId],
+      foreignColumns: [t.tenantId, t.id],
+    }),
+    foreignKey({
+      name: 'livestock_items_dam_fk',
+      columns: [t.tenantId, t.damId],
+      foreignColumns: [t.tenantId, t.id],
+    }),
+    foreignKey({
+      name: 'livestock_items_tank_fk',
+      columns: [t.tenantId, t.tankId],
+      foreignColumns: [tanks.tenantId, tanks.id],
+    }),
+    check('livestock_items_sex_check', sql`${t.sex} in ('male','female','unknown')`),
+    check('livestock_items_status_check', sql`${t.status} in ('alive','dead','sold')`),
+    check(
+      'livestock_items_parents_check',
+      sql`${t.sireId} is distinct from ${t.id} and ${t.damId} is distinct from ${t.id}
+        and (${t.sireId} is null or ${t.sireId} is distinct from ${t.damId})`,
+    ),
+  ],
+);
+
+/** The livestock ledger. Insert-only; a mistake is corrected by a reversing movement. */
+export const livestockMovements = pgTable(
+  'livestock_movements',
+  {
+    id: id(),
+    tenantId: tenantRef(),
+    batchId: uuid('batch_id').notNull(),
+    tankId: uuid('tank_id'),
+    itemId: uuid('item_id'),
+    type: text('type').notNull(),
+    quantity: integer('quantity').notNull(),
+    value: money('value').notNull(),
+    unitCost: money('unit_cost').notNull(),
+    onHandAfter: integer('on_hand_after').notNull(),
+    valueAfter: money('value_after').notNull(),
+    sourceType: text('source_type').notNull(),
+    sourceId: uuid('source_id').notNull(),
+    actorUserId: userRef('actor_user_id'),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    index('livestock_movements_batch_idx').on(t.tenantId, t.batchId, t.id),
+    index('livestock_movements_source_idx').on(t.tenantId, t.sourceId),
+    foreignKey({
+      name: 'livestock_movements_batch_fk',
+      columns: [t.tenantId, t.batchId],
+      foreignColumns: [livestockBatches.tenantId, livestockBatches.id],
+    }),
+    foreignKey({
+      name: 'livestock_movements_tank_fk',
+      columns: [t.tenantId, t.tankId],
+      foreignColumns: [tanks.tenantId, tanks.id],
+    }),
+    foreignKey({
+      name: 'livestock_movements_item_fk',
+      columns: [t.tenantId, t.itemId],
+      foreignColumns: [livestockItems.tenantId, livestockItems.id],
+    }),
+    check('livestock_movements_type_check', sql`${t.type} in ('opening','mortality','mortality_void')`),
+    check(
+      'livestock_movements_source_check',
+      sql`${t.sourceType} in ('livestock_batch','livestock_mortality')`,
+    ),
+    check(
+      'livestock_movements_sign_check',
+      sql`${t.quantity} <> 0 and (${t.value} = 0 or sign(${t.value}) = sign(${t.quantity}))
+        and (${t.type} not in ('opening','mortality_void') or ${t.quantity} > 0)
+        and (${t.type} not in ('mortality') or ${t.quantity} < 0)
+        and ${t.unitCost} >= 0 and ${t.onHandAfter} >= 0 and ${t.valueAfter} >= 0`,
+    ),
+  ],
+);
+
+/** Spec §3.3 mortality records. Insert-only, except that a record can be voided once. */
+export const livestockMortalities = pgTable(
+  'livestock_mortalities',
+  {
+    id: id(),
+    tenantId: tenantRef(),
+    number: text('number').notNull(),
+    batchId: uuid('batch_id').notNull(),
+    tankId: uuid('tank_id'),
+    itemId: uuid('item_id'),
+    quantity: integer('quantity').notNull(),
+    occurredOn: date('occurred_on').notNull(),
+    cause: text('cause').notNull(),
+    observations: text('observations'),
+    /** The tenant's policy when it was recorded (D-5). */
+    policy: text('policy').notNull(),
+    recordedBy: userRef('recorded_by'),
+    createdAt: createdAt(),
+    voidedAt: timestamp('voided_at', { withTimezone: true }),
+    voidedBy: userRef('voided_by'),
+    voidReason: text('void_reason'),
+  },
+  (t) => [
+    unique('livestock_mortalities_tenant_id_key').on(t.tenantId, t.id),
+    unique('livestock_mortalities_number_key').on(t.tenantId, t.number),
+    index('livestock_mortalities_batch_idx').on(t.tenantId, t.batchId),
+    index('livestock_mortalities_date_idx').on(t.tenantId, t.occurredOn),
+    foreignKey({
+      name: 'livestock_mortalities_batch_fk',
+      columns: [t.tenantId, t.batchId],
+      foreignColumns: [livestockBatches.tenantId, livestockBatches.id],
+    }),
+    foreignKey({
+      name: 'livestock_mortalities_tank_fk',
+      columns: [t.tenantId, t.tankId],
+      foreignColumns: [tanks.tenantId, tanks.id],
+    }),
+    foreignKey({
+      name: 'livestock_mortalities_item_fk',
+      columns: [t.tenantId, t.itemId],
+      foreignColumns: [livestockItems.tenantId, livestockItems.id],
+    }),
+    check('livestock_mortalities_quantity_check', sql`${t.quantity} > 0`),
+    check(
+      'livestock_mortalities_cause_check',
+      sql`${t.cause} in ('unknown','disease','parasites','water_quality','transport_stress','aggression','jumped_out','old_age','handling','other')`,
+    ),
+    check('livestock_mortalities_policy_check', sql`${t.policy} in ('expense','absorb')`),
+    check('livestock_mortalities_void_check', sql`(${t.voidedAt} is null) = (${t.voidReason} is null)`),
+  ],
+);
+
+/** Every status change of a batch, with who and why (quarantine release is auditable). Insert-only. */
+export const livestockStatusEvents = pgTable(
+  'livestock_status_events',
+  {
+    id: id(),
+    tenantId: tenantRef(),
+    batchId: uuid('batch_id').notNull(),
+    fromStatus: text('from_status'),
+    toStatus: text('to_status').notNull(),
+    reason: text('reason'),
+    earlyRelease: boolean('early_release').notNull().default(false),
+    quarantineUntil: date('quarantine_until'),
+    actorUserId: userRef('actor_user_id'),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    index('livestock_status_events_batch_idx').on(t.tenantId, t.batchId, t.id),
+    foreignKey({
+      name: 'livestock_status_events_batch_fk',
+      columns: [t.tenantId, t.batchId],
+      foreignColumns: [livestockBatches.tenantId, livestockBatches.id],
+    }),
+    check(
+      'livestock_status_events_status_check',
+      sql`${t.toStatus} in ('quarantine','saleable','on_hold','sick','depleted')
+        and (${t.fromStatus} is null or ${t.fromStatus} in ('quarantine','saleable','on_hold','sick','depleted'))`,
+    ),
   ],
 );

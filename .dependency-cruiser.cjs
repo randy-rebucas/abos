@@ -29,7 +29,7 @@ module.exports = {
       severity: 'error',
       from: { path: '^apps/api/src/common' },
       to: {
-        path: '^apps/api/src/(identity|tenancy|access|audit|openapi|billing|catalog|platform|inventory|procurement|imports|pos|crm|finance)',
+        path: '^apps/api/src/(identity|tenancy|access|audit|openapi|billing|catalog|platform|inventory|procurement|imports|pos|crm|finance|knowledge|tanks|livestock)',
       },
     },
     {
@@ -49,7 +49,7 @@ module.exports = {
       name: 'tenant-modules-do-not-use-the-control-plane',
       severity: 'error',
       from: {
-        path: '^apps/api/src/(tenancy|access|audit|catalog|billing|inventory|procurement|imports|pos|crm|finance)',
+        path: '^apps/api/src/(tenancy|access|audit|catalog|billing|inventory|procurement|imports|pos|crm|finance|knowledge|tanks|livestock)',
       },
       to: { path: '^apps/api/src/platform' },
     },
@@ -102,7 +102,29 @@ module.exports = {
         'Documents post their journal entries through finance/posting (ADR-025); finance reads their tables but never imports their modules.',
       severity: 'error',
       from: { path: '^apps/api/src/finance' },
-      to: { path: '^apps/api/src/(pos|crm|inventory|procurement|imports)' },
+      to: { path: '^apps/api/src/(pos|crm|inventory|procurement|imports|livestock|tanks|knowledge)' },
+    },
+    {
+      name: 'knowledge-is-below-livestock',
+      comment:
+        'Livestock builds on tanks and global species knowledge (overview §3); neither depends on livestock, and knowledge depends on nothing aquatic.',
+      severity: 'error',
+      from: { path: '^apps/api/src/(knowledge|tanks)' },
+      to: { path: '^apps/api/src/(livestock|inventory|procurement|pos|crm|imports)' },
+    },
+    {
+      name: 'knowledge-does-not-use-tanks',
+      severity: 'error',
+      from: { path: '^apps/api/src/knowledge' },
+      to: { path: '^apps/api/src/tanks' },
+    },
+    {
+      name: 'livestock-owns-its-ledger',
+      comment:
+        'POS, procurement and breeding post livestock through the livestock ledger service (ADR-004); livestock never depends on them.',
+      severity: 'error',
+      from: { path: '^apps/api/src/livestock' },
+      to: { path: '^apps/api/src/(pos|procurement|imports|crm|inventory)' },
     },
     {
       name: 'procurement-does-not-use-crm',

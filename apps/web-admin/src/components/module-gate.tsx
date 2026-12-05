@@ -16,7 +16,8 @@ export function ModuleGate({
   children,
 }: {
   feature: Feature;
-  permission: Permission;
+  /** The member needs at least one of these. */
+  permission: Permission | Permission[];
   name: string;
   children: ReactNode;
 }) {
@@ -30,6 +31,8 @@ export function ModuleGate({
       </EmptyState>
     );
   }
-  if (!auth.can(permission)) return <Alert>Your role does not include access to {name.toLowerCase()}.</Alert>;
+  const perms = Array.isArray(permission) ? permission : [permission];
+  if (!perms.some((p) => auth.can(p)))
+    return <Alert>Your role does not include access to {name.toLowerCase()}.</Alert>;
   return <>{children}</>;
 }

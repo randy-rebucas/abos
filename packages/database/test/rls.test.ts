@@ -341,6 +341,52 @@ describe('append-only records', () => {
     const seeded = await owner.db.execute<{ n: string; sales: string }>(sql`
       select count(*)::text as n, count(*) filter (where system_key = 'sales')::text as sales
       from gl_accounts where tenant_id = ${t}`);
-    expect(seeded[0]).toEqual({ n: '65', sales: '1' });
+    expect(seeded[0]).toEqual({ n: '67', sales: '1' });
+  });
+
+  it('lets the livestock ledger and head counts be written only through app_post_livestock', async () => {
+    const u = await makeUser();
+    const t = await createTenant(u);
+    const { batch } = await withTenant(app.db, { userId: u, tenantId: t }, async (tx) => {
+      const w = await tx.execute<{ id: string }>(sql`select id from warehouses limit 1`);
+      const l = await tx.execute<{ id: string }>(sql`
+        insert into species_listings (tenant_id, code, name, species_group, price)
+        values (${t}, 'GUPPY', 'Guppy', 'freshwater_fish', 1000) returning id`);
+      const b = await tx.execute<{ id: string }>(sql`
+        insert into livestock_batches (tenant_id, number, listing_id, warehouse_id, origin, acquired_on,
+                                       quantity_received, acquisition_cost, status)
+        values (${t}, 'LB-X', ${l[0]!.id}, ${w[0]!.id}, 'opening', current_date, 10, 1000, 'saleable')
+        returning id`);
+      await tx.execute(sql`
+        select * from app_post_livestock(${b[0]!.id}::uuid, null, null, 'opening', 10, 1000,
+          'livestock_batch', ${b[0]!.id}::uuid)`);
+      return { batch: b[0]!.id };
+    });
+    const direct = [
+      sql`update livestock_batches set on_hand = 50 where id = ${batch}`,
+      sql`update livestock_batches set status = 'depleted' where id = ${batch}`,
+      sql`insert into livestock_movements (tenant_id, batch_id, type, quantity, value, unit_cost, on_hand_after,
+            value_after, source_type, source_id)
+          values (${t}, ${batch}, 'opening', 1, 0, 0, 11, 1000, 'livestock_batch', ${batch})`,
+      sql`update livestock_positions set on_hand = 50 where batch_id = ${batch}`,
+    ];
+    for (const q of direct)
+      await expect(withTenant(app.db, { userId: u, tenantId: t }, (tx) => tx.execute(q))).rejects.toSatisfy(
+        (e) => /permission denied|invalid_status/.test(errorCode(e)),
+      );
+    // A member of another tenant cannot post to this batch.
+    const v = await makeUser();
+    const t2 = await createTenant(v);
+    await expect(
+      withTenant(app.db, { userId: v, tenantId: t2 }, (tx) =>
+        tx.execute(sql`
+          select * from app_post_livestock(${batch}::uuid, null, null, 'opening', 1, 0, 'livestock_batch',
+            ${batch}::uuid)`),
+      ),
+    ).rejects.toSatisfy((e) => errorCode(e).includes('not_found'));
+    const rows = await owner.db.execute<{ on_hand: number; value: string }>(
+      sql`select on_hand, value from livestock_batches where id = ${batch}`,
+    );
+    expect(rows[0]).toEqual({ on_hand: 10, value: '1000' });
   });
 });

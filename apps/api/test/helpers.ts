@@ -179,7 +179,7 @@ export async function setPlan(h: Harness, tenantId: string, code: string, status
  */
 export async function platformStaff(
   h: Harness,
-  role: 'platform_admin' | 'support' | 'billing',
+  role: 'platform_admin' | 'support' | 'billing' | 'knowledge',
   opts: { mfa?: boolean } = {},
 ): Promise<SignedIn> {
   const user = await signUp(h, role);

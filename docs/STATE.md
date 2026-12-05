@@ -4,7 +4,7 @@ Where the build stands, so work can resume in any session. Update this file at t
 
 - **Spec:** [spec/abos-spec.md](spec/abos-spec.md) (verbatim from the owner). Interpretations and gaps: [spec/spec-notes.md](spec/spec-notes.md).
 - **Plan:** [architecture/roadmap.md](architecture/roadmap.md), milestone by milestone.
-- **Last updated:** 2026-12-05, after Milestone 5c (finance reports). Next: Milestone 6 (livestock core), which needs decisions D-5 and D-8 first.
+- **Last updated:** 2026-12-05, Milestone 6a (livestock core and species knowledge) done. Next: Milestone 6b (livestock trade: receiving on POs, POS, tank transfers, write-downs).
 
 ## Milestone status
 
@@ -19,7 +19,9 @@ Where the build stands, so work can resume in any session. Update this file at t
 | 5a | Customers, loyalty and credit | Done (2026-12-05) |
 | 5b | Finance: the books | Done (2026-12-05) |
 | 5c | Finance: reports | Done (2026-12-05) |
-| 6–13 | See roadmap | Not started |
+| 6a | Livestock core and species knowledge | Done (2026-12-05) |
+| 6b | Livestock trade | Not started |
+| 7–13 | See roadmap | Not started |
 
 ## Decisions confirmed
 
@@ -40,6 +42,7 @@ Where the build stands, so work can resume in any session. Update this file at t
 | 2026-12-05 | Milestone 5 is split: 5a customers, loyalty, customer accounts with credit, wholesale price lists, customer import and customers on the POS; 5b chart of accounts, automatic journal posting, expenses, AR/AP, cash flow, P&L, branch profitability, sales and VAT reports. Loyalty earns and redeems: the shop sets points per amount spent and a value per point, points pay at the POS, optional expiry after N months, returns take points back. The POS sells on credit (an "account" payment) to customers with an approved limit and terms; collections are recorded against open charges with aging. Accounting is accrual with a Philippine SME chart of accounts seeded per tenant (editable), automatic posting, manual journals and a monthly period lock; tax reports are VAT and sales summaries, BIR forms wait for the tax adviser. |
 | 2026-12-05 | Milestone 5b is split: 5b the books (chart of accounts, automatic and manual journals, monthly lock, expenses, supplier payments, trial balance); 5c the reports (P&L, balance sheet, cash flow, branch profitability, sales and VAT summaries). Expenses are simple: category mapped to an account, branch, amount with input VAT, paid now (cash drawer, bank, e-wallet) or left as a bill, optional receipt photo, no approval; voids reverse. Payables: supplier payments (full or partial, cash or bank) against open supplier invoices, oldest first or chosen, payables aging, purchase returns become supplier credits; withholding tax (EWT) is a manual journal for now. An automatic journal for a locked month is dated the first day of the first open month, keeping the original date as a reference. |
 | 2026-12-05 | Milestone 5c reports: basic reports (every plan, `reports.basic`) are P&L, balance sheet, sales summary and VAT summary; advanced reports (Professional and up, `reports.advanced`) are cash flow, branch profitability and period comparisons. Cash flow uses the direct method (money in and out of cash, bank and e-wallet accounts grouped by cause). Branch profitability shows overheads without a branch in an "Unassigned" column, with an optional spread over branches by share of sales. Statements can compare with the previous period and the same period last year; every report downloads as CSV and has a print layout (browser Save as PDF). |
+| 2026-12-05 | D-5: both mortality policies, chosen per tenant; new tenants default to **expense as loss** (the owner confirms with an accountant). D-8: Milestone 6 builds the species knowledge structure and control-plane curation tools with a source on every fact; **nothing is seeded**, and shops can list species before they are curated. Milestone 6 is split: 6a species (global and tenant listings), tanks, batches and the livestock ledger, quarantine and status, mortality with costing and journals, individual animals; 6b receiving livestock on POs and goods receipts, livestock on the POS (online and offline), tank transfers and write-downs. Quarantine is required by default (14 days, per tenant and species group), waivable per species group; early release needs a permission and a reason. |
 
 ## Open decisions
 
@@ -48,10 +51,8 @@ Each lists the recommended default. Confirm or change it before the milestone th
 | ID | Question | Recommended | Needed by |
 |---|---|---|---|
 | D-3 | Payment gateway for card and e-wallet payments, the storefront, and online subscription payments (the POS records payments meanwhile) | Research PayMongo, Xendit, Maya and GCash before the storefront (M9) | M9 |
-| D-5 | Livestock mortality accounting: expense as loss (default) or absorb as normal loss, per tenant | Offer both, default expense; confirm with an accountant | M6 |
 | D-6 | MQTT broker (EMQX or Mosquitto) and device credentials (password or client certificate) | EMQX with per-device passwords at first, certificates for commercial gateways | M12 |
 | D-7 | AI providers: LLM, vision and embeddings | Choose in M8, behind the model gateway | M8 |
-| D-8 | Species knowledge: data sources, licences, who reviews, and regulatory data (BFAR, CITES) | Decide before M6 | M6 |
 | D-9 | Hosting and region (for example a Singapore region for Philippine latency) | Decide before the first deployment, by M13 at the latest | M13 |
 | D-11 | Launch prices in PHP for each plan, and whether annual billing has a discount | Owner sets them in the control plane before the first paying tenant | Before launch |
 
@@ -329,6 +330,56 @@ Known limits:
 - Livestock profitability (spec §3.11) waits for livestock costing in Milestone 6.
 - Reports aggregate on request; if volume grows, monthly balance snapshots can sit behind the same API.
 
+## Milestone 6a: livestock core (2026-12-05)
+
+Built (ADR-027, ADR-028; migrations 0018 and 0019):
+
+- **Species knowledge** (platform, `platform.knowledge.manage` and `platform.knowledge.publish`, new `knowledge` platform role):
+  - `/platform/species` CRUD with every spec §3.3 fact group (taxonomy, water type, temperature, pH, hardness, salinity, diet, temperament, adult size, minimum tank, care level, group size, reef safety, compatibility, legal and CITES), and `/platform/knowledge-sources`.
+  - Citations per fact group. Publishing refuses facts without a citation (`facts_uncited`), writes an insert-only `knowledge_versions` snapshot and emits `species.published`. Archive and version history are included.
+  - Tenants read published species only (`GET /species`, RLS hides drafts). Nothing is seeded (D-8).
+- **Tanks** (`/tanks`, `tanks.read` and `tanks.manage`, plan feature `tanks`): per warehouse, with purpose, water type, volume, dimensions and system group. A tank holding heads cannot be retired (`tank_not_empty`).
+- **Species listings** (`/livestock/listings`): the tenant's sellable item, either linked to a published species or with its own group and scientific name. It has a size grade, a price and a tax class. Individual tracking is fixed once batches exist.
+- **Settings** (`/livestock/settings`): mortality policy (expense or absorb, default expense; needs `accounts.manage`), default quarantine days (14), and per species group days or a waiver.
+- **Batches** (`/livestock/batches`, `LB-000001`, idempotent):
+  - Opening stock with quantity, total cost, tank, acquired date, supplier and optional individual animals. The journal debits 1220 Livestock inventory and credits opening balance equity.
+  - Statuses: quarantine, saleable, on hold, sick, depleted. Changes go through `POST /:id/status` with a reason. Releasing before `quarantine_until` needs `livestock.quarantine.release_early` (`quarantine_not_complete` otherwise). Depleted is automatic.
+  - Detail shows movements, status history, animals and positions.
+- **Mortality** (`/livestock/mortality`, `MOR-000001`, idempotent):
+  - Records quantity, date, tank, cause, observations and the animal for tracked batches. Availability drops in the same transaction.
+  - Costing by policy: expense books the weighted-average value; absorb books nothing unless the batch dies out. Journal: Dr 5030 Livestock mortality losses, Cr 1220.
+  - A void (`livestock.adjust`, once, with a reason) restores heads, value, animal and status, and reverses the journal on today's date.
+  - The list shows totals of heads and booked loss.
+- **Ledger:** `livestock_movements` (insert-only) is written only by `app_post_livestock()`. It keeps positions, on-hand, value, status and tracked animals consistent, and INVOKER guards refuse direct changes.
+- **Permissions:** `livestock.read`, `livestock.manage`, `livestock.adjust`, `livestock.status`, `livestock.quarantine.release_early`, `livestock.mortality.record`, `tanks.read`, `tanks.manage`, added to the system roles (livestock specialist, breeder, branch manager, inventory manager, technician, accountant, admin).
+- **Web-admin** (built by a sub-agent, reviewed): livestock area with tabs (batches, listings, mortality, settings), a new opening batch form, batch detail with status actions and mortality, mortality detail with void, an animal editor, tanks and species screens; the control plane's Species knowledge editor (facts, citations, uncited-fact warnings, publish, archive, versions) and Sources. Knowledge staff without tenant access land on their first area. The sidebar's Livestock and Aquariums entries open these screens.
+
+Checked:
+
+- `pnpm test`: 262 tests pass (contracts 7, security 4, database 32, API 209, worker 5, bridge 5).
+- New API livestock tests (19):
+  - Curation and publishing, including uncited facts, versions and drafts hidden from tenants.
+  - Tanks and retiring a tank with heads.
+  - Plans: tanks need the `tanks` feature, which Starter lacks; livestock itself works on Starter.
+  - Quarantine: default and per-group days, waiver, early release with and without permission.
+  - The spec's guppy example under both policies, including dying out under absorb.
+  - Voids.
+  - Tracked animals.
+  - Access by role, and tenant isolation.
+  - The ledger and status events are insert-only.
+- Database: the livestock ledger is writable only through `app_post_livestock`, and every livestock table has RLS.
+- `pnpm typecheck`, `pnpm depcheck` and the web build pass. Prettier is clean, and `docs/api/openapi.json` was regenerated.
+
+Known limits:
+
+- Livestock cannot yet be received on purchase orders, sold on the POS or moved between tanks, and there are no write-downs: all Milestone 6b. Batches are opening stock until then.
+- No species are seeded. Publishing has no second-person review.
+- The mortality list totals are summed in the API over at most 100,000 rows.
+- `quarantine_until` is cleared when a batch leaves quarantine. The history keeps it in the status events.
+- Listings default to the `vat` tax class until the tax adviser confirms how live animals are taxed.
+- The new screens were typechecked and built but not clicked through in a browser.
+- `GET /livestock/items` has no paging; the sire and dam pickers load every animal of the business. Listing pickers load at most 100 (the new-batch form can search).
+
 ## Environment facts (checked 2026-12-04)
 
 - To run: see "Commands" in [../CLAUDE.md](../CLAUDE.md). Docker Desktop must be running.
@@ -348,3 +399,4 @@ Known limits:
 | 2026-12-05 | Milestone 5a customers, loyalty and credit (Milestone 5 split; earn and redeem; credit with limits; accrual PH chart for 5b) | Code above, 208 tests pass; commit "Milestone 5a: customers, loyalty, credit and price lists" |
 | 2026-12-05 | Milestone 5b finance, the books (5b/5c split; simple expenses with receipt photo; supplier payments and aging; locked-month entries go to the first open day) | Code above, 230 tests pass; commit "Milestone 5b: finance, the books" |
 | 2026-12-05 | Milestone 5c finance reports (basic/advanced by plan; direct cash flow; unassigned overheads with optional spread; comparisons, CSV and print) | Code above, 242 tests pass; commit "Milestone 5c: finance reports" |
+| 2026-12-05 | Milestone 6a livestock core (D-5 both policies, default expense; D-8 curation tools, no seed; Milestone 6 split; quarantine required, waivable per group) | Code above, 262 tests pass; commit "Milestone 6a: livestock core and species knowledge" |

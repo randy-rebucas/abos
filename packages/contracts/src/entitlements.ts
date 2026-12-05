@@ -141,6 +141,8 @@ export const PLATFORM_PERMISSIONS = {
   'platform.plans.manage': 'Create and edit plans and their entitlements',
   'platform.support.access': "Open a tenant's data read-only for a limited time",
   'platform.audit.read': 'Read the platform audit log',
+  'platform.knowledge.manage': 'Edit global species knowledge and its sources (drafts)',
+  'platform.knowledge.publish': 'Publish species knowledge to every business',
 } as const;
 
 export type PlatformPermission = keyof typeof PLATFORM_PERMISSIONS;
@@ -162,6 +164,10 @@ export const PLATFORM_ROLES = {
       'platform.subscriptions.manage',
       'platform.audit.read',
     ] as PlatformPermission[],
+  },
+  knowledge: {
+    name: 'Knowledge curator',
+    permissions: ['platform.knowledge.manage', 'platform.knowledge.publish'] as PlatformPermission[],
   },
 } as const;
 

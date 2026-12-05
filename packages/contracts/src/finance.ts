@@ -84,6 +84,8 @@ export const SYSTEM_ACCOUNT_KEYS = [
   'loyalty_cost',
   'bad_debts',
   'cash_short_over',
+  'livestock_inventory',
+  'livestock_mortality_loss',
 ] as const;
 export type SystemAccountKey = (typeof SYSTEM_ACCOUNT_KEYS)[number];
 
@@ -166,6 +168,8 @@ export const JOURNAL_SOURCE_TYPES = [
   'supplier_invoice',
   'supplier_payment',
   'expense',
+  'livestock_batch',
+  'livestock_mortality',
 ] as const;
 export const journalSourceType = z.enum(JOURNAL_SOURCE_TYPES);
 export type JournalSourceType = z.infer<typeof journalSourceType>;

@@ -22,3 +22,10 @@ export const STATE_TONE: Record<string, 'success' | 'brand' | 'warn' | 'danger' 
   canceled: 'danger',
   none: 'neutral',
 };
+
+/** Badge colour for each species knowledge status. */
+export const SPECIES_STATUS_TONE: Record<string, 'success' | 'brand' | 'warn' | 'danger' | 'neutral'> = {
+  draft: 'warn',
+  published: 'success',
+  archived: 'neutral',
+};

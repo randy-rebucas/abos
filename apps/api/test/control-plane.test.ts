@@ -265,9 +265,11 @@ describe('support access', () => {
       'customers.read',
       'finance.read',
       'inventory.read',
+      'livestock.read',
       'members.read',
       'pos.read',
       'procurement.read',
+      'tanks.read',
     ]);
     await h.http().get('/api/v1/branches').set(asTenant(support, tenant)).expect(200);
     await h.http().get('/api/v1/members').set(asTenant(support, tenant)).expect(200);

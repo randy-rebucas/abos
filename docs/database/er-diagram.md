@@ -202,172 +202,201 @@ erDiagram
 
 ## 3. Aquatic knowledge (global)
 
-No `tenant_id` except `species_listings`, which is the tenant's sellable view of a species (ADR-009).
+Built in Milestone 6a (ADR-028). No `tenant_id` except `species_listings`, which is the tenant's sellable view of a species (ADR-009). Platform knowledge staff edit the working copy in `species` and its `species_citations`; publishing copies both into an insert-only `knowledge_versions` row, which is all tenants read. Every fact with a value needs a citation before publishing (D-8).
 
 ```mermaid
 erDiagram
-  species ||--o{ species_names : "common names, synonyms"
-  taxa ||--o{ species : classifies
-  species ||--o{ species_profiles : "versioned"
-  species_profiles ||--o{ species_water_parameters : ranges
-  species_profiles ||--o{ species_diet : diet
-  species ||--o{ species_compatibility : "pair rules"
-  species ||--o{ species_diseases : susceptible
-  diseases ||--o{ species_diseases : affects
-  species ||--o{ care_guides : has
-  knowledge_sources ||--o{ knowledge_citations : cited
-  knowledge_versions ||--o{ species_profiles : publishes
+  species ||--o{ species_citations : "facts cited"
+  knowledge_sources ||--o{ species_citations : cited
+  species ||--o{ knowledge_versions : "published as"
   species ||--o{ species_listings : "listed by tenants"
 
-  taxa {
-    uuid id PK
-    text rank
-    text scientific_name
-    uuid parent_id
-    text external_ref
-  }
   species {
     uuid id PK
-    uuid taxon_id FK
-    text scientific_name
+    text scientific_name UK "case-insensitive"
+    text_array common_names
+    text species_group "freshwater_fish|brackish_fish|marine_fish|shrimp|snail|crab|other_invertebrate|aquatic_plant|coral|other"
+    text order_name
+    text family
     text water_type "freshwater|brackish|marine"
-    text category "fish|shrimp|snail|crab|plant|coral|other"
-    text legal_notes
-  }
-  species_profiles {
-    uuid id PK
-    uuid species_id FK
-    uuid version_id FK
+    numeric temperature_min_max "°C"
+    numeric ph_min_max
+    numeric hardness_min_max "dGH"
+    numeric salinity_min_max "specific gravity"
+    text diet
     text temperament
     numeric adult_size_cm
-    int min_tank_litres
-    text status
+    int min_tank_liters
+    text care_level
+    int min_group_size
+    bool reef_safe
+    text compatibility_notes
+    text legal_notes "BFAR, CITES"
+    text cites_appendix
+    text status "draft|published|archived"
+    int published_version
+    bool unpublished_changes
   }
-  species_water_parameters {
-    uuid profile_id FK
-    text parameter
-    numeric min
-    numeric max
-    text unit
-    uuid source_id
-  }
-  species_compatibility {
-    uuid species_a FK
-    uuid species_b FK
-    text verdict
-    text reason
-    uuid source_id
+  species_citations {
+    uuid species_id FK
+    text fact "taxonomy|water_type|temperature|ph|hardness|salinity|diet|temperament|adult_size|min_tank|care_level|group_size|reef_safe|compatibility|legal"
+    uuid source_id FK
+    text note
   }
   knowledge_sources {
     uuid id PK
-    text kind
     text title
+    text publisher
     text url
     text licence
+  }
+  knowledge_versions {
+    uuid id PK
+    text entity_type "species"
+    uuid entity_id
+    int version
+    jsonb data "fields and citations"
+    uuid published_by
   }
   species_listings {
     uuid id PK
     uuid tenant_id FK
-    uuid species_id FK
-    text display_name
+    text code UK
+    text name
+    uuid species_id FK "nullable"
+    text scientific_name "only when not linked"
+    text species_group
     text size_grade
     bigint price
-    text stock_unit
+    text tax_class
+    bool individual_tracking
+    text status
   }
 ```
 
+Later milestones add pair compatibility rules, diseases and care guides (Milestones 7–8) on the same pattern: a working copy, citations and published versions.
+
 ## 4. Livestock, tanks, health and breeding
+
+Built in Milestone 6a: `tanks`, `livestock_settings`, `quarantine_policies`, `livestock_batches`, `livestock_positions`, `livestock_items`, `livestock_movements`, `livestock_mortalities`, `livestock_status_events` (ADR-027). The rest is the plan for Milestones 7 and 12.
 
 ```mermaid
 erDiagram
   species_listings ||--o{ livestock_batches : "stocked as"
-  livestock_batches ||--o{ livestock_batch_positions : "is in"
-  tanks ||--o{ livestock_batch_positions : holds
+  warehouses ||--o{ livestock_batches : "held in"
+  warehouses ||--o{ tanks : has
+  livestock_batches ||--o{ livestock_positions : "is in"
+  tanks ||--o{ livestock_positions : holds
   livestock_batches ||--o{ livestock_movements : moves
   livestock_batches ||--o{ livestock_items : "individuals (optional)"
   livestock_batches ||--o{ livestock_status_events : status
-  livestock_batches ||--o{ livestock_mortality : loses
-  livestock_mortality ||--|| livestock_movements : posts
-  livestock_batches ||--o{ livestock_quarantine : quarantined
-  livestock_batches ||--o{ livestock_health_records : health
-  livestock_batches ||--o{ livestock_photos : photos
-  branches ||--o{ tanks : has
-  tank_systems ||--o{ tanks : "shared water"
-  tanks ||--o{ water_parameter_readings : readings
-  tanks ||--o{ tank_maintenance : maintained
-  tanks ||--o{ tank_equipment : equipped
-  tanks ||--o{ tank_alerts : alerts
+  livestock_batches ||--o{ livestock_mortalities : loses
+  livestock_mortalities ||--|{ livestock_movements : posts
+  livestock_batches ||--o{ livestock_health_records : "health (M7)"
+  tank_systems ||--o{ tanks : "shared water (M7)"
+  tanks ||--o{ water_parameter_readings : "readings (M7)"
+  tanks ||--o{ tank_maintenance : "maintained (M7)"
+  tanks ||--o{ tank_alerts : "alerts (M7, M12)"
   breeding_pairs ||--o{ breeding_events : spawns
   breeding_events ||--o{ fry_batches : produces
   fry_batches ||--o{ breeding_stage_events : stages
-  fry_batches ||--o{ growth_records : grows
   fry_batches ||--o| livestock_batches : "released as"
 
+  livestock_settings {
+    uuid tenant_id PK
+    text mortality_policy "expense|absorb (D-5)"
+    int default_quarantine_days "14"
+  }
+  quarantine_policies {
+    uuid tenant_id FK
+    text species_group
+    int quarantine_days "null: default"
+    bool waived
+  }
   livestock_batches {
     uuid id PK
     uuid tenant_id FK
-    uuid branch_id FK
-    uuid species_listing_id FK
-    text batch_number
-    text origin "purchased|bred|transferred"
-    uuid supplier_id
-    uuid source_fry_batch_id
+    text number UK "LB-000001"
+    uuid listing_id FK
+    uuid species_id "copied from the listing"
+    uuid warehouse_id FK
+    text origin "opening|purchase|bred|other"
+    uuid supplier_id "nullable"
     date acquired_on
     int quantity_received
     bigint acquisition_cost
-    bigint unit_cost
-    text status
+    int on_hand "ledger cache"
+    bigint value "cost pool, ledger cache"
+    text status "quarantine|saleable|on_hold|sick|depleted"
+    date quarantine_until
   }
-  livestock_batch_positions {
+  livestock_positions {
     uuid tenant_id FK
     uuid batch_id FK
-    uuid tank_id FK
+    uuid tank_id FK "nullable: no tank"
     int on_hand
-    int reserved
   }
   livestock_movements {
     uuid id PK
     uuid tenant_id FK
     uuid batch_id FK
     uuid tank_id FK
-    text type "receipt|sale|mortality|transfer_in|transfer_out|adjustment|return|release"
+    uuid item_id FK
+    text type "opening|mortality|mortality_void (6b adds receipt, sale, transfer)"
     int quantity
+    bigint value
     bigint unit_cost
+    int on_hand_after
+    bigint value_after
     text source_type
     uuid source_id
-    uuid reverses_id
-    text idempotency_key UK
   }
-  livestock_mortality {
+  livestock_mortalities {
     uuid id PK
     uuid tenant_id FK
+    text number UK "MOR-000001"
     uuid batch_id FK
     uuid tank_id FK
+    uuid item_id FK
     int quantity
     date occurred_on
-    text suspected_cause
+    text cause
     text observations
+    text policy
     uuid recorded_by
-    bigint cost_impact
+    timestamptz voided_at
+  }
+  livestock_status_events {
+    uuid id PK
+    uuid batch_id FK
+    text from_status
+    text to_status
+    text reason
+    bool early_release
+    date quarantine_until
   }
   livestock_items {
     uuid id PK
     uuid tenant_id FK
     uuid batch_id FK
-    text tag
+    text tag UK
+    text sex
+    date hatched_on
     uuid sire_id
     uuid dam_id
-    text status
+    uuid tank_id
+    text status "alive|dead|sold"
   }
   tanks {
     uuid id PK
     uuid tenant_id FK
-    uuid branch_id FK
-    uuid customer_aquarium_id "nullable"
-    text code
-    numeric volume_litres
+    uuid warehouse_id FK
+    text code UK
+    text purpose "display|quarantine|holding|hospital|breeding|grow_out|other"
     text water_type
-    text purpose "display|quarantine|breeding|holding|customer"
+    numeric volume_liters
+    text system_group
+    text status "active|retired"
   }
   water_parameter_readings {
     uuid id PK
@@ -482,9 +511,9 @@ These domains are detailed when their phase starts. Their tables follow the spec
 - **AI:** `ai_conversations`, `ai_messages`, `ai_requests`, `ai_tool_executions`, `ai_proposals`, `ai_feedback`, `ai_knowledge_documents`, `ai_document_chunks` (pgvector), `ai_evaluations`, `ai_model_usage`.
 - **Platform plumbing:** `outbox_events`, `idempotency_keys`, `feature_flags`, `support_access_grants`, `consents`.
 
-## Built so far (as of Milestone 5a)
+## Built so far (as of Milestone 6a)
 
-The diagrams above are the logical model. The tables that exist are in `packages/database/src/schema.ts` (91 tables, migrations 0000–0017). Differences from the diagrams so far:
+The diagrams above are the logical model. The tables that exist are in `packages/database/src/schema.ts` (105 tables, migrations 0000–0019). Differences from the diagrams so far:
 
 - Subscriptions (Milestone 2): `entitlement_keys` (synced from code), `subscription_plans`, `plan_entitlements`, `tenant_subscriptions` (one per tenant), `tenant_entitlement_overrides` (add-ons and exceptions, with an optional end date). There are no separate `plan_features` or `plan_limits` tables: one `plan_entitlements` row per key holds either a flag or a limit.
 - Platform staff: `platform_staff`, `platform_role_permissions`, `support_access_grants`.
@@ -494,4 +523,5 @@ The diagrams above are the logical model. The tables that exist are in `packages
 - POS (Milestone 4a, ADR-022): `pos_settings` (registered name, TIN, VAT, senior/PWD rate, enabled payment methods, receipt footer), `pos_terminals` (branch, warehouse, BIR machine id, serial number, PTU), `pos_terminal_sequences` (per-terminal invoice, return and Z counters, written only by `app_pos_next()`), `cash_sessions` and `cash_movements`, `promotions`, `sales` (the diagram's `sale_items` is `sale_lines`; `payments` is `sale_payments`; `refunds` is `sale_returns` and `sale_return_lines`), `z_readings`. Invoice numbers are a bigint per terminal (`invoice_no`, unique with the terminal), not a text column; Offline sales (Milestone 4b, ADR-023) added `sales.client_uuid` (unique per tenant), `sold_at`, `offline` and `synced_by`, `pos_terminals.offline_enabled`, `pos_invoice_blocks` (the diagram's `invoice_number_blocks`; issued only by `app_pos_allocate_block()`), `pos_number_cancellations`, `pos_exceptions` (the reconciliation queue) and `e_journal_files` (one archived journal per Z reading and format). Payment methods are a fixed list in code with the enabled ones per tenant in `pos_settings`, not a `payment_methods` table. Sale lines reference variants only; the livestock batch column and its "exactly one of" check come with Milestone 6. Unit cost is not stored on the line: cost of goods sold is the line's ledger movements. The customer's name, TIN and address stay on the sale as printed.
 - Customers (Milestone 5a, ADR-024): `customers` (credit limit, terms, hold and `price_list_id` on the customer), `customer_addresses`, `customer_balances` (points and account in one row, kept only by `app_post_points()` and `app_post_account()`; the diagram's `customer_loyalty_accounts` is this table), `loyalty_settings`, `loyalty_transactions` (insert-only, with `expires_at`), `customer_account_entries` (insert-only; credits name the debit they reduce), `customer_payments` and `customer_payment_allocations`, `price_lists` and `price_list_items` (tiers by minimum quantity). `sales` gained `customer_id`, `points_earned` and `points_redeemed`; `sale_lines` gained `price_list_id`; `sale_payments.method` takes `points` and `account` (the diagram's `credit`); `sale_returns` gained the points and account parts of the refund and the points taken back. `customer_aquariums` comes with aquarium care.
 - Finance (Milestone 5b, ADR-025): `finance_settings` (the lock and the fiscal year start), `gl_accounts` (the diagram's `chart_of_accounts`; type and subtype, a `system_key` for the accounts postings use), `journal_entries` (source type, id and event, unique per source and event; `original_date` when moved out of a locked month) and `journal_entry_lines` (insert-only, with branch, customer and supplier), `expense_categories`, `expenses` (paid or a bill, with the receipt photo key), `supplier_payments`, `supplier_payment_allocations` and `supplier_payment_credits`. `purchase_returns` gained `supplier_invoice_id` (set when the receipt was already invoiced: the return is then a supplier credit). There is no `fiscal_periods` table: the lock is one date.
-
+- Species knowledge (Milestone 6a, ADR-028): `knowledge_sources`, `species` (the working copy, ranges as min and max columns), `species_citations` (one row per fact group and source), `knowledge_versions` (insert-only published snapshots). The diagram's compatibility rules, diseases and care guides come later.
+- Livestock (Milestone 6a, ADR-027): `livestock_settings` (mortality policy, default quarantine days), `quarantine_policies` (per species group), `tanks` (per warehouse; `tank_systems` is a `system_group` text for now), `species_listings`, `livestock_batches` (`LB-000001`; on hand and value are ledger caches), `livestock_positions` (batch and tank, tank nullable), `livestock_items` (individual animals), `livestock_movements` (insert-only; written only by `app_post_livestock()`), `livestock_mortalities` (`MOR-000001`, voidable once), `livestock_status_events` (insert-only). Accounts 1220 Livestock inventory and 5030 Livestock mortality losses are seeded per tenant. Purchase order and sale lines get livestock columns in Milestone 6b.

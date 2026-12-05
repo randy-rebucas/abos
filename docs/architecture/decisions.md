@@ -322,3 +322,33 @@ A terminal can be set to sell offline (`pos_terminals.offline_enabled`). Such a 
 **Why:** a shop's volume (thousands of lines a month) is small enough to aggregate on request with the existing indexes, so there are no summary tables to keep in step and no lag. Reading the statements only from the journal keeps one source of truth.
 
 **Consequences:** reports for periods before Milestone 5b show only manual journals. If report volume grows, monthly balance snapshots per account can be added behind the same API. BIR forms (2550M/Q, 1601-EQ) are not produced; the VAT summary is the working paper for them until the tax adviser confirms the format.
+
+## ADR-027: Livestock is a batch ledger with a cost pool, written only by the database
+
+**Status:** Accepted (Milestone 6a; owner decisions 2026-12-05: both mortality policies with "expense" as the default, quarantine required by default and waivable per species group)
+
+- **Batches:** a livestock batch is one intake of one species listing in one warehouse (`livestock_batches`, `LB-000001`). It carries `on_hand` and `value` (its cost pool) as caches of the ledger, and a status: `quarantine`, `saleable`, `on_hold`, `sick` or `depleted`. Only `saleable` stock may be sold (Milestone 6b). `depleted` is set and cleared by the ledger alone: when `on_hand` reaches zero, and back to the earlier status when a void restores heads. Every status change writes a `livestock_status_events` row (insert-only).
+- **Positions:** `livestock_positions` holds the heads per batch and tank (tank may be null: "not in a tank"). The tank must belong to the batch's warehouse and be active to receive heads. A tank with heads cannot be retired (`tank_not_empty`).
+- **The ledger:** `livestock_movements` is insert-only and written only by `app_post_livestock()`, a SECURITY DEFINER function that checks permission, plan feature and source, locks the batch, updates the position, values the movement, keeps the status and inserts the row with `on_hand_after` and `value_after`. Movement types in 6a: `opening`, `mortality`, `mortality_void`; 6b adds receipt, sale, return, transfer and write-down.
+- **Costing:** the batch's value is a cost pool. Under the **expense** policy a death takes the weighted-average value of the dead heads out of the pool and books it to livestock mortality losses (5030). Under the **absorb** policy the pool stays whole and the survivors carry the cost, unless the batch dies out, in which case what is left is booked as the loss. A void puts back exactly the value the mortality took. The policy is per tenant (`livestock_settings.mortality_policy`, changing it needs `accounts.manage`) and is recorded on each mortality, so changing it never revalues history.
+- **Books:** an opening batch debits livestock inventory (1220) and credits opening balance equity; a mortality debits 5030 and credits 1220 on the day it happened; a void reverses on today's date. The accounts are seeded for every tenant by trigger.
+- **Quarantine:** new stock enters `quarantine` for the effective days of its species group (per-group policy, else the tenant default, 14 days), unless the group is waived. Leaving quarantine before `quarantine_until` needs `livestock.quarantine.release_early` and a reason (`quarantine_not_complete` otherwise).
+- **Individual animals:** a listing with `individual_tracking` has one `livestock_items` row per head (tag, sex, hatch date, parents). A mortality on such a batch names exactly one item, which becomes `dead`; a void makes it `alive` again; the database checks that live items equal `on_hand`.
+- **Guards:** INVOKER triggers refuse direct changes the app should not make: setting or leaving `depleted`, inserting a batch that is not empty, a second void, a void without `livestock.adjust`, a policy change without `accounts.manage`.
+
+**Why:** the same pattern as the stock ledger (ADR-004, ADR-021): one writer in the database keeps balances, positions, statuses and values equal to the movements at every commit. A cost pool per batch matches how a shop thinks about a bag of fish, and gives the absorb policy its meaning (the survivors cost more).
+
+**Consequences:** livestock cannot be received on POs, sold or moved between tanks until Milestone 6b. Weighted-average rounding remainders stay in the pool and leave with the last heads.
+
+## ADR-028: Species knowledge is curated by platform staff, cited per fact, and published as versions
+
+**Status:** Accepted (Milestone 6a; owner decision 2026-12-05 for D-8: build the curation tools, seed nothing)
+
+- **Working copy and versions:** `species` is the working copy edited by platform staff with `platform.knowledge.manage` (the new `knowledge` platform role). Publishing (`platform.knowledge.publish`) writes the fields and citations as one insert-only `knowledge_versions` row and bumps `published_version`. Tenants read only the latest published version; a species never published is invisible to them (RLS), and archiving hides it from new listings but keeps existing ones working.
+- **Citations:** every fact group with a value (taxonomy, water type, temperature, pH, hardness, salinity, diet, temperament, adult size, minimum tank, care level, group size, reef safety, compatibility, legal) needs at least one citation to a `knowledge_sources` row before publishing (`facts_uncited`). Missing facts stay empty; nothing is invented.
+- **Listings:** a tenant's `species_listings` row is what it sells: its own code, name, size grade and price, linked to a published species or, for something not in the global list, a species group and a scientific name of its own.
+- **No seed data:** the list starts empty; staff add species from cited sources.
+
+**Why:** the spec forbids inventing care facts (CLAUDE.md). Versioned, cited knowledge lets AI (Milestone 8) quote facts with their sources and lets tenants see what changed.
+
+**Consequences:** until staff curate species, tenants use listings without a linked species. There is no second-person review on publishing yet.

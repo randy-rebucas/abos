@@ -174,6 +174,35 @@ export interface EventPayloads {
   'expense.voided': { expenseId: string; amount: number };
   'supplier_payment.recorded': { paymentId: string; supplierId: string; amount: number; creditsUsed: number };
   'supplier_payment.voided': { paymentId: string; supplierId: string; amount: number };
+  // Livestock and species knowledge (Milestone 6a, ADR-027, ADR-028). Values are minor units.
+  'species.published': { speciesId: string; version: number };
+  'livestock.batch_created': {
+    batchId: string;
+    listingId: string;
+    warehouseId: string;
+    origin: string;
+    quantity: number;
+    value: number;
+    status: string;
+  };
+  'livestock.status_changed': {
+    batchId: string;
+    fromStatus: string;
+    toStatus: string;
+    earlyRelease: boolean;
+  };
+  /** Feeds mortality-rate analytics and, from Milestone 7, tank health alerts. */
+  'livestock.mortality_recorded': {
+    mortalityId: string;
+    batchId: string;
+    listingId: string;
+    tankId: string | null;
+    quantity: number;
+    cause: string;
+    headCost: number;
+    bookedLoss: number;
+  };
+  'livestock.mortality_voided': { mortalityId: string; batchId: string; quantity: number };
 }
 
 export type EventType = keyof EventPayloads;
