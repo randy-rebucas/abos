@@ -19,6 +19,7 @@
 | §3.1 "Offline transaction support" | Offline-enabled terminals number sales from pre-issued invoice blocks; a till queues sales for up to 72 hours and sends them when back online; every offline sale is accepted and stock shortfalls, late sales and price differences go to a reconciliation queue | ADR-023 |
 | §12 hardware integration through a local bridge | `apps/hardware-bridge`: a Node service on 127.0.0.1 with a Windows tray icon for network and shared printers and the cash drawer; scales stay on WebSerial | ADR-011, ADR-023 |
 | §3.1 "Customer loyalty", §1 B "Wholesale pricing" and "B2B customer accounts" | Points earned per amount spent and redeemed as a tender, with optional expiry; credit sales to customers with a limit and terms, collections and aging; price lists with volume tiers per wholesale customer | ADR-024 |
+| §3.1 "Accounting" (finance) | Accrual books with a Philippine SME chart per tenant: automatic journals from every document, manual journals, a monthly lock, expenses, supplier payments and aging, trial balance; reports (P&L, balance sheet, cash flow, branch profitability, sales and VAT) in Milestone 5c | ADR-025 |
 | §9 `POST /species/identify` and `POST /ai/fish-identification` | Same capability; one route is kept, the other becomes an alias or is dropped when Phase 4 is designed | Phase 4 |
 
 ## Gaps the spec does not cover

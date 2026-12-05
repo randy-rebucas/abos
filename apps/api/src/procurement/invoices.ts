@@ -13,6 +13,7 @@ import { AppError } from '../common/errors.js';
 import type { AppRequest } from '../common/request.js';
 import { type TenantCtx, TenantScope } from '../common/tenant-scope.js';
 import { ZodPipe } from '../common/zod.pipe.js';
+import { postSupplierInvoice, postSupplierInvoiceVoid } from '../finance/posting.js';
 import { idCursor, LedgerService } from '../inventory/ledger.js';
 import { assertSupplier, PROCUREMENT } from './suppliers.js';
 
@@ -84,6 +85,7 @@ export class SupplierInvoicesService {
               { receiptId },
             );
         }
+        await postSupplierInvoice(tx, ctx, id);
         await this.audit(tx, ctx, 'supplier_invoice.recorded', id, {
           number: input.number,
           total: input.subtotal + input.taxAmount,
@@ -111,6 +113,7 @@ export class SupplierInvoicesService {
         const r = rows[0];
         if (!r) throw new AppError('not_found');
         if (r.status !== 'recorded') throw new AppError('invalid_status');
+        await postSupplierInvoiceVoid(tx, ctx, id);
         await tx.execute(sql`update goods_receipts set invoice_id = null where invoice_id = ${id}::uuid`);
         await tx.execute(sql`
           update supplier_invoices set status = 'void', void_reason = ${reason}, voided_at = now(),

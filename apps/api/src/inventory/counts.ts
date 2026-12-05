@@ -26,6 +26,7 @@ import { AppError } from '../common/errors.js';
 import type { AppRequest } from '../common/request.js';
 import { type TenantCtx, TenantScope } from '../common/tenant-scope.js';
 import { ZodPipe } from '../common/zod.pipe.js';
+import { postStockCount } from '../finance/posting.js';
 import { idCursor, LedgerService, num, qtyText, toMilli } from './ledger.js';
 
 const INVENTORY = { feature: 'inventory' } as const;
@@ -157,6 +158,7 @@ export class CountsService {
         await tx.execute(sql`
           update stock_counts set status = 'posted', posted_at = now(), posted_by = ${ctx.userId}::uuid,
                  difference_value = ${total} where id = ${id}::uuid`);
+        await postStockCount(tx, ctx, id);
         await this.audit(tx, ctx, 'stock_count.posted', id, { differenceValue: total });
         await emitEvent(tx, ctx.tenantId, 'stock_count.posted', {
           countId: id,

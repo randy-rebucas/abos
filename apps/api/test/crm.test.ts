@@ -425,11 +425,15 @@ describe('Loyalty', () => {
       .send({ points: 5, reason: 'Goodwill' })
       .expect(200);
     expect(adj.body.points).toBe(5);
-    expect(adj.body.items.map((i: { kind: string; points: number }) => [i.kind, i.points])).toEqual([
-      ['adjustment', 5],
-      ['expiry', -7],
-      ['opening', 7],
-    ]);
+    // The expiry and the adjustment are written in one transaction, so their order is not fixed.
+    expect(adj.body.items.map((i: { kind: string; points: number }) => [i.kind, i.points])).toEqual(
+      expect.arrayContaining([
+        ['adjustment', 5],
+        ['expiry', -7],
+        ['opening', 7],
+      ]),
+    );
+    expect(adj.body.items).toHaveLength(3);
     const events = await h.owner.db.execute<{ n: string }>(sql`
       select count(*) as n from outbox_events where tenant_id = ${tenant} and type = 'loyalty.points_expired'
         and payload->>'customerId' = ${c.id}`);

@@ -24,6 +24,7 @@ export interface RouteDoc {
     | 'imports'
     | 'pos'
     | 'customers'
+    | 'finance'
     | 'platform'
     | 'system';
   /**
@@ -1548,6 +1549,161 @@ ROUTES.push(
   }),
 );
 
+// Milestone 5b: finance, the books -------------------------------------------------------------------
+const fin = route('finance', 'finance');
+const CHART_READ = ['finance.read', 'accounts.manage', 'expenses.manage', 'payables.pay'] as const;
+const PAYABLES_READ = ['finance.read', 'payables.pay', 'procurement.read'] as const;
+
+ROUTES.push(
+  fin('get', '/gl-accounts', 'Chart of accounts, with balances for finance.read', {
+    permission: CHART_READ,
+    query: c.glAccountQuery,
+    response: z.object({ items: z.array(c.glAccount) }),
+  }),
+  fin('post', '/gl-accounts', 'Add an account', {
+    permission: 'accounts.manage',
+    body: c.createGlAccountRequest,
+    response: c.glAccount,
+  }),
+  fin('patch', '/gl-accounts/{id}', 'Rename, renumber, regroup or archive an account', {
+    permission: 'accounts.manage',
+    body: c.updateGlAccountRequest,
+    response: c.glAccount,
+  }),
+  fin('get', '/gl-accounts/{id}/ledger', 'An account ledger with running balance', {
+    permission: 'finance.read',
+    query: c.accountLedgerQuery,
+    response: c.accountLedger,
+  }),
+  fin('get', '/finance/trial-balance', 'Trial balance for a period, optionally one branch', {
+    permission: 'finance.read',
+    query: c.trialBalanceQuery,
+    response: c.trialBalance,
+  }),
+  fin('get', '/finance/settings', 'Month lock and fiscal year', { response: c.financeSettings }),
+  fin('put', '/finance/settings', 'Set the first month of the fiscal year', {
+    permission: 'accounts.manage',
+    body: c.updateFinanceSettingsRequest,
+    response: c.financeSettings,
+  }),
+  fin('put', '/finance/lock', 'Lock the books through a month end, or reopen months', {
+    permission: 'periods.lock',
+    body: c.lockPeriodRequest,
+    response: c.financeSettings,
+  }),
+  fin('get', '/expense-categories', 'Expense categories and their accounts', {
+    permission: CHART_READ,
+    response: z.object({ items: z.array(c.expenseCategory) }),
+  }),
+  fin('post', '/expense-categories', 'Add an expense category', {
+    permission: 'accounts.manage',
+    body: c.createExpenseCategoryRequest,
+    response: c.expenseCategory,
+  }),
+  fin('patch', '/expense-categories/{id}', 'Edit or archive an expense category', {
+    permission: 'accounts.manage',
+    body: c.updateExpenseCategoryRequest,
+    response: c.expenseCategory,
+  }),
+  fin('get', '/journals', 'Journal entries, newest first', {
+    permission: 'finance.read',
+    query: c.journalQuery,
+    response: c.page(c.journalEntry),
+  }),
+  fin('post', '/journals', 'Post a manual journal entry in an open month', {
+    permission: 'journals.post',
+    body: c.manualJournalRequest,
+    response: c.journalEntry,
+    idempotent: true,
+  }),
+  fin('get', '/journals/{id}', 'A journal entry with its lines', {
+    permission: 'finance.read',
+    response: c.journalEntry,
+  }),
+  fin('post', '/journals/{id}/reverse', 'Reverse a manual journal entry', {
+    permission: 'journals.post',
+    body: c.reverseJournalRequest,
+    response: c.journalEntry,
+    idempotent: true,
+  }),
+  fin('get', '/expenses', 'Expenses, newest first', {
+    permission: ['finance.read', 'expenses.manage'],
+    query: c.expenseQuery,
+    response: c.page(c.expense),
+  }),
+  fin('post', '/expenses', 'Record an expense, paid now or as a bill', {
+    permission: 'expenses.manage',
+    body: c.createExpenseRequest,
+    response: c.expense,
+    idempotent: true,
+  }),
+  fin('get', '/expenses/{id}', 'An expense, with a link to its receipt photo', {
+    permission: ['finance.read', 'expenses.manage'],
+    response: c.expense,
+  }),
+  fin('post', '/expenses/{id}/pay', 'Pay a bill', {
+    permission: 'expenses.manage',
+    body: c.payExpenseRequest,
+    response: c.expense,
+    status: 200,
+    idempotent: true,
+  }),
+  fin('post', '/expenses/{id}/void', 'Void an expense; its entries are reversed', {
+    permission: 'expenses.manage',
+    body: c.voidExpenseRequest,
+    response: c.expense,
+    status: 200,
+    idempotent: true,
+  }),
+  fin(
+    'post',
+    '/expenses/{id}/receipt',
+    'Attach the receipt photo (the body is the image: JPEG, PNG or WebP, at most 5 MB)',
+    {
+      permission: 'expenses.manage',
+      upload: c.EXPENSE_RECEIPT_TYPES,
+      response: c.expense,
+    },
+  ),
+  fin('get', '/supplier-payments', 'Supplier payments, newest first', {
+    permission: PAYABLES_READ,
+    query: c.supplierPaymentQuery,
+    response: c.page(c.supplierPayment),
+  }),
+  fin(
+    'post',
+    '/supplier-payments',
+    'Pay a supplier (oldest invoices first unless chosen), using credits if given',
+    {
+      permission: 'payables.pay',
+      body: c.supplierPaymentRequest,
+      response: c.supplierPayment,
+      idempotent: true,
+    },
+  ),
+  fin('get', '/supplier-payments/{id}', 'A supplier payment with what it settled', {
+    permission: PAYABLES_READ,
+    response: c.supplierPayment,
+  }),
+  fin('post', '/supplier-payments/{id}/void', 'Void a supplier payment; its invoices open again', {
+    permission: 'payables.pay',
+    body: c.voidSupplierPaymentRequest,
+    response: c.supplierPayment,
+    status: 200,
+    idempotent: true,
+  }),
+  fin('get', '/suppliers/{id}/payables', 'What is owed to a supplier: open invoices, credits and aging', {
+    permission: PAYABLES_READ,
+    query: c.payablesAgingQuery,
+    response: c.supplierPayables,
+  }),
+  fin('get', '/payables/aging', 'Payables aging across suppliers, with unpaid bills', {
+    permission: PAYABLES_READ,
+    query: c.payablesAgingQuery,
+    response: c.payablesAgingReport,
+  }),
+);
+
 function queryParams(s: z.ZodType) {
   const json = schema(s, 'input') as { properties?: Record<string, unknown>; required?: string[] };
   return Object.entries(json.properties ?? {}).map(([name, sch]) => ({
@@ -1641,8 +1797,7 @@ export function buildOpenApiDocument() {
     info: {
       title: 'ABOS API',
       version: '1.0.0',
-      description:
-        'Aquatic Business Operating System. Milestone 5a: customers, loyalty, credit and price lists.',
+      description: 'Aquatic Business Operating System. Milestone 5b: finance, the books.',
     },
     servers: [{ url: '/api/v1' }],
     components: { securitySchemes: { bearer: { type: 'http', scheme: 'bearer', bearerFormat: 'JWT' } } },

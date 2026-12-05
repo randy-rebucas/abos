@@ -17,6 +17,7 @@ import { type TenantCtx, TenantScope } from '../common/tenant-scope.js';
 import { ZodPipe } from '../common/zod.pipe.js';
 import { LedgerService, qtyText, toMilli } from '../inventory/ledger.js';
 import { postAccount, postPoints } from '../crm/common.js';
+import { postSaleReturn } from '../finance/posting.js';
 import { iso, loadSettings, loadTerminal, lockKey, nextPosNumber, openSessionOf, POS } from './common.js';
 import { openShortfalls } from './exceptions.js';
 import { mulDiv, refundShare } from './pricing.js';
@@ -175,6 +176,7 @@ export class ReturnsService {
               appliesTo: split.chargeId,
             });
         }
+        await postSaleReturn(tx, ctx, returnId);
 
         await appendAudit(tx, {
           tenantId: ctx.tenantId,

@@ -1536,11 +1536,18 @@ export const purchaseReturns = pgTable(
     note: text('note'),
     currency: char('currency', { length: 3 }).notNull(),
     creditTotal: money('credit_total').notNull(),
+    /** The invoice the returned goods were on when returned; null: taken off the receipt before invoicing (ADR-025). */
+    supplierInvoiceId: uuid('supplier_invoice_id'),
     createdBy: userRef('created_by'),
     createdAt: createdAt(),
   },
   (t) => [
     unique('purchase_returns_tenant_id_key').on(t.tenantId, t.id),
+    foreignKey({
+      name: 'purchase_returns_invoice_fk',
+      columns: [t.tenantId, t.supplierInvoiceId],
+      foreignColumns: [supplierInvoices.tenantId, supplierInvoices.id],
+    }),
     unique('purchase_returns_number_key').on(t.tenantId, t.number),
     foreignKey({
       name: 'purchase_returns_supplier_fk',
@@ -2655,5 +2662,360 @@ export const customerPaymentAllocations = pgTable(
       foreignColumns: [customerAccountEntries.tenantId, customerAccountEntries.id],
     }),
     check('customer_payment_allocations_amount_check', sql`${t.amount} > 0`),
+  ],
+);
+
+// Finance (Milestone 5b, ADR-025) -----------------------------------------------------------------
+
+/** Per-tenant finance settings: the month lock and the fiscal year. */
+export const financeSettings = pgTable(
+  'finance_settings',
+  {
+    tenantId: tenantRef().primaryKey(),
+    lockedThrough: date('locked_through'),
+    fiscalYearStartMonth: integer('fiscal_year_start_month').notNull().default(1),
+    updatedBy: userRef('updated_by'),
+    updatedAt: updatedAt(),
+  },
+  (t) => [
+    check('finance_settings_month_check', sql`${t.fiscalYearStartMonth} between 1 and 12`),
+    check(
+      'finance_settings_lock_check',
+      sql`${t.lockedThrough} is null or ${t.lockedThrough} = (date_trunc('month', ${t.lockedThrough}) + interval '1 month - 1 day')::date`,
+    ),
+  ],
+);
+
+/** The chart of accounts. System accounts carry a key the automatic postings use. */
+export const glAccounts = pgTable(
+  'gl_accounts',
+  {
+    id: id(),
+    tenantId: tenantRef(),
+    code: text('code').notNull(),
+    name: text('name').notNull(),
+    type: text('type').notNull(),
+    subtype: text('subtype').notNull(),
+    systemKey: text('system_key'),
+    description: text('description'),
+    status: text('status').notNull().default('active'),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [
+    unique('gl_accounts_tenant_id_key').on(t.tenantId, t.id),
+    unique('gl_accounts_tenant_code_key').on(t.tenantId, t.code),
+    uniqueIndex('gl_accounts_system_key')
+      .on(t.tenantId, t.systemKey)
+      .where(sql`${t.systemKey} is not null`),
+    check('gl_accounts_type_check', sql`${t.type} in ('asset','liability','equity','revenue','expense')`),
+    check(
+      'gl_accounts_subtype_check',
+      sql`(${t.type} = 'asset' and ${t.subtype} in ('cash','receivable','inventory','other_current_asset','fixed_asset','other_asset'))
+        or (${t.type} = 'liability' and ${t.subtype} in ('current_liability','long_term_liability'))
+        or (${t.type} = 'equity' and ${t.subtype} = 'equity')
+        or (${t.type} = 'revenue' and ${t.subtype} in ('revenue','other_income'))
+        or (${t.type} = 'expense' and ${t.subtype} in ('cogs','operating_expense','other_expense'))`,
+    ),
+    check('gl_accounts_status_check', sql`${t.status} in ('active','archived')`),
+  ],
+);
+
+/** A journal entry. Insert-only; written only by app_post_journal() and app_reverse_journal(). */
+export const journalEntries = pgTable(
+  'journal_entries',
+  {
+    id: id(),
+    tenantId: tenantRef(),
+    number: text('number').notNull(),
+    entryDate: date('entry_date').notNull(),
+    originalDate: date('original_date'),
+    sourceType: text('source_type').notNull(),
+    sourceId: uuid('source_id'),
+    sourceEvent: text('source_event').notNull(),
+    memo: text('memo'),
+    reversesEntryId: uuid('reverses_entry_id'),
+    createdBy: userRef('created_by'),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    unique('journal_entries_tenant_id_key').on(t.tenantId, t.id),
+    unique('journal_entries_number_key').on(t.tenantId, t.number),
+    uniqueIndex('journal_entries_source_key')
+      .on(t.tenantId, t.sourceType, t.sourceId, t.sourceEvent)
+      .where(sql`${t.sourceType} <> 'manual'`),
+    uniqueIndex('journal_entries_reverses_key')
+      .on(t.reversesEntryId)
+      .where(sql`${t.reversesEntryId} is not null`),
+    index('journal_entries_date_idx').on(t.tenantId, t.entryDate, t.id),
+    index('journal_entries_source_idx').on(t.tenantId, t.sourceId),
+    foreignKey({
+      name: 'journal_entries_reverses_fk',
+      columns: [t.tenantId, t.reversesEntryId],
+      foreignColumns: [t.tenantId, t.id],
+    }),
+    check(
+      'journal_entries_source_check',
+      sql`${t.sourceType} in ('manual','sale','sale_return','cash_session','pos_exception','customer_payment',
+        'customer_account_entry','loyalty_transaction','stock_adjustment','stock_count','stock_transfer','goods_receipt',
+        'purchase_return','supplier_invoice','supplier_payment','expense')
+        and ((${t.sourceType} = 'manual') = (${t.sourceId} is null))`,
+    ),
+  ],
+);
+
+/** Lines of a journal entry; the entry date is copied here for ledger and trial balance queries. Insert-only. */
+export const journalEntryLines = pgTable(
+  'journal_entry_lines',
+  {
+    id: id(),
+    tenantId: tenantRef(),
+    entryId: uuid('entry_id').notNull(),
+    lineNo: integer('line_no').notNull(),
+    entryDate: date('entry_date').notNull(),
+    accountId: uuid('account_id').notNull(),
+    branchId: uuid('branch_id'),
+    debit: money('debit').notNull().default(0),
+    credit: money('credit').notNull().default(0),
+    memo: text('memo'),
+    customerId: uuid('customer_id'),
+    supplierId: uuid('supplier_id'),
+  },
+  (t) => [
+    unique('journal_entry_lines_tenant_id_key').on(t.tenantId, t.id),
+    unique('journal_entry_lines_line_key').on(t.entryId, t.lineNo),
+    index('journal_entry_lines_account_idx').on(t.tenantId, t.accountId, t.entryDate),
+    foreignKey({
+      name: 'journal_entry_lines_entry_fk',
+      columns: [t.tenantId, t.entryId],
+      foreignColumns: [journalEntries.tenantId, journalEntries.id],
+    }),
+    foreignKey({
+      name: 'journal_entry_lines_account_fk',
+      columns: [t.tenantId, t.accountId],
+      foreignColumns: [glAccounts.tenantId, glAccounts.id],
+    }),
+    foreignKey({
+      name: 'journal_entry_lines_branch_fk',
+      columns: [t.tenantId, t.branchId],
+      foreignColumns: [branches.tenantId, branches.id],
+    }),
+    foreignKey({
+      name: 'journal_entry_lines_customer_fk',
+      columns: [t.tenantId, t.customerId],
+      foreignColumns: [customers.tenantId, customers.id],
+    }),
+    foreignKey({
+      name: 'journal_entry_lines_supplier_fk',
+      columns: [t.tenantId, t.supplierId],
+      foreignColumns: [suppliers.tenantId, suppliers.id],
+    }),
+    check(
+      'journal_entry_lines_amount_check',
+      sql`${t.debit} >= 0 and ${t.credit} >= 0 and (${t.debit} > 0) <> (${t.credit} > 0)`,
+    ),
+  ],
+);
+
+/** Expense categories, each posting to an expense account. */
+export const expenseCategories = pgTable(
+  'expense_categories',
+  {
+    id: id(),
+    tenantId: tenantRef(),
+    name: text('name').notNull(),
+    accountId: uuid('account_id').notNull(),
+    status: text('status').notNull().default('active'),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [
+    unique('expense_categories_tenant_id_key').on(t.tenantId, t.id),
+    unique('expense_categories_tenant_name_key').on(t.tenantId, t.name),
+    foreignKey({
+      name: 'expense_categories_account_fk',
+      columns: [t.tenantId, t.accountId],
+      foreignColumns: [glAccounts.tenantId, glAccounts.id],
+    }),
+    check('expense_categories_status_check', sql`${t.status} in ('active','archived')`),
+  ],
+);
+
+/** An expense, paid now or a bill to pay later. Changes once to paid and once to voided. */
+export const expenses = pgTable(
+  'expenses',
+  {
+    id: id(),
+    tenantId: tenantRef(),
+    number: text('number').notNull(),
+    expenseDate: date('expense_date').notNull(),
+    branchId: uuid('branch_id'),
+    categoryId: uuid('category_id').notNull(),
+    accountId: uuid('account_id').notNull(),
+    supplierId: uuid('supplier_id'),
+    payee: text('payee'),
+    description: text('description').notNull(),
+    reference: text('reference'),
+    amount: money('amount').notNull(),
+    vatAmount: money('vat_amount').notNull().default(0),
+    status: text('status').notNull(),
+    dueDate: date('due_date'),
+    paidOn: date('paid_on'),
+    paidFromAccountId: uuid('paid_from_account_id'),
+    paidBy: userRef('paid_by'),
+    receiptKey: text('receipt_key'),
+    receiptContentType: text('receipt_content_type'),
+    voidReason: text('void_reason'),
+    voidedAt: timestamp('voided_at', { withTimezone: true }),
+    voidedBy: userRef('voided_by'),
+    createdBy: userRef('created_by'),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [
+    unique('expenses_tenant_id_key').on(t.tenantId, t.id),
+    unique('expenses_number_key').on(t.tenantId, t.number),
+    index('expenses_date_idx').on(t.tenantId, t.expenseDate, t.id),
+    foreignKey({
+      name: 'expenses_branch_fk',
+      columns: [t.tenantId, t.branchId],
+      foreignColumns: [branches.tenantId, branches.id],
+    }),
+    foreignKey({
+      name: 'expenses_category_fk',
+      columns: [t.tenantId, t.categoryId],
+      foreignColumns: [expenseCategories.tenantId, expenseCategories.id],
+    }),
+    foreignKey({
+      name: 'expenses_account_fk',
+      columns: [t.tenantId, t.accountId],
+      foreignColumns: [glAccounts.tenantId, glAccounts.id],
+    }),
+    foreignKey({
+      name: 'expenses_paid_from_fk',
+      columns: [t.tenantId, t.paidFromAccountId],
+      foreignColumns: [glAccounts.tenantId, glAccounts.id],
+    }),
+    foreignKey({
+      name: 'expenses_supplier_fk',
+      columns: [t.tenantId, t.supplierId],
+      foreignColumns: [suppliers.tenantId, suppliers.id],
+    }),
+    check('expenses_status_check', sql`${t.status} in ('unpaid','paid','voided')`),
+    check(
+      'expenses_amount_check',
+      sql`${t.amount} > 0 and ${t.vatAmount} >= 0 and ${t.vatAmount} < ${t.amount}`,
+    ),
+    check(
+      'expenses_paid_check',
+      sql`(${t.paidOn} is null) = (${t.paidFromAccountId} is null) and (${t.status} <> 'paid' or ${t.paidOn} is not null)`,
+    ),
+    check('expenses_void_check', sql`(${t.status} = 'voided') = (${t.voidedAt} is not null)`),
+  ],
+);
+
+/** Money paid to a supplier, with supplier credits used. Changes once, when voided. */
+export const supplierPayments = pgTable(
+  'supplier_payments',
+  {
+    id: id(),
+    tenantId: tenantRef(),
+    number: text('number').notNull(),
+    supplierId: uuid('supplier_id').notNull(),
+    paidOn: date('paid_on').notNull(),
+    method: text('method').notNull(),
+    paidFromAccountId: uuid('paid_from_account_id'),
+    reference: text('reference'),
+    amount: money('amount').notNull(),
+    creditsUsed: money('credits_used').notNull().default(0),
+    note: text('note'),
+    status: text('status').notNull().default('posted'),
+    voidedAt: timestamp('voided_at', { withTimezone: true }),
+    voidedBy: userRef('voided_by'),
+    voidReason: text('void_reason'),
+    createdBy: userRef('created_by'),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    unique('supplier_payments_tenant_id_key').on(t.tenantId, t.id),
+    unique('supplier_payments_number_key').on(t.tenantId, t.number),
+    index('supplier_payments_supplier_idx').on(t.tenantId, t.supplierId, t.id),
+    foreignKey({
+      name: 'supplier_payments_supplier_fk',
+      columns: [t.tenantId, t.supplierId],
+      foreignColumns: [suppliers.tenantId, suppliers.id],
+    }),
+    foreignKey({
+      name: 'supplier_payments_account_fk',
+      columns: [t.tenantId, t.paidFromAccountId],
+      foreignColumns: [glAccounts.tenantId, glAccounts.id],
+    }),
+    check(
+      'supplier_payments_method_check',
+      sql`${t.method} in ('cash','bank_transfer','check','gcash','maya','other')`,
+    ),
+    check(
+      'supplier_payments_amount_check',
+      sql`${t.amount} >= 0 and ${t.creditsUsed} >= 0 and ${t.amount} + ${t.creditsUsed} > 0
+        and (${t.amount} = 0) = (${t.paidFromAccountId} is null)`,
+    ),
+    check('supplier_payments_status_check', sql`${t.status} in ('posted','voided')`),
+    check('supplier_payments_void_check', sql`(${t.status} = 'voided') = (${t.voidedAt} is not null)`),
+  ],
+);
+
+/** Which supplier invoices a payment settled. Insert-only; a voided payment's allocations stop counting. */
+export const supplierPaymentAllocations = pgTable(
+  'supplier_payment_allocations',
+  {
+    id: id(),
+    tenantId: tenantRef(),
+    paymentId: uuid('payment_id').notNull(),
+    invoiceId: uuid('invoice_id').notNull(),
+    amount: money('amount').notNull(),
+  },
+  (t) => [
+    unique('supplier_payment_allocations_tenant_id_key').on(t.tenantId, t.id),
+    unique('supplier_payment_allocations_key').on(t.paymentId, t.invoiceId),
+    index('supplier_payment_allocations_invoice_idx').on(t.invoiceId),
+    foreignKey({
+      name: 'supplier_payment_allocations_payment_fk',
+      columns: [t.tenantId, t.paymentId],
+      foreignColumns: [supplierPayments.tenantId, supplierPayments.id],
+    }),
+    foreignKey({
+      name: 'supplier_payment_allocations_invoice_fk',
+      columns: [t.tenantId, t.invoiceId],
+      foreignColumns: [supplierInvoices.tenantId, supplierInvoices.id],
+    }),
+    check('supplier_payment_allocations_amount_check', sql`${t.amount} > 0`),
+  ],
+);
+
+/** Supplier credits (purchase returns) a payment used. Insert-only. */
+export const supplierPaymentCredits = pgTable(
+  'supplier_payment_credits',
+  {
+    id: id(),
+    tenantId: tenantRef(),
+    paymentId: uuid('payment_id').notNull(),
+    returnId: uuid('return_id').notNull(),
+    amount: money('amount').notNull(),
+  },
+  (t) => [
+    unique('supplier_payment_credits_tenant_id_key').on(t.tenantId, t.id),
+    unique('supplier_payment_credits_key').on(t.paymentId, t.returnId),
+    index('supplier_payment_credits_return_idx').on(t.returnId),
+    foreignKey({
+      name: 'supplier_payment_credits_payment_fk',
+      columns: [t.tenantId, t.paymentId],
+      foreignColumns: [supplierPayments.tenantId, supplierPayments.id],
+    }),
+    foreignKey({
+      name: 'supplier_payment_credits_return_fk',
+      columns: [t.tenantId, t.returnId],
+      foreignColumns: [purchaseReturns.tenantId, purchaseReturns.id],
+    }),
+    check('supplier_payment_credits_amount_check', sql`${t.amount} > 0`),
   ],
 );

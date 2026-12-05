@@ -3,6 +3,7 @@ import { formatAddress, formatDocNo } from '@abos/contracts';
 import type { Tx } from '@abos/database';
 import { sql } from 'drizzle-orm';
 import { AppError } from '../common/errors.js';
+import { postLoyaltyExpiries } from '../finance/posting.js';
 import type { TenantCtx } from '../common/tenant-scope.js';
 
 export const CRM = { feature: 'crm' } as const;
@@ -82,6 +83,9 @@ export async function postPoints(
   const rows = await tx.execute<{ t_id: string; t_balance: string }>(sql`
     select * from app_post_points(${p.customerId}::uuid, ${p.kind}, ${p.points}::bigint, ${p.saleId ?? null}::uuid,
       ${p.returnId ?? null}::uuid, ${p.reason ?? null})`);
+  // Points that expired on the way were written by the function; book them too (ADR-025).
+  const t = await tx.execute<{ id: string }>(sql`select app_tenant_id() as id`);
+  await postLoyaltyExpiries(tx, { tenantId: t[0]!.id }, p.customerId);
   return { id: rows[0]!.t_id, balance: Number(rows[0]!.t_balance) };
 }
 

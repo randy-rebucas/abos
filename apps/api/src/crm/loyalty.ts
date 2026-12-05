@@ -27,6 +27,7 @@ import { RequireIdempotency } from '../common/decorators.js';
 import type { AppRequest } from '../common/request.js';
 import { type TenantCtx, TenantScope } from '../common/tenant-scope.js';
 import { ZodPipe } from '../common/zod.pipe.js';
+import { postLoyaltyTransaction } from '../finance/posting.js';
 import { CRM, iso, loadCustomerRow, loadLoyalty, postPoints } from './common.js';
 
 /**
@@ -104,6 +105,7 @@ export class LoyaltyService {
     reason: string,
   ) {
     const posted = await postPoints(tx, { customerId, kind, points, reason });
+    await postLoyaltyTransaction(tx, ctx, posted.id);
     await appendAudit(tx, {
       tenantId: ctx.tenantId,
       actorUserId: ctx.userId,

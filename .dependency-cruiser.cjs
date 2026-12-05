@@ -29,7 +29,7 @@ module.exports = {
       severity: 'error',
       from: { path: '^apps/api/src/common' },
       to: {
-        path: '^apps/api/src/(identity|tenancy|access|audit|openapi|billing|catalog|platform|inventory|procurement|imports|pos|crm)',
+        path: '^apps/api/src/(identity|tenancy|access|audit|openapi|billing|catalog|platform|inventory|procurement|imports|pos|crm|finance)',
       },
     },
     {
@@ -49,7 +49,7 @@ module.exports = {
       name: 'tenant-modules-do-not-use-the-control-plane',
       severity: 'error',
       from: {
-        path: '^apps/api/src/(tenancy|access|audit|catalog|billing|inventory|procurement|imports|pos|crm)',
+        path: '^apps/api/src/(tenancy|access|audit|catalog|billing|inventory|procurement|imports|pos|crm|finance)',
       },
       to: { path: '^apps/api/src/platform' },
     },
@@ -95,6 +95,14 @@ module.exports = {
       severity: 'error',
       from: { path: '^apps/api/src/crm' },
       to: { path: '^apps/api/src/(pos|imports|inventory|procurement)' },
+    },
+    {
+      name: 'finance-is-below-the-documents',
+      comment:
+        'Documents post their journal entries through finance/posting (ADR-025); finance reads their tables but never imports their modules.',
+      severity: 'error',
+      from: { path: '^apps/api/src/finance' },
+      to: { path: '^apps/api/src/(pos|crm|inventory|procurement|imports)' },
     },
     {
       name: 'procurement-does-not-use-crm',

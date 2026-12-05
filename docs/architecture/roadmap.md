@@ -11,7 +11,8 @@ The spec's seven phases (spec §18), split into milestones that each end in work
 | 4a | POS | 2 | Terminals, cash sessions, sales, recorded payments, voids, refunds, discounts and promotions, senior/PWD discount, BIR invoice numbers and X/Z readings, receipt printing (browser and ESC/POS over WebUSB) | M3, D-4 |
 | 4b | POS offline and hardware | 2 | Offline sales with pre-allocated invoice blocks and a reconciliation queue, hardware bridge (label printer, scale, drawer without WebUSB), electronic journal export | M4a |
 | 5a | Customers, loyalty and credit | 2 | Customers, loyalty points, customer accounts with credit limits and collections, wholesale price lists, customer import, customers on the POS | M4a |
-| 5b | Finance | 2 | Chart of accounts, automatic journal posting, manual journals and period lock, expenses, AR and AP, cash flow, P&L, branch profitability, sales and VAT reports | M5a |
+| 5b | Finance: the books | 2 | Chart of accounts, automatic journal posting, manual journals and the month lock, expenses, supplier payments and payables aging, trial balance and account ledgers | M5a |
+| 5c | Finance: reports | 2 | P&L, balance sheet, cash flow, branch profitability, sales and VAT summaries | M5b |
 | 6 | Livestock core | 3 | Global species knowledge (structure and curation tools), species listings, tanks, livestock batches and ledger, receiving with inspection, quarantine, mortality with costing, livestock on the POS | M5, D-5, D-8 |
 | 7 | Aquatic care | 3 | Water readings and effective thresholds, maintenance schedules, health records and treatments, breeding pairs, events, fry batches and release | M6 |
 | 8 | AI foundation | 4 | Model gateway, metering, proposals, retrieval, evaluation runner, fish identification, compatibility engine | M7, D-7 |
@@ -132,3 +133,20 @@ Decisions confirmed with the owner on 2026-12-05: Milestone 5 is split into 5a (
 - Aquarium profiles, service history and recommendations on the customer record wait for their milestones (7, 10 and 11).
 - Offline tills sell without customers.
 
+## Milestone 5b: finance, the books (done 2026-12-05)
+
+Decisions confirmed with the owner on 2026-12-05: Milestone 5b is the books and 5c the reports; expenses are simple (category, branch, amount with VAT, paid now or a bill, optional receipt photo, no approval); payables are supplier payments against open invoices, oldest first or chosen, with aging and supplier credits from purchase returns; EWT is a manual journal; automatic entries for a locked month go to the first open day and keep their date.
+
+1. **Chart of accounts (ADR-025):** a Philippine SME chart seeded per tenant, editable; balances and account ledgers.
+2. **Automatic journals:** sales, voids, returns, cash session close, offline shortfalls, collections, account entries, loyalty, stock adjustments, counts, transfers, goods receipts, purchase returns and supplier invoices, each in its document's transaction.
+3. **Manual journals and the month lock:** balanced entries in open months, reversal once; lock through a past month end, reopen with a reason.
+4. **Expenses:** categories mapped to accounts, paid or billed, pay later, void, receipt photo.
+5. **Payables:** supplier payments with credits, voids, open items per supplier, aging for suppliers and bills.
+6. **Trial balance** for a period and branch.
+7. **Web-admin:** a Finance module (accounts, journals, trial balance, expenses, payables, the lock) and Settings › Finance.
+
+### What changed from this plan
+
+- The roadmap's Milestone 5b was split into 5b (the books) and 5c (the reports).
+- Journals are posted in the document's transaction, not from outbox events as ADR-024 expected.
+- Documents from before 5b get no entries; opening balances are a manual journal.

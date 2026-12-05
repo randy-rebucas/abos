@@ -13,6 +13,7 @@ import { AppError } from '../common/errors.js';
 import type { AppRequest } from '../common/request.js';
 import { type TenantCtx, TenantScope } from '../common/tenant-scope.js';
 import { ZodPipe } from '../common/zod.pipe.js';
+import { postPurchaseReturn } from '../finance/posting.js';
 import { idCursor, LedgerService, lineValue, qtyText, toMilli } from '../inventory/ledger.js';
 import { PROCUREMENT } from './suppliers.js';
 
@@ -127,6 +128,7 @@ export class PurchaseReturnsService {
             update goods_receipt_lines set returned_quantity = returned_quantity + ${qtyText(milli)}::numeric
             where id = ${lineId}::uuid`);
         }
+        await postPurchaseReturn(tx, ctx, id);
         await appendAudit(tx, {
           tenantId: ctx.tenantId,
           actorUserId: ctx.userId,

@@ -13,6 +13,7 @@ import { AppError } from '../common/errors.js';
 import type { AppRequest } from '../common/request.js';
 import { type TenantCtx, TenantScope } from '../common/tenant-scope.js';
 import { ZodPipe } from '../common/zod.pipe.js';
+import { postStockAdjustment } from '../finance/posting.js';
 import { idCursor, LedgerService, toMilli } from './ledger.js';
 
 const INVENTORY = { feature: 'inventory' } as const;
@@ -104,6 +105,7 @@ export class AdjustmentsService {
       reason: input.reason,
       value: total,
     });
+    await postStockAdjustment(tx, ctx, id);
     return this.load(tx, ctx, id);
   }
 

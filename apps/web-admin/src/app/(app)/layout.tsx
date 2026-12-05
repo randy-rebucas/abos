@@ -28,7 +28,11 @@ export default function AppLayout({ children }: { children: ReactNode }) {
   }
   const { tenant, me } = auth;
   // Modules the plan does not include are hidden; the API refuses them either way (ADR-019).
-  const nav = NAV.filter((item) => !item.feature || tenant.features.includes(item.feature));
+  const nav = NAV.filter(
+    (item) =>
+      (!item.feature || tenant.features.includes(item.feature)) &&
+      (!item.anyPermission || item.anyPermission.some((p) => auth.can(p))),
+  );
   const support = tenant.access === 'support';
 
   return (

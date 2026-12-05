@@ -158,6 +158,22 @@ export interface EventPayloads {
   'loyalty.points_expired': { customerId: string; points: number };
   /** A movement took a variant to or below its reorder level in a warehouse. */
   'inventory.low_stock': { variantId: string; warehouseId: string; onHand: number; reorderLevel: number };
+  // Finance (Milestone 5b, ADR-025). Automatic entries are not events: their documents already are.
+  'journal.posted': { entryId: string; number: string; entryDate: string; total: number };
+  'journal.reversed': { entryId: string; reversalId: string };
+  'finance.period_locked': { lockedThrough: string | null; previous: string | null };
+  'expense.recorded': {
+    expenseId: string;
+    amount: number;
+    vatAmount: number;
+    categoryId: string;
+    branchId: string | null;
+    paid: boolean;
+  };
+  'expense.paid': { expenseId: string; amount: number; paidOn: string };
+  'expense.voided': { expenseId: string; amount: number };
+  'supplier_payment.recorded': { paymentId: string; supplierId: string; amount: number; creditsUsed: number };
+  'supplier_payment.voided': { paymentId: string; supplierId: string; amount: number };
 }
 
 export type EventType = keyof EventPayloads;

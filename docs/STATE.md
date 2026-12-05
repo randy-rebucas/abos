@@ -4,7 +4,7 @@ Where the build stands, so work can resume in any session. Update this file at t
 
 - **Spec:** [spec/abos-spec.md](spec/abos-spec.md) (verbatim from the owner). Interpretations and gaps: [spec/spec-notes.md](spec/spec-notes.md).
 - **Plan:** [architecture/roadmap.md](architecture/roadmap.md), milestone by milestone.
-- **Last updated:** 2026-12-05, after Milestone 5a (customers, loyalty and credit). Next: Milestone 5b (finance).
+- **Last updated:** 2026-12-05, after Milestone 5b (finance: the books). Next: Milestone 5c (finance: reports).
 
 ## Milestone status
 
@@ -17,7 +17,8 @@ Where the build stands, so work can resume in any session. Update this file at t
 | 4a | POS: sales, payments, BIR readings | Done (2026-12-05) |
 | 4b | POS offline and hardware | Done (2026-12-05) |
 | 5a | Customers, loyalty and credit | Done (2026-12-05) |
-| 5b | Finance | Not started |
+| 5b | Finance: the books | Done (2026-12-05) |
+| 5c | Finance: reports | Not started |
 | 6–13 | See roadmap | Not started |
 
 ## Decisions confirmed
@@ -37,6 +38,7 @@ Where the build stands, so work can resume in any session. Update this file at t
 | 2026-12-05 | Milestone 4 is split: 4a terminals, cash sessions, sales, payments, voids, refunds, discounts and promotions, BIR invoices and X/Z readings, receipt printing; 4b offline sales with pre-allocated invoice blocks and the hardware bridge. Receipts print both ways: browser print by default, and ESC/POS over WebUSB (with the cash-drawer kick) when Chrome has a paired printer. |
 | 2026-12-05 | M4b: offline sales are always accepted; stock a till could not cover becomes a shortfall in a reconciliation queue for the branch manager (the ledger stays non-negative). A till holds a block of 500 pre-issued invoice numbers and stops selling after 72 hours offline. The hardware bridge is a Node service on 127.0.0.1 with a tray. The electronic journal is a text file per terminal and business date (as printed) plus a CSV, downloadable and kept in S3. |
 | 2026-12-05 | Milestone 5 is split: 5a customers, loyalty, customer accounts with credit, wholesale price lists, customer import and customers on the POS; 5b chart of accounts, automatic journal posting, expenses, AR/AP, cash flow, P&L, branch profitability, sales and VAT reports. Loyalty earns and redeems: the shop sets points per amount spent and a value per point, points pay at the POS, optional expiry after N months, returns take points back. The POS sells on credit (an "account" payment) to customers with an approved limit and terms; collections are recorded against open charges with aging. Accounting is accrual with a Philippine SME chart of accounts seeded per tenant (editable), automatic posting, manual journals and a monthly period lock; tax reports are VAT and sales summaries, BIR forms wait for the tax adviser. |
+| 2026-12-05 | Milestone 5b is split: 5b the books (chart of accounts, automatic and manual journals, monthly lock, expenses, supplier payments, trial balance); 5c the reports (P&L, balance sheet, cash flow, branch profitability, sales and VAT summaries). Expenses are simple: category mapped to an account, branch, amount with input VAT, paid now (cash drawer, bank, e-wallet) or left as a bill, optional receipt photo, no approval; voids reverse. Payables: supplier payments (full or partial, cash or bank) against open supplier invoices, oldest first or chosen, payables aging, purchase returns become supplier credits; withholding tax (EWT) is a manual journal for now. An automatic journal for a locked month is dated the first day of the first open month, keeping the original date as a reference. |
 
 ## Open decisions
 
@@ -237,9 +239,54 @@ Known limits:
 - Offline tills sell without customers; points and account payments are refused at sync.
 - Aging uses today's open amounts; an "as of" date moves the due-date cut-off only.
 - The till shows the Points tender only once the cart has a quote for the customer. Services cannot be put on a price list from the UI (the product picker leaves them out).
-- Aquarium profiles, service history and recommendations on the customer wait for Milestones 7, 10 and 11. Journals for sales, collections and points wait for Milestone 5b.
+- Aquarium profiles, service history and recommendations on the customer wait for Milestones 7, 10 and 11. Journals for sales, collections and points came with Milestone 5b.
 - The permission key `price_lists.manage` has an underscore in its module part; the naming test was widened to allow it.
 - The dev database had an early version of migration 0014 and was repaired by hand during the session (the 0010 sale guard restored, `sales_customer_guard` added); `pnpm db:reset --yes` gives a clean copy.
+
+## Milestone 5b: finance, the books (2026-12-05)
+
+Built (ADR-025):
+
+- **Chart of accounts** (`/gl-accounts`, feature `finance` on every plan): 65 accounts (codes 1000–7000) and 16 expense categories seeded per tenant by `app_seed_finance()` (a trigger on new tenants; migration 0016 backfilled existing ones). System accounts carry a `system_key` and cannot be archived; a used account keeps its type; balances and account ledgers (`/gl-accounts/:id/ledger`).
+- **Automatic journals** (`apps/api/src/finance/posting.ts`), posted in the document's own transaction by `app_post_journal()`: sales (tenders by method, sales, output VAT, cost of sales, loyalty cost), voids, returns, cash session over/short, resolved offline shortfalls, collections and their voids, account entries, loyalty adjustments and expiry, stock adjustments by reason, counts, transfers (through inventory in transit), goods receipts (GRNI, accrued landed costs), purchase returns (GRNI, or a supplier credit against AP once invoiced), supplier invoices (GRNI cleared, PPV, input VAT, AP) and their voids. Pay-ins and pay-outs post nothing.
+- **Manual journals** (`/journals`, `journals.post`, `JE-000001`): balanced, in an open month, reversed once; entries from documents are corrected through the document.
+- **Month lock** (`PUT /finance/lock`, `periods.lock`): through a past month end; manual journals, expenses and supplier payments dated there are refused (`period_locked`); document entries move to the first open day and keep `original_date`. Reopening is audited. Fiscal year start month in `/finance/settings`.
+- **Expenses** (`/expenses`, `expenses.manage`, `EXP-000001`): category mapped to an account, branch, amount with input VAT, paid from a cash, bank or e-wallet account or left as a bill and paid later; a void reverses; receipt photo (JPEG, PNG or WebP, up to 5 MB) in S3.
+- **Payables** (`/supplier-payments`, `payables.pay`, `PV-000001`): money plus supplier credits allocated oldest due first or as chosen; a void reopens them; `/suppliers/:id/payables`; `/payables/aging` for suppliers and unpaid bills; an invoice with payments cannot be voided.
+- **Trial balance** (`/finance/trial-balance`) by period and branch.
+- **Permissions:** `finance.read`, `accounts.manage`, `journals.post`, `periods.lock`, `expenses.manage`, `payables.pay` (admins and accountants get all six; branch managers get `expenses.manage`); support staff see `finance.read`. Journals are readable only with `finance.read` (RLS); the application role cannot insert journal rows.
+- **Web-admin** (built by a sub-agent, reviewed):
+  - Finance module: journals (detail, reversal and new entry), accounts with ledgers, trial balance with CSV, expenses (receipt photo, pay and void), payables (aging, pay a supplier, supplier payments).
+  - A Payables card on the supplier page.
+  - Settings › Finance: month lock, fiscal year, expense categories.
+- **Database:**
+  - Migrations: 0015 (tables), 0016 (functions, guards, RLS, seed) and 0017 (fixes the account guard).
+  - The 0017 fix: 0016 declared the account guard SECURITY DEFINER, so its `current_user` check skipped every rule. The new RLS test caught it. 0017 makes the guard run as the invoker, with a definer helper for account activity.
+  - 91 tables.
+
+Checked:
+
+- `pnpm test`: 230 tests pass (contracts 7, security 4, database 31, API 178, worker 5, bridge 5).
+- New API finance tests (21):
+  - Chart and accounts: the seeded chart, adding an account and refusing a duplicate code, system and used accounts kept.
+  - Shop documents: opening stock; a sale with VAT, card, cost and points, and its void; a return split; an account tender with a collection and its void; damaged stock; cash short at close.
+  - Procurement and payables: a receipt with landed cost; returns before and after the invoice; the invoice clearing GRNI with PPV and VAT; a supplier credit; a payment using the credit; overpaying refused; a paid invoice not voidable; a payment void.
+  - Expenses: a paid expense with a receipt photo; a bill paid, then voided.
+  - Manual journals and the lock: a balanced entry reversed once; an automatic entry not reversible; lock validation; a manual entry and an expense refused in a locked month; an invoice moved to the first open day.
+  - Ledgers and access: the trial balance nets to zero; the ledger's running balance; every entry balanced in the database; audit rows written; cashiers refused; branch managers can record expenses; tenant isolation.
+- New database RLS test (1): no direct journal inserts, and system keys kept.
+- `pnpm typecheck`, `pnpm depcheck` and the web build pass. Depcheck has a new rule: finance does not depend on pos, crm, inventory, procurement or imports.
+- Prettier is clean, and `docs/api/openapi.json` was regenerated (tag `finance`).
+
+Known limits:
+
+- The web screens were typechecked and built but not clicked through in a browser.
+- Documents created before Milestone 5b have no journal entries; opening balances are a manual journal (`pnpm db:reset --yes` gives a clean copy in development).
+- The loyalty liability is valued at the point value when points move, not revalued later.
+- Card and e-wallet settlements to the bank, and expanded withholding tax (EWT), are manual journals.
+- The supplier page's Payables card leaves out unpaid expense bills for that supplier (bills in the aging report carry no supplier id). A reason for reopening a month is required by the web form only.
+- iPhone HEIC receipt photos are refused; the camera must save JPEG.
+- Reports (P&L, balance sheet, cash flow, branch profitability, sales and VAT summaries) are Milestone 5c.
 
 ## Environment facts (checked 2026-12-04)
 
@@ -258,3 +305,4 @@ Known limits:
 | 2026-12-05 | Milestone 4a POS (D-3 sales part and D-4 confirmed; Milestone 4 split; hybrid receipt printing) | Code above, 177 tests pass; commit "Milestone 4a: point of sale" |
 | 2026-12-05 | Milestone 4b POS offline and hardware (reconciliation queue, 72 h and 500-number blocks, Node bridge with tray, text and CSV journal); first-run setup and dev database reset, as asked by the owner | Code above, 194 tests pass; commit "Milestone 4b: POS offline and hardware; first-run setup" |
 | 2026-12-05 | Milestone 5a customers, loyalty and credit (Milestone 5 split; earn and redeem; credit with limits; accrual PH chart for 5b) | Code above, 208 tests pass; commit "Milestone 5a: customers, loyalty, credit and price lists" |
+| 2026-12-05 | Milestone 5b finance, the books (5b/5c split; simple expenses with receipt photo; supplier payments and aging; locked-month entries go to the first open day) | Code above, 230 tests pass; commit "Milestone 5b: finance, the books" |

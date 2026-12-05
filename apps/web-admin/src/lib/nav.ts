@@ -36,6 +36,8 @@ export interface NavItem {
   summary?: string;
   /** Hidden when the tenant's plan lacks this feature (ADR-019). */
   feature?: Feature;
+  /** Hidden unless the member has at least one of these permissions. */
+  anyPermission?: Permission[];
 }
 
 /** The business web app's primary navigation (spec §11). */
@@ -133,10 +135,18 @@ export const NAV: NavItem[] = [
   },
   {
     label: 'Finance',
-    href: '/m/finance',
+    href: '/finance',
     icon: Wallet,
-    milestone: 5,
-    summary: 'Journal, receivables, payables, expenses and profit and loss.',
+    feature: 'finance',
+    anyPermission: [
+      'finance.read',
+      'accounts.manage',
+      'journals.post',
+      'periods.lock',
+      'expenses.manage',
+      'payables.pay',
+    ],
+    summary: 'Journals, chart of accounts, trial balance, expenses and supplier payables.',
   },
   {
     label: 'Reports',
@@ -168,6 +178,8 @@ export const SETTINGS_NAV: {
   href: string;
   icon: LucideIcon;
   permission?: Permission;
+  /** Shown when the member has at least one of these permissions. */
+  anyPermission?: Permission[];
   /** Hidden when the tenant's plan lacks this feature. */
   feature?: Feature;
 }[] = [
@@ -183,6 +195,13 @@ export const SETTINGS_NAV: {
     icon: Gift,
     permission: 'customers.read',
     feature: 'crm',
+  },
+  {
+    label: 'Finance',
+    href: '/settings/finance',
+    icon: Wallet,
+    anyPermission: ['finance.read', 'accounts.manage', 'periods.lock'],
+    feature: 'finance',
   },
   { label: 'Import', href: '/settings/import', icon: Upload },
   { label: 'Audit log', href: '/settings/audit', icon: ReceiptText },

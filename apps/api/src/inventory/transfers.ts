@@ -27,6 +27,7 @@ import { AppError } from '../common/errors.js';
 import type { AppRequest } from '../common/request.js';
 import { type TenantCtx, TenantScope } from '../common/tenant-scope.js';
 import { ZodPipe } from '../common/zod.pipe.js';
+import { postTransferDispatch, postTransferReceive } from '../finance/posting.js';
 import { idCursor, LedgerService, num, qtyText, toMilli } from './ledger.js';
 
 const INVENTORY = { feature: 'inventory' } as const;
@@ -146,6 +147,7 @@ export class TransfersService {
         await tx.execute(sql`
           update stock_transfers set status = 'in_transit', value = ${total}, dispatched_at = now(),
                  dispatched_by = ${ctx.userId}::uuid where id = ${id}::uuid`);
+        await postTransferDispatch(tx, ctx, id);
         await this.audit(tx, ctx, 'stock_transfer.dispatched', id, { value: total });
         await emitEvent(tx, ctx.tenantId, 'stock_transfer.dispatched', {
           transferId: id,
@@ -216,6 +218,7 @@ export class TransfersService {
           update stock_transfers set status = 'received', received_at = now(), received_by = ${ctx.userId}::uuid
             ${input.note !== undefined ? sql`, note = ${input.note}` : sql``}
           where id = ${id}::uuid`);
+        await postTransferReceive(tx, ctx, id);
         await this.audit(tx, ctx, 'stock_transfer.received', id, {
           value: received,
           shortageValue: shortage,

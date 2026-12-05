@@ -23,6 +23,7 @@ import { AppError } from '../common/errors.js';
 import type { AppRequest } from '../common/request.js';
 import { type TenantCtx, TenantScope } from '../common/tenant-scope.js';
 import { ZodPipe } from '../common/zod.pipe.js';
+import { postSale, postSaleVoid } from '../finance/posting.js';
 import { idCursor, LedgerService, qtyText, toMilli } from '../inventory/ledger.js';
 import {
   businessDate,
@@ -315,6 +316,7 @@ export class SalesService {
         insert into sale_payments (tenant_id, sale_id, method, amount, tendered, reference)
         values (${ctx.tenantId}::uuid, ${saleId}::uuid, ${p.method}, ${p.amount}, ${p.tendered}, ${p.reference})`);
     }
+    await postSale(tx, ctx, saleId);
     return { saleId, cost, shortfalls };
   }
 
@@ -382,6 +384,7 @@ export class SalesService {
           update sales set status = 'voided', voided_at = now(), voided_by = ${ctx.userId}::uuid, void_reason = ${reason}
           where tenant_id = ${ctx.tenantId}::uuid and id = ${id}::uuid`);
         await this.reverseCustomer(tx, ctx, id);
+        await postSaleVoid(tx, ctx, id);
         await appendAudit(tx, {
           tenantId: ctx.tenantId,
           actorUserId: ctx.userId,

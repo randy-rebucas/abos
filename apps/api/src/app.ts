@@ -14,6 +14,10 @@ import { AccountsController, AccountsService } from './crm/accounts.js';
 import { CustomersController, CustomersService } from './crm/customers.js';
 import { LoyaltyController, LoyaltyService } from './crm/loyalty.js';
 import { PriceListsController, PriceListsService } from './crm/price-lists.js';
+import { BooksController, BooksService } from './finance/books.js';
+import { ExpensesController, ExpensesService } from './finance/expenses.js';
+import { JournalsController, JournalsService } from './finance/journals.js';
+import { PayablesController, PayablesService } from './finance/payables.js';
 import { ProductsController, ProductsService } from './catalog/products.js';
 import { AdjustmentsController, AdjustmentsService } from './inventory/adjustments.js';
 import { CountsController, CountsService } from './inventory/counts.js';
@@ -103,6 +107,10 @@ class AppModule {
         LoyaltyController,
         AccountsController,
         PriceListsController,
+        BooksController,
+        JournalsController,
+        ExpensesController,
+        PayablesController,
         PosSettingsController,
         OfflineController,
         ExceptionsController,
@@ -150,6 +158,10 @@ class AppModule {
         LoyaltyService,
         AccountsService,
         PriceListsService,
+        BooksService,
+        JournalsService,
+        ExpensesService,
+        PayablesService,
         ImportsService,
         PosSettingsService,
         TerminalsService,

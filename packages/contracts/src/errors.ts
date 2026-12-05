@@ -68,6 +68,10 @@ export const ERROR_CODES = [
   'credit_limit_exceeded',
   'allocation_invalid',
   'balance_outstanding',
+  'journal_unbalanced',
+  'period_locked',
+  'account_in_use',
+  'invoice_has_payments',
   'setup_code_invalid',
   'internal_error',
 ] as const;

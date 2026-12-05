@@ -26,6 +26,7 @@ import { AppError } from '../common/errors.js';
 import type { AppRequest } from '../common/request.js';
 import { type TenantCtx, TenantScope } from '../common/tenant-scope.js';
 import { ZodPipe } from '../common/zod.pipe.js';
+import { postGoodsReceipt } from '../finance/posting.js';
 import { allocate, idCursor, LedgerService, lineValue, num, qtyText, toMilli } from '../inventory/ledger.js';
 import { RECEIVABLE } from './purchase-orders.js';
 import { assertSupplier, PROCUREMENT } from './suppliers.js';
@@ -281,6 +282,7 @@ export class ReceiptsService {
           update goods_receipts set status = 'posted', posted_at = now(), posted_by = ${ctx.userId}::uuid,
                  goods_total = ${goodsTotal}, charges_total = ${chargesTotal}
           where id = ${id}::uuid`);
+        await postGoodsReceipt(tx, ctx, id);
         await this.audit(tx, ctx, 'goods_receipt.posted', id, {
           goodsTotal,
           chargesTotal,

@@ -6,6 +6,7 @@ import { Trash2 } from 'lucide-react';
 import { useParams } from 'next/navigation';
 import { useState } from 'react';
 import { StatusBadge } from '@/components/status-badge';
+import { SupplierPayablesCard } from '@/components/supplier-payables';
 import {
   SupplierForm,
   type SupplierFormValues,
@@ -104,6 +105,7 @@ export default function SupplierPage() {
       <div className="space-y-6">
         {error && <Alert>{error}</Alert>}
         {notice && <Alert kind="success">{notice}</Alert>}
+        {auth.has('finance') && <SupplierPayablesCard supplierId={s.id} />}
         <PerformanceCard supplierId={s.id} />
         <PricesCard supplierId={s.id} canManage={canManage} onError={fail} onNotice={setNotice} />
         <Card title="Details">

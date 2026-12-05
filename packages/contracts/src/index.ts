@@ -19,4 +19,5 @@ export const BRANCH_HEADER = 'x-branch-id';
 export const IDEMPOTENCY_HEADER = 'idempotency-key';
 export * from './pos.js';
 export * from './crm.js';
+export * from './finance.js';
 export * as pricing from './pos-pricing.js';

@@ -25,6 +25,8 @@ const TONES: Record<string, Tone> = {
   completed: 'success',
   voided: 'danger',
   retired: 'neutral',
+  unpaid: 'warn',
+  paid: 'success',
 };
 
 /** A document or record status with a consistent colour everywhere. */

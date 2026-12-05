@@ -15,6 +15,7 @@ import { AppError } from '../common/errors.js';
 import type { AppRequest } from '../common/request.js';
 import { type TenantCtx, TenantScope } from '../common/tenant-scope.js';
 import { ZodPipe } from '../common/zod.pipe.js';
+import { postCashSessionClose } from '../finance/posting.js';
 import { idCursor, LedgerService } from '../inventory/ledger.js';
 import { iso, loadSettings, loadTerminal, lockKey, POS } from './common.js';
 import { cashOf } from './readings.js';
@@ -103,6 +104,7 @@ export class SessionsService {
           update cash_sessions set status = 'closed', closed_at = now(), closed_by = ${ctx.userId}::uuid,
             expected_cash = ${cash.expectedCash}, counted_cash = ${input.countedCash}, note = ${input.note}
           where tenant_id = ${ctx.tenantId}::uuid and id = ${id}::uuid`);
+        await postCashSessionClose(tx, ctx, id);
         await appendAudit(tx, {
           tenantId: ctx.tenantId,
           actorUserId: ctx.userId,

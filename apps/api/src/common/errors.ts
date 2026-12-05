@@ -66,6 +66,10 @@ export const STATUS: Record<ErrorCode, number> = {
   credit_limit_exceeded: 409,
   allocation_invalid: 422,
   balance_outstanding: 409,
+  journal_unbalanced: 422,
+  period_locked: 409,
+  account_in_use: 409,
+  invoice_has_payments: 409,
   setup_code_invalid: 403,
   internal_error: 500,
 };
@@ -126,6 +130,12 @@ const DEFAULT_MESSAGES: Partial<Record<ErrorCode, string>> = {
   credit_limit_exceeded: 'This would take the customer over their credit limit.',
   allocation_invalid: 'The amounts do not match what is open on the account.',
   balance_outstanding: 'The customer still owes money or has points. Settle the account first.',
+  journal_unbalanced: 'Debits and credits must be equal.',
+  period_locked:
+    'That date is in a locked month. Use a date after the lock, or ask an accountant to reopen the month.',
+  account_in_use:
+    'This account already has entries, so its type cannot change. Archive it and add a new one.',
+  invoice_has_payments: 'Payments are recorded against this invoice. Void them first.',
   not_found: 'Not found.',
   internal_error: 'Something went wrong.',
 };
@@ -164,6 +174,8 @@ const UNIQUE_CODES: Record<string, ErrorCode> = {
   sales_invoice_key: 'number_unavailable',
   customers_tenant_email_key: 'customer_exists',
   price_lists_tenant_name_key: 'name_taken',
+  gl_accounts_tenant_code_key: 'code_taken',
+  expense_categories_tenant_name_key: 'name_taken',
 };
 
 interface PgLike {

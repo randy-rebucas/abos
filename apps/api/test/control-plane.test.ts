@@ -263,6 +263,7 @@ describe('support access', () => {
       'audit.read',
       'billing.read',
       'customers.read',
+      'finance.read',
       'inventory.read',
       'members.read',
       'pos.read',

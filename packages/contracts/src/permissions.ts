@@ -89,6 +89,18 @@ export const PERMISSIONS = {
     module: 'crm',
     description: 'Create and edit wholesale price lists and assign them to customers',
   },
+  'finance.read': {
+    module: 'finance',
+    description: 'See the chart of accounts, journals, ledgers, trial balance, expenses and payables',
+  },
+  'accounts.manage': {
+    module: 'finance',
+    description: 'Edit the chart of accounts, expense categories and finance settings',
+  },
+  'journals.post': { module: 'finance', description: 'Post and reverse manual journal entries' },
+  'periods.lock': { module: 'finance', description: 'Lock accounting months and reopen them' },
+  'expenses.manage': { module: 'finance', description: 'Record, pay and void expenses and attach receipts' },
+  'payables.pay': { module: 'finance', description: 'Record and void payments to suppliers' },
 } as const satisfies Record<string, { module: string; description: string }>;
 
 export type Permission = keyof typeof PERMISSIONS;
@@ -139,6 +151,12 @@ export const SYSTEM_ROLES = {
       'customers.collect',
       'loyalty.manage',
       'price_lists.manage',
+      'finance.read',
+      'accounts.manage',
+      'journals.post',
+      'periods.lock',
+      'expenses.manage',
+      'payables.pay',
     ],
   },
   branch_manager: {
@@ -162,6 +180,7 @@ export const SYSTEM_ROLES = {
       'customers.read',
       'customers.manage',
       'customers.collect',
+      'expenses.manage',
     ],
   },
   cashier: { name: 'Cashier', description: 'Sells at the POS', permissions: ['pos.sell'] },
@@ -189,7 +208,7 @@ export const SYSTEM_ROLES = {
   breeder: { name: 'Breeder', description: 'Manages breeding pairs and fry', permissions: [] },
   accountant: {
     name: 'Accountant',
-    description: 'Reads finance and the audit log',
+    description: 'Keeps the books: journals, expenses, payables and the month lock',
     permissions: [
       'audit.read',
       'billing.read',
@@ -198,6 +217,12 @@ export const SYSTEM_ROLES = {
       'pos.read',
       'customers.read',
       'customers.collect',
+      'finance.read',
+      'accounts.manage',
+      'journals.post',
+      'periods.lock',
+      'expenses.manage',
+      'payables.pay',
     ],
   },
 } as const satisfies Record<

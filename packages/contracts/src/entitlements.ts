@@ -8,6 +8,7 @@ export const FEATURES = {
   inventory: { name: 'Product inventory', description: 'Product catalog, stock and transfers' },
   'livestock.basic': { name: 'Livestock', description: 'Livestock batches, quarantine and mortality' },
   crm: { name: 'Customer records', description: 'Customer profiles and purchase history' },
+  finance: { name: 'Accounting', description: 'Chart of accounts, journals, expenses and payables' },
   'reports.basic': { name: 'Basic reports', description: 'Sales, stock and mortality reports' },
   tanks: { name: 'Tank management', description: 'Tanks, water readings and maintenance' },
   health: { name: 'Health records', description: 'Fish health records and treatments' },
@@ -69,7 +70,14 @@ export interface DefaultPlan {
   limits: Record<Limit, number | null>;
 }
 
-const STARTER: readonly Feature[] = ['pos', 'inventory', 'livestock.basic', 'crm', 'reports.basic'];
+const STARTER: readonly Feature[] = [
+  'pos',
+  'inventory',
+  'livestock.basic',
+  'crm',
+  'finance',
+  'reports.basic',
+];
 const PROFESSIONAL: readonly Feature[] = [
   ...STARTER,
   'tanks',

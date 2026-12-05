@@ -321,4 +321,26 @@ describe('append-only records', () => {
       owner.db.execute(sql`update audit_logs set action = 'z' where tenant_id = ${t}`),
     ).rejects.toSatisfy((e) => errorCode(e).includes('append-only'));
   });
+
+  it('lets journals be written only through app_post_journal, and keeps system accounts', async () => {
+    const u = await makeUser();
+    const t = await createTenant(u);
+    await expect(
+      withTenant(app.db, { userId: u, tenantId: t }, (tx) =>
+        tx.execute(sql`
+          insert into journal_entries (tenant_id, number, entry_date, source_type, source_event)
+          values (${t}, 'JE-X', current_date, 'manual', 'post')`),
+      ),
+    ).rejects.toSatisfy((e) => errorCode(e).includes('permission denied'));
+    // Clearing a system key is refused by the guard (or filtered out by the policy); the key stays.
+    await withTenant(app.db, { userId: u, tenantId: t }, (tx) =>
+      tx.execute(
+        sql`update gl_accounts set system_key = null where tenant_id = ${t} and system_key = 'sales'`,
+      ),
+    ).catch((e: unknown) => expect(errorCode(e)).toContain('forbidden'));
+    const seeded = await owner.db.execute<{ n: string; sales: string }>(sql`
+      select count(*)::text as n, count(*) filter (where system_key = 'sales')::text as sales
+      from gl_accounts where tenant_id = ${t}`);
+    expect(seeded[0]).toEqual({ n: '65', sales: '1' });
+  });
 });

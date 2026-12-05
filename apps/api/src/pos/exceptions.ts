@@ -16,6 +16,7 @@ import type { AppRequest } from '../common/request.js';
 import { type TenantCtx, TenantScope } from '../common/tenant-scope.js';
 import { ZodPipe } from '../common/zod.pipe.js';
 import { AdjustmentsService } from '../inventory/adjustments.js';
+import { postShortfallResolved } from '../finance/posting.js';
 import { idCursor, LedgerService, qtyText, toMilli } from '../inventory/ledger.js';
 import { iso, lockKey, POS } from './common.js';
 
@@ -161,6 +162,7 @@ export class ExceptionsService {
             sourceLineId: e.saleLineId,
           });
           cost = -moved.reduce((a, m) => a + m.value, 0);
+          await postShortfallResolved(tx, ctx, id, cost, e.branchId);
         }
 
         await tx.execute(sql`

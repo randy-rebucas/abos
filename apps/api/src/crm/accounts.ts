@@ -18,6 +18,7 @@ import { appendAudit, emitEvent, type Tx } from '@abos/database';
 import { sql } from 'drizzle-orm';
 import type { z } from 'zod';
 import { RequireIdempotency } from '../common/decorators.js';
+import { postAccountEntry, postCustomerPayment, postCustomerPaymentVoid } from '../finance/posting.js';
 import { AppError } from '../common/errors.js';
 import type { AppRequest } from '../common/request.js';
 import { type TenantCtx, TenantScope } from '../common/tenant-scope.js';
@@ -126,6 +127,7 @@ export class AccountsService {
       dueDate,
       reason: input.reason,
     });
+    await postAccountEntry(tx, ctx, posted.id);
     await appendAudit(tx, {
       tenantId: ctx.tenantId,
       actorUserId: ctx.userId,
@@ -183,6 +185,7 @@ export class AccountsService {
           amount: -input.amount,
           paymentId,
         });
+        await postCustomerPayment(tx, ctx, paymentId);
         await appendAudit(tx, {
           tenantId: ctx.tenantId,
           actorUserId: ctx.userId,
@@ -230,6 +233,7 @@ export class AccountsService {
           paymentId: id,
           reason,
         });
+        await postCustomerPaymentVoid(tx, ctx, id);
         await appendAudit(tx, {
           tenantId: ctx.tenantId,
           actorUserId: ctx.userId,
