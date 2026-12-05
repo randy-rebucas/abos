@@ -193,10 +193,11 @@ export const NAV: NavItem[] = [
   },
   {
     label: 'AI Assistant',
-    href: '/m/ai',
+    href: '/ai/assistant',
     icon: Bot,
-    milestone: 9,
-    summary: 'Care, health, compatibility and business questions, with sources.',
+    feature: 'ai.assistants',
+    anyPermission: ['ai.assist'],
+    summary: 'Care and health questions answered from published knowledge and your records, with sources.',
   },
   {
     label: 'Devices',

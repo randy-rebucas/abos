@@ -693,7 +693,9 @@ describe('control plane AI', () => {
     const res = await h.http().get(api('/platform/ai')).set(admin.auth).expect(200);
     expect(res.body.providers).toEqual({ language: false, embeddings: true, embeddingModel: 'voyage-3.5' });
     expect(res.body.features.map((f: { feature: string }) => f.feature).sort()).toEqual([
+      'care_assistant',
       'compatibility_explanation',
+      'health_assistant',
       'identification',
       'knowledge_indexing',
       'knowledge_search',

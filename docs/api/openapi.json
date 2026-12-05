@@ -8037,6 +8037,7 @@
                         "ai.usage.read",
                         "ai.settings.manage",
                         "ai.identify",
+                        "ai.assist",
                         "ai.proposals.read",
                         "knowledge.documents.read",
                         "knowledge.documents.manage"
@@ -8348,6 +8349,7 @@
                         "ai.usage.read",
                         "ai.settings.manage",
                         "ai.identify",
+                        "ai.assist",
                         "ai.proposals.read",
                         "knowledge.documents.read",
                         "knowledge.documents.manage"
@@ -119937,7 +119939,8 @@
             "schema": {
               "type": "string",
               "enum": [
-                "purchase_order.draft"
+                "purchase_order.draft",
+                "health_observation.record"
               ]
             }
           },
@@ -119986,7 +119989,8 @@
                           "kind": {
                             "type": "string",
                             "enum": [
-                              "purchase_order.draft"
+                              "purchase_order.draft",
+                              "health_observation.record"
                             ]
                           },
                           "kindName": {
@@ -120265,7 +120269,8 @@
                     "kind": {
                       "type": "string",
                       "enum": [
-                        "purchase_order.draft"
+                        "purchase_order.draft",
+                        "health_observation.record"
                       ]
                     },
                     "kindName": {
@@ -120564,7 +120569,8 @@
                     "kind": {
                       "type": "string",
                       "enum": [
-                        "purchase_order.draft"
+                        "purchase_order.draft",
+                        "health_observation.record"
                       ]
                     },
                     "kindName": {
@@ -120861,7 +120867,8 @@
                     "kind": {
                       "type": "string",
                       "enum": [
-                        "purchase_order.draft"
+                        "purchase_order.draft",
+                        "health_observation.record"
                       ]
                     },
                     "kindName": {
@@ -127016,6 +127023,3285 @@
         }
       }
     },
+    "/assistant-photos": {
+      "post": {
+        "tags": [
+          "ai"
+        ],
+        "summary": "Upload a photo for the health assistant (the body is the file: JPEG, PNG or WebP, at most 10 MB); it is re-encoded without metadata and deleted after 24 hours unless used",
+        "description": "Requires any of: `ai.assist`. Needs the plan feature `ai.assistants`.",
+        "x-permissions": [
+          "ai.assist"
+        ],
+        "x-feature": "ai.assistants",
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "X-Tenant-Id",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "minLength": 8,
+              "maxLength": 200
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "image/jpeg": {
+              "schema": {
+                "type": "string",
+                "format": "binary"
+              }
+            },
+            "image/png": {
+              "schema": {
+                "type": "string",
+                "format": "binary"
+              }
+            },
+            "image/webp": {
+              "schema": {
+                "type": "string",
+                "format": "binary"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "format": "uuid",
+                      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                    },
+                    "url": {
+                      "nullable": true,
+                      "type": "string"
+                    },
+                    "width": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    },
+                    "height": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    },
+                    "sizeBytes": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    },
+                    "expiresAt": {
+                      "type": "string",
+                      "format": "date-time",
+                      "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+                    },
+                    "deleted": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "url",
+                    "width",
+                    "height",
+                    "sizeBytes",
+                    "expiresAt",
+                    "deleted"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "error"
+                  ],
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "required": [
+                        "code",
+                        "message"
+                      ],
+                      "properties": {
+                        "code": {
+                          "type": "string",
+                          "enum": [
+                            "validation_failed",
+                            "not_found",
+                            "unauthenticated",
+                            "invalid_credentials",
+                            "session_expired",
+                            "mfa_required",
+                            "mfa_invalid_code",
+                            "mfa_already_enabled",
+                            "mfa_not_enabled",
+                            "mfa_setup_not_started",
+                            "email_not_verified",
+                            "email_taken",
+                            "token_invalid",
+                            "forbidden",
+                            "tenant_required",
+                            "tenant_not_member",
+                            "tenant_suspended",
+                            "slug_taken",
+                            "code_taken",
+                            "name_taken",
+                            "branch_not_visible",
+                            "already_member",
+                            "invitation_pending",
+                            "invitation_email_mismatch",
+                            "cannot_change_owner",
+                            "role_escalation",
+                            "system_role_readonly",
+                            "role_in_use",
+                            "idempotency_key_reused",
+                            "idempotency_in_progress",
+                            "rate_limited",
+                            "feature_not_in_plan",
+                            "subscription_inactive",
+                            "plan_limit_reached",
+                            "plan_not_configured",
+                            "support_read_only",
+                            "sku_taken",
+                            "barcode_taken",
+                            "barcode_invalid",
+                            "image_invalid",
+                            "insufficient_stock",
+                            "not_stockable",
+                            "lot_required",
+                            "lot_mismatch",
+                            "invalid_status",
+                            "quantity_exceeded",
+                            "invoice_number_taken",
+                            "file_invalid",
+                            "provider_not_configured",
+                            "idempotency_required",
+                            "session_required",
+                            "session_open",
+                            "payment_short",
+                            "payment_invalid",
+                            "sale_not_voidable",
+                            "return_exceeds_sale",
+                            "number_unavailable",
+                            "sync_pending",
+                            "setup_complete",
+                            "customer_exists",
+                            "points_insufficient",
+                            "credit_unavailable",
+                            "credit_limit_exceeded",
+                            "allocation_invalid",
+                            "balance_outstanding",
+                            "journal_unbalanced",
+                            "period_locked",
+                            "account_in_use",
+                            "invoice_has_payments",
+                            "setup_code_invalid",
+                            "quarantine_not_complete",
+                            "batch_not_saleable",
+                            "tank_not_empty",
+                            "facts_uncited",
+                            "ai_disabled",
+                            "ai_credits_exhausted",
+                            "ai_refused",
+                            "ai_output_invalid",
+                            "ai_provider_error",
+                            "proposal_not_pending",
+                            "photo_unavailable",
+                            "internal_error"
+                          ]
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "details": {}
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/assistant/conversations": {
+      "post": {
+        "tags": [
+          "ai"
+        ],
+        "summary": "Ask the care or health assistant a first question, optionally about a tank, batch or species (uses AI credits); answers cite numbered sources and never give medication advice",
+        "description": "Requires any of: `ai.assist`. Needs the plan feature `ai.assistants`.",
+        "x-permissions": [
+          "ai.assist"
+        ],
+        "x-feature": "ai.assistants",
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "X-Tenant-Id",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "minLength": 8,
+              "maxLength": 200
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "assistant": {
+                    "type": "string",
+                    "enum": [
+                      "care",
+                      "health"
+                    ]
+                  },
+                  "tankId": {
+                    "default": null,
+                    "nullable": true,
+                    "type": "string",
+                    "format": "uuid",
+                    "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                  },
+                  "batchId": {
+                    "default": null,
+                    "nullable": true,
+                    "type": "string",
+                    "format": "uuid",
+                    "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                  },
+                  "speciesId": {
+                    "default": null,
+                    "nullable": true,
+                    "type": "string",
+                    "format": "uuid",
+                    "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                  },
+                  "message": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 2000
+                  },
+                  "photoIds": {
+                    "default": [],
+                    "maxItems": 4,
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "format": "uuid",
+                      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                    }
+                  }
+                },
+                "required": [
+                  "assistant",
+                  "message"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "format": "uuid",
+                      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                    },
+                    "assistant": {
+                      "type": "string",
+                      "enum": [
+                        "care",
+                        "health"
+                      ]
+                    },
+                    "title": {
+                      "type": "string"
+                    },
+                    "context": {
+                      "type": "object",
+                      "properties": {
+                        "tank": {
+                          "nullable": true,
+                          "type": "object",
+                          "properties": {
+                            "id": {
+                              "type": "string",
+                              "format": "uuid",
+                              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                            },
+                            "code": {
+                              "type": "string"
+                            },
+                            "name": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "id",
+                            "code",
+                            "name"
+                          ],
+                          "additionalProperties": false
+                        },
+                        "batch": {
+                          "nullable": true,
+                          "type": "object",
+                          "properties": {
+                            "id": {
+                              "type": "string",
+                              "format": "uuid",
+                              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                            },
+                            "number": {
+                              "type": "string"
+                            },
+                            "listingName": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "id",
+                            "number",
+                            "listingName"
+                          ],
+                          "additionalProperties": false
+                        },
+                        "species": {
+                          "nullable": true,
+                          "type": "object",
+                          "properties": {
+                            "id": {
+                              "type": "string",
+                              "format": "uuid",
+                              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                            },
+                            "scientificName": {
+                              "type": "string"
+                            },
+                            "commonName": {
+                              "nullable": true,
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "id",
+                            "scientificName",
+                            "commonName"
+                          ],
+                          "additionalProperties": false
+                        }
+                      },
+                      "required": [
+                        "tank",
+                        "batch",
+                        "species"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "messageCount": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    },
+                    "lastMessageAt": {
+                      "type": "string",
+                      "format": "date-time",
+                      "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+                    },
+                    "expiresAt": {
+                      "type": "string",
+                      "format": "date-time",
+                      "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+                    },
+                    "createdAt": {
+                      "type": "string",
+                      "format": "date-time",
+                      "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+                    },
+                    "messages": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "string",
+                            "format": "uuid",
+                            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                          },
+                          "role": {
+                            "type": "string",
+                            "enum": [
+                              "user",
+                              "assistant"
+                            ]
+                          },
+                          "text": {
+                            "nullable": true,
+                            "type": "string"
+                          },
+                          "answer": {
+                            "nullable": true,
+                            "oneOf": [
+                              {
+                                "type": "object",
+                                "properties": {
+                                  "kind": {
+                                    "type": "string",
+                                    "enum": [
+                                      "care"
+                                    ]
+                                  },
+                                  "statements": {
+                                    "type": "array",
+                                    "items": {
+                                      "type": "object",
+                                      "properties": {
+                                        "text": {
+                                          "type": "string"
+                                        },
+                                        "sources": {
+                                          "type": "array",
+                                          "items": {
+                                            "type": "string"
+                                          }
+                                        }
+                                      },
+                                      "required": [
+                                        "text",
+                                        "sources"
+                                      ],
+                                      "additionalProperties": false
+                                    }
+                                  },
+                                  "missingKnowledge": {
+                                    "type": "array",
+                                    "items": {
+                                      "type": "string"
+                                    }
+                                  },
+                                  "suggestedQuestions": {
+                                    "type": "array",
+                                    "items": {
+                                      "type": "string"
+                                    }
+                                  },
+                                  "removed": {
+                                    "type": "object",
+                                    "properties": {
+                                      "unsupported": {
+                                        "type": "integer",
+                                        "minimum": -9007199254740991,
+                                        "maximum": 9007199254740991
+                                      },
+                                      "medication": {
+                                        "type": "integer",
+                                        "minimum": -9007199254740991,
+                                        "maximum": 9007199254740991
+                                      },
+                                      "definitive": {
+                                        "type": "integer",
+                                        "minimum": -9007199254740991,
+                                        "maximum": 9007199254740991
+                                      }
+                                    },
+                                    "required": [
+                                      "unsupported",
+                                      "medication",
+                                      "definitive"
+                                    ],
+                                    "additionalProperties": false
+                                  },
+                                  "notices": {
+                                    "type": "array",
+                                    "items": {
+                                      "type": "string"
+                                    }
+                                  }
+                                },
+                                "required": [
+                                  "kind",
+                                  "statements",
+                                  "missingKnowledge",
+                                  "suggestedQuestions",
+                                  "removed",
+                                  "notices"
+                                ],
+                                "additionalProperties": false
+                              },
+                              {
+                                "type": "object",
+                                "properties": {
+                                  "kind": {
+                                    "type": "string",
+                                    "enum": [
+                                      "health"
+                                    ]
+                                  },
+                                  "summary": {
+                                    "nullable": true,
+                                    "type": "string"
+                                  },
+                                  "visibleSigns": {
+                                    "type": "array",
+                                    "items": {
+                                      "type": "object",
+                                      "properties": {
+                                        "text": {
+                                          "type": "string"
+                                        },
+                                        "sources": {
+                                          "type": "array",
+                                          "items": {
+                                            "type": "string"
+                                          }
+                                        }
+                                      },
+                                      "required": [
+                                        "text",
+                                        "sources"
+                                      ],
+                                      "additionalProperties": false
+                                    }
+                                  },
+                                  "environment": {
+                                    "type": "array",
+                                    "items": {
+                                      "type": "object",
+                                      "properties": {
+                                        "text": {
+                                          "type": "string"
+                                        },
+                                        "sources": {
+                                          "type": "array",
+                                          "items": {
+                                            "type": "string"
+                                          }
+                                        }
+                                      },
+                                      "required": [
+                                        "text",
+                                        "sources"
+                                      ],
+                                      "additionalProperties": false
+                                    }
+                                  },
+                                  "possibilities": {
+                                    "type": "array",
+                                    "items": {
+                                      "type": "object",
+                                      "properties": {
+                                        "name": {
+                                          "type": "string"
+                                        },
+                                        "likelihood": {
+                                          "type": "string",
+                                          "enum": [
+                                            "more_likely",
+                                            "possible",
+                                            "less_likely"
+                                          ]
+                                        },
+                                        "reasoning": {
+                                          "type": "string"
+                                        },
+                                        "sources": {
+                                          "type": "array",
+                                          "items": {
+                                            "type": "string"
+                                          }
+                                        }
+                                      },
+                                      "required": [
+                                        "name",
+                                        "likelihood",
+                                        "reasoning",
+                                        "sources"
+                                      ],
+                                      "additionalProperties": false
+                                    }
+                                  },
+                                  "nextObservations": {
+                                    "type": "array",
+                                    "items": {
+                                      "type": "string"
+                                    }
+                                  },
+                                  "escalation": {
+                                    "type": "object",
+                                    "properties": {
+                                      "level": {
+                                        "type": "string",
+                                        "enum": [
+                                          "none",
+                                          "expert",
+                                          "urgent"
+                                        ]
+                                      },
+                                      "reasons": {
+                                        "type": "array",
+                                        "items": {
+                                          "type": "string"
+                                        }
+                                      }
+                                    },
+                                    "required": [
+                                      "level",
+                                      "reasons"
+                                    ],
+                                    "additionalProperties": false
+                                  },
+                                  "missingInformation": {
+                                    "type": "array",
+                                    "items": {
+                                      "type": "string"
+                                    }
+                                  },
+                                  "removed": {
+                                    "type": "object",
+                                    "properties": {
+                                      "unsupported": {
+                                        "type": "integer",
+                                        "minimum": -9007199254740991,
+                                        "maximum": 9007199254740991
+                                      },
+                                      "medication": {
+                                        "type": "integer",
+                                        "minimum": -9007199254740991,
+                                        "maximum": 9007199254740991
+                                      },
+                                      "definitive": {
+                                        "type": "integer",
+                                        "minimum": -9007199254740991,
+                                        "maximum": 9007199254740991
+                                      }
+                                    },
+                                    "required": [
+                                      "unsupported",
+                                      "medication",
+                                      "definitive"
+                                    ],
+                                    "additionalProperties": false
+                                  },
+                                  "notices": {
+                                    "type": "array",
+                                    "items": {
+                                      "type": "string"
+                                    }
+                                  }
+                                },
+                                "required": [
+                                  "kind",
+                                  "summary",
+                                  "visibleSigns",
+                                  "environment",
+                                  "possibilities",
+                                  "nextObservations",
+                                  "escalation",
+                                  "missingInformation",
+                                  "removed",
+                                  "notices"
+                                ],
+                                "additionalProperties": false
+                              }
+                            ]
+                          },
+                          "sources": {
+                            "type": "array",
+                            "items": {
+                              "type": "object",
+                              "properties": {
+                                "id": {
+                                  "type": "string"
+                                },
+                                "kind": {
+                                  "type": "string",
+                                  "enum": [
+                                    "knowledge",
+                                    "record",
+                                    "photo",
+                                    "question"
+                                  ]
+                                },
+                                "title": {
+                                  "type": "string"
+                                },
+                                "detail": {
+                                  "nullable": true,
+                                  "type": "string"
+                                },
+                                "scope": {
+                                  "nullable": true,
+                                  "type": "string",
+                                  "enum": [
+                                    "global",
+                                    "business"
+                                  ]
+                                },
+                                "documentId": {
+                                  "nullable": true,
+                                  "type": "string",
+                                  "format": "uuid",
+                                  "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                                },
+                                "version": {
+                                  "nullable": true,
+                                  "type": "integer",
+                                  "minimum": -9007199254740991,
+                                  "maximum": 9007199254740991
+                                },
+                                "references": {
+                                  "type": "array",
+                                  "items": {
+                                    "type": "object",
+                                    "properties": {
+                                      "title": {
+                                        "type": "string"
+                                      },
+                                      "url": {
+                                        "nullable": true,
+                                        "type": "string"
+                                      }
+                                    },
+                                    "required": [
+                                      "title",
+                                      "url"
+                                    ],
+                                    "additionalProperties": false
+                                  }
+                                },
+                                "link": {
+                                  "nullable": true,
+                                  "type": "object",
+                                  "properties": {
+                                    "type": {
+                                      "type": "string",
+                                      "enum": [
+                                        "tank",
+                                        "batch",
+                                        "species",
+                                        "observation",
+                                        "water"
+                                      ]
+                                    },
+                                    "id": {
+                                      "type": "string",
+                                      "format": "uuid",
+                                      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                                    }
+                                  },
+                                  "required": [
+                                    "type",
+                                    "id"
+                                  ],
+                                  "additionalProperties": false
+                                },
+                                "photoId": {
+                                  "nullable": true,
+                                  "type": "string",
+                                  "format": "uuid",
+                                  "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                                }
+                              },
+                              "required": [
+                                "id",
+                                "kind",
+                                "title",
+                                "detail",
+                                "scope",
+                                "documentId",
+                                "version",
+                                "references",
+                                "link",
+                                "photoId"
+                              ],
+                              "additionalProperties": false
+                            }
+                          },
+                          "photos": {
+                            "type": "array",
+                            "items": {
+                              "type": "object",
+                              "properties": {
+                                "id": {
+                                  "type": "string",
+                                  "format": "uuid",
+                                  "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                                },
+                                "url": {
+                                  "nullable": true,
+                                  "type": "string"
+                                },
+                                "width": {
+                                  "type": "integer",
+                                  "minimum": -9007199254740991,
+                                  "maximum": 9007199254740991
+                                },
+                                "height": {
+                                  "type": "integer",
+                                  "minimum": -9007199254740991,
+                                  "maximum": 9007199254740991
+                                },
+                                "sizeBytes": {
+                                  "type": "integer",
+                                  "minimum": -9007199254740991,
+                                  "maximum": 9007199254740991
+                                },
+                                "expiresAt": {
+                                  "type": "string",
+                                  "format": "date-time",
+                                  "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+                                },
+                                "deleted": {
+                                  "type": "boolean"
+                                }
+                              },
+                              "required": [
+                                "id",
+                                "url",
+                                "width",
+                                "height",
+                                "sizeBytes",
+                                "expiresAt",
+                                "deleted"
+                              ],
+                              "additionalProperties": false
+                            }
+                          },
+                          "aiRequestId": {
+                            "nullable": true,
+                            "type": "string",
+                            "format": "uuid",
+                            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                          },
+                          "model": {
+                            "nullable": true,
+                            "type": "string"
+                          },
+                          "feedback": {
+                            "nullable": true,
+                            "type": "string",
+                            "enum": [
+                              "helpful",
+                              "not_helpful"
+                            ]
+                          },
+                          "proposal": {
+                            "nullable": true,
+                            "type": "object",
+                            "properties": {
+                              "id": {
+                                "type": "string",
+                                "format": "uuid",
+                                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                              },
+                              "number": {
+                                "type": "string"
+                              },
+                              "status": {
+                                "type": "string",
+                                "enum": [
+                                  "pending",
+                                  "confirmed",
+                                  "rejected",
+                                  "expired"
+                                ]
+                              }
+                            },
+                            "required": [
+                              "id",
+                              "number",
+                              "status"
+                            ],
+                            "additionalProperties": false
+                          },
+                          "createdAt": {
+                            "type": "string",
+                            "format": "date-time",
+                            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "role",
+                          "text",
+                          "answer",
+                          "sources",
+                          "photos",
+                          "aiRequestId",
+                          "model",
+                          "feedback",
+                          "proposal",
+                          "createdAt"
+                        ],
+                        "additionalProperties": false
+                      }
+                    },
+                    "canReply": {
+                      "type": "boolean"
+                    },
+                    "businessDocuments": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "assistant",
+                    "title",
+                    "context",
+                    "messageCount",
+                    "lastMessageAt",
+                    "expiresAt",
+                    "createdAt",
+                    "messages",
+                    "canReply",
+                    "businessDocuments"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "error"
+                  ],
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "required": [
+                        "code",
+                        "message"
+                      ],
+                      "properties": {
+                        "code": {
+                          "type": "string",
+                          "enum": [
+                            "validation_failed",
+                            "not_found",
+                            "unauthenticated",
+                            "invalid_credentials",
+                            "session_expired",
+                            "mfa_required",
+                            "mfa_invalid_code",
+                            "mfa_already_enabled",
+                            "mfa_not_enabled",
+                            "mfa_setup_not_started",
+                            "email_not_verified",
+                            "email_taken",
+                            "token_invalid",
+                            "forbidden",
+                            "tenant_required",
+                            "tenant_not_member",
+                            "tenant_suspended",
+                            "slug_taken",
+                            "code_taken",
+                            "name_taken",
+                            "branch_not_visible",
+                            "already_member",
+                            "invitation_pending",
+                            "invitation_email_mismatch",
+                            "cannot_change_owner",
+                            "role_escalation",
+                            "system_role_readonly",
+                            "role_in_use",
+                            "idempotency_key_reused",
+                            "idempotency_in_progress",
+                            "rate_limited",
+                            "feature_not_in_plan",
+                            "subscription_inactive",
+                            "plan_limit_reached",
+                            "plan_not_configured",
+                            "support_read_only",
+                            "sku_taken",
+                            "barcode_taken",
+                            "barcode_invalid",
+                            "image_invalid",
+                            "insufficient_stock",
+                            "not_stockable",
+                            "lot_required",
+                            "lot_mismatch",
+                            "invalid_status",
+                            "quantity_exceeded",
+                            "invoice_number_taken",
+                            "file_invalid",
+                            "provider_not_configured",
+                            "idempotency_required",
+                            "session_required",
+                            "session_open",
+                            "payment_short",
+                            "payment_invalid",
+                            "sale_not_voidable",
+                            "return_exceeds_sale",
+                            "number_unavailable",
+                            "sync_pending",
+                            "setup_complete",
+                            "customer_exists",
+                            "points_insufficient",
+                            "credit_unavailable",
+                            "credit_limit_exceeded",
+                            "allocation_invalid",
+                            "balance_outstanding",
+                            "journal_unbalanced",
+                            "period_locked",
+                            "account_in_use",
+                            "invoice_has_payments",
+                            "setup_code_invalid",
+                            "quarantine_not_complete",
+                            "batch_not_saleable",
+                            "tank_not_empty",
+                            "facts_uncited",
+                            "ai_disabled",
+                            "ai_credits_exhausted",
+                            "ai_refused",
+                            "ai_output_invalid",
+                            "ai_provider_error",
+                            "proposal_not_pending",
+                            "photo_unavailable",
+                            "internal_error"
+                          ]
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "details": {}
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "get": {
+        "tags": [
+          "ai"
+        ],
+        "summary": "Your own assistant threads, most recent first",
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "X-Tenant-Id",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "assistant",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "care",
+                "health"
+              ]
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 200
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "items": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "string",
+                            "format": "uuid",
+                            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                          },
+                          "assistant": {
+                            "type": "string",
+                            "enum": [
+                              "care",
+                              "health"
+                            ]
+                          },
+                          "title": {
+                            "type": "string"
+                          },
+                          "context": {
+                            "type": "object",
+                            "properties": {
+                              "tank": {
+                                "nullable": true,
+                                "type": "object",
+                                "properties": {
+                                  "id": {
+                                    "type": "string",
+                                    "format": "uuid",
+                                    "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                                  },
+                                  "code": {
+                                    "type": "string"
+                                  },
+                                  "name": {
+                                    "type": "string"
+                                  }
+                                },
+                                "required": [
+                                  "id",
+                                  "code",
+                                  "name"
+                                ],
+                                "additionalProperties": false
+                              },
+                              "batch": {
+                                "nullable": true,
+                                "type": "object",
+                                "properties": {
+                                  "id": {
+                                    "type": "string",
+                                    "format": "uuid",
+                                    "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                                  },
+                                  "number": {
+                                    "type": "string"
+                                  },
+                                  "listingName": {
+                                    "type": "string"
+                                  }
+                                },
+                                "required": [
+                                  "id",
+                                  "number",
+                                  "listingName"
+                                ],
+                                "additionalProperties": false
+                              },
+                              "species": {
+                                "nullable": true,
+                                "type": "object",
+                                "properties": {
+                                  "id": {
+                                    "type": "string",
+                                    "format": "uuid",
+                                    "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                                  },
+                                  "scientificName": {
+                                    "type": "string"
+                                  },
+                                  "commonName": {
+                                    "nullable": true,
+                                    "type": "string"
+                                  }
+                                },
+                                "required": [
+                                  "id",
+                                  "scientificName",
+                                  "commonName"
+                                ],
+                                "additionalProperties": false
+                              }
+                            },
+                            "required": [
+                              "tank",
+                              "batch",
+                              "species"
+                            ],
+                            "additionalProperties": false
+                          },
+                          "messageCount": {
+                            "type": "integer",
+                            "minimum": -9007199254740991,
+                            "maximum": 9007199254740991
+                          },
+                          "lastMessageAt": {
+                            "type": "string",
+                            "format": "date-time",
+                            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+                          },
+                          "expiresAt": {
+                            "type": "string",
+                            "format": "date-time",
+                            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+                          },
+                          "createdAt": {
+                            "type": "string",
+                            "format": "date-time",
+                            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "assistant",
+                          "title",
+                          "context",
+                          "messageCount",
+                          "lastMessageAt",
+                          "expiresAt",
+                          "createdAt"
+                        ],
+                        "additionalProperties": false
+                      }
+                    },
+                    "nextCursor": {
+                      "nullable": true,
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "items",
+                    "nextCursor"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "error"
+                  ],
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "required": [
+                        "code",
+                        "message"
+                      ],
+                      "properties": {
+                        "code": {
+                          "type": "string",
+                          "enum": [
+                            "validation_failed",
+                            "not_found",
+                            "unauthenticated",
+                            "invalid_credentials",
+                            "session_expired",
+                            "mfa_required",
+                            "mfa_invalid_code",
+                            "mfa_already_enabled",
+                            "mfa_not_enabled",
+                            "mfa_setup_not_started",
+                            "email_not_verified",
+                            "email_taken",
+                            "token_invalid",
+                            "forbidden",
+                            "tenant_required",
+                            "tenant_not_member",
+                            "tenant_suspended",
+                            "slug_taken",
+                            "code_taken",
+                            "name_taken",
+                            "branch_not_visible",
+                            "already_member",
+                            "invitation_pending",
+                            "invitation_email_mismatch",
+                            "cannot_change_owner",
+                            "role_escalation",
+                            "system_role_readonly",
+                            "role_in_use",
+                            "idempotency_key_reused",
+                            "idempotency_in_progress",
+                            "rate_limited",
+                            "feature_not_in_plan",
+                            "subscription_inactive",
+                            "plan_limit_reached",
+                            "plan_not_configured",
+                            "support_read_only",
+                            "sku_taken",
+                            "barcode_taken",
+                            "barcode_invalid",
+                            "image_invalid",
+                            "insufficient_stock",
+                            "not_stockable",
+                            "lot_required",
+                            "lot_mismatch",
+                            "invalid_status",
+                            "quantity_exceeded",
+                            "invoice_number_taken",
+                            "file_invalid",
+                            "provider_not_configured",
+                            "idempotency_required",
+                            "session_required",
+                            "session_open",
+                            "payment_short",
+                            "payment_invalid",
+                            "sale_not_voidable",
+                            "return_exceeds_sale",
+                            "number_unavailable",
+                            "sync_pending",
+                            "setup_complete",
+                            "customer_exists",
+                            "points_insufficient",
+                            "credit_unavailable",
+                            "credit_limit_exceeded",
+                            "allocation_invalid",
+                            "balance_outstanding",
+                            "journal_unbalanced",
+                            "period_locked",
+                            "account_in_use",
+                            "invoice_has_payments",
+                            "setup_code_invalid",
+                            "quarantine_not_complete",
+                            "batch_not_saleable",
+                            "tank_not_empty",
+                            "facts_uncited",
+                            "ai_disabled",
+                            "ai_credits_exhausted",
+                            "ai_refused",
+                            "ai_output_invalid",
+                            "ai_provider_error",
+                            "proposal_not_pending",
+                            "photo_unavailable",
+                            "internal_error"
+                          ]
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "details": {}
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/assistant/conversations/{id}": {
+      "get": {
+        "tags": [
+          "ai"
+        ],
+        "summary": "One of your assistant threads with its messages and sources",
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "X-Tenant-Id",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "format": "uuid",
+                      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                    },
+                    "assistant": {
+                      "type": "string",
+                      "enum": [
+                        "care",
+                        "health"
+                      ]
+                    },
+                    "title": {
+                      "type": "string"
+                    },
+                    "context": {
+                      "type": "object",
+                      "properties": {
+                        "tank": {
+                          "nullable": true,
+                          "type": "object",
+                          "properties": {
+                            "id": {
+                              "type": "string",
+                              "format": "uuid",
+                              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                            },
+                            "code": {
+                              "type": "string"
+                            },
+                            "name": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "id",
+                            "code",
+                            "name"
+                          ],
+                          "additionalProperties": false
+                        },
+                        "batch": {
+                          "nullable": true,
+                          "type": "object",
+                          "properties": {
+                            "id": {
+                              "type": "string",
+                              "format": "uuid",
+                              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                            },
+                            "number": {
+                              "type": "string"
+                            },
+                            "listingName": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "id",
+                            "number",
+                            "listingName"
+                          ],
+                          "additionalProperties": false
+                        },
+                        "species": {
+                          "nullable": true,
+                          "type": "object",
+                          "properties": {
+                            "id": {
+                              "type": "string",
+                              "format": "uuid",
+                              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                            },
+                            "scientificName": {
+                              "type": "string"
+                            },
+                            "commonName": {
+                              "nullable": true,
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "id",
+                            "scientificName",
+                            "commonName"
+                          ],
+                          "additionalProperties": false
+                        }
+                      },
+                      "required": [
+                        "tank",
+                        "batch",
+                        "species"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "messageCount": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    },
+                    "lastMessageAt": {
+                      "type": "string",
+                      "format": "date-time",
+                      "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+                    },
+                    "expiresAt": {
+                      "type": "string",
+                      "format": "date-time",
+                      "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+                    },
+                    "createdAt": {
+                      "type": "string",
+                      "format": "date-time",
+                      "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+                    },
+                    "messages": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "string",
+                            "format": "uuid",
+                            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                          },
+                          "role": {
+                            "type": "string",
+                            "enum": [
+                              "user",
+                              "assistant"
+                            ]
+                          },
+                          "text": {
+                            "nullable": true,
+                            "type": "string"
+                          },
+                          "answer": {
+                            "nullable": true,
+                            "oneOf": [
+                              {
+                                "type": "object",
+                                "properties": {
+                                  "kind": {
+                                    "type": "string",
+                                    "enum": [
+                                      "care"
+                                    ]
+                                  },
+                                  "statements": {
+                                    "type": "array",
+                                    "items": {
+                                      "type": "object",
+                                      "properties": {
+                                        "text": {
+                                          "type": "string"
+                                        },
+                                        "sources": {
+                                          "type": "array",
+                                          "items": {
+                                            "type": "string"
+                                          }
+                                        }
+                                      },
+                                      "required": [
+                                        "text",
+                                        "sources"
+                                      ],
+                                      "additionalProperties": false
+                                    }
+                                  },
+                                  "missingKnowledge": {
+                                    "type": "array",
+                                    "items": {
+                                      "type": "string"
+                                    }
+                                  },
+                                  "suggestedQuestions": {
+                                    "type": "array",
+                                    "items": {
+                                      "type": "string"
+                                    }
+                                  },
+                                  "removed": {
+                                    "type": "object",
+                                    "properties": {
+                                      "unsupported": {
+                                        "type": "integer",
+                                        "minimum": -9007199254740991,
+                                        "maximum": 9007199254740991
+                                      },
+                                      "medication": {
+                                        "type": "integer",
+                                        "minimum": -9007199254740991,
+                                        "maximum": 9007199254740991
+                                      },
+                                      "definitive": {
+                                        "type": "integer",
+                                        "minimum": -9007199254740991,
+                                        "maximum": 9007199254740991
+                                      }
+                                    },
+                                    "required": [
+                                      "unsupported",
+                                      "medication",
+                                      "definitive"
+                                    ],
+                                    "additionalProperties": false
+                                  },
+                                  "notices": {
+                                    "type": "array",
+                                    "items": {
+                                      "type": "string"
+                                    }
+                                  }
+                                },
+                                "required": [
+                                  "kind",
+                                  "statements",
+                                  "missingKnowledge",
+                                  "suggestedQuestions",
+                                  "removed",
+                                  "notices"
+                                ],
+                                "additionalProperties": false
+                              },
+                              {
+                                "type": "object",
+                                "properties": {
+                                  "kind": {
+                                    "type": "string",
+                                    "enum": [
+                                      "health"
+                                    ]
+                                  },
+                                  "summary": {
+                                    "nullable": true,
+                                    "type": "string"
+                                  },
+                                  "visibleSigns": {
+                                    "type": "array",
+                                    "items": {
+                                      "type": "object",
+                                      "properties": {
+                                        "text": {
+                                          "type": "string"
+                                        },
+                                        "sources": {
+                                          "type": "array",
+                                          "items": {
+                                            "type": "string"
+                                          }
+                                        }
+                                      },
+                                      "required": [
+                                        "text",
+                                        "sources"
+                                      ],
+                                      "additionalProperties": false
+                                    }
+                                  },
+                                  "environment": {
+                                    "type": "array",
+                                    "items": {
+                                      "type": "object",
+                                      "properties": {
+                                        "text": {
+                                          "type": "string"
+                                        },
+                                        "sources": {
+                                          "type": "array",
+                                          "items": {
+                                            "type": "string"
+                                          }
+                                        }
+                                      },
+                                      "required": [
+                                        "text",
+                                        "sources"
+                                      ],
+                                      "additionalProperties": false
+                                    }
+                                  },
+                                  "possibilities": {
+                                    "type": "array",
+                                    "items": {
+                                      "type": "object",
+                                      "properties": {
+                                        "name": {
+                                          "type": "string"
+                                        },
+                                        "likelihood": {
+                                          "type": "string",
+                                          "enum": [
+                                            "more_likely",
+                                            "possible",
+                                            "less_likely"
+                                          ]
+                                        },
+                                        "reasoning": {
+                                          "type": "string"
+                                        },
+                                        "sources": {
+                                          "type": "array",
+                                          "items": {
+                                            "type": "string"
+                                          }
+                                        }
+                                      },
+                                      "required": [
+                                        "name",
+                                        "likelihood",
+                                        "reasoning",
+                                        "sources"
+                                      ],
+                                      "additionalProperties": false
+                                    }
+                                  },
+                                  "nextObservations": {
+                                    "type": "array",
+                                    "items": {
+                                      "type": "string"
+                                    }
+                                  },
+                                  "escalation": {
+                                    "type": "object",
+                                    "properties": {
+                                      "level": {
+                                        "type": "string",
+                                        "enum": [
+                                          "none",
+                                          "expert",
+                                          "urgent"
+                                        ]
+                                      },
+                                      "reasons": {
+                                        "type": "array",
+                                        "items": {
+                                          "type": "string"
+                                        }
+                                      }
+                                    },
+                                    "required": [
+                                      "level",
+                                      "reasons"
+                                    ],
+                                    "additionalProperties": false
+                                  },
+                                  "missingInformation": {
+                                    "type": "array",
+                                    "items": {
+                                      "type": "string"
+                                    }
+                                  },
+                                  "removed": {
+                                    "type": "object",
+                                    "properties": {
+                                      "unsupported": {
+                                        "type": "integer",
+                                        "minimum": -9007199254740991,
+                                        "maximum": 9007199254740991
+                                      },
+                                      "medication": {
+                                        "type": "integer",
+                                        "minimum": -9007199254740991,
+                                        "maximum": 9007199254740991
+                                      },
+                                      "definitive": {
+                                        "type": "integer",
+                                        "minimum": -9007199254740991,
+                                        "maximum": 9007199254740991
+                                      }
+                                    },
+                                    "required": [
+                                      "unsupported",
+                                      "medication",
+                                      "definitive"
+                                    ],
+                                    "additionalProperties": false
+                                  },
+                                  "notices": {
+                                    "type": "array",
+                                    "items": {
+                                      "type": "string"
+                                    }
+                                  }
+                                },
+                                "required": [
+                                  "kind",
+                                  "summary",
+                                  "visibleSigns",
+                                  "environment",
+                                  "possibilities",
+                                  "nextObservations",
+                                  "escalation",
+                                  "missingInformation",
+                                  "removed",
+                                  "notices"
+                                ],
+                                "additionalProperties": false
+                              }
+                            ]
+                          },
+                          "sources": {
+                            "type": "array",
+                            "items": {
+                              "type": "object",
+                              "properties": {
+                                "id": {
+                                  "type": "string"
+                                },
+                                "kind": {
+                                  "type": "string",
+                                  "enum": [
+                                    "knowledge",
+                                    "record",
+                                    "photo",
+                                    "question"
+                                  ]
+                                },
+                                "title": {
+                                  "type": "string"
+                                },
+                                "detail": {
+                                  "nullable": true,
+                                  "type": "string"
+                                },
+                                "scope": {
+                                  "nullable": true,
+                                  "type": "string",
+                                  "enum": [
+                                    "global",
+                                    "business"
+                                  ]
+                                },
+                                "documentId": {
+                                  "nullable": true,
+                                  "type": "string",
+                                  "format": "uuid",
+                                  "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                                },
+                                "version": {
+                                  "nullable": true,
+                                  "type": "integer",
+                                  "minimum": -9007199254740991,
+                                  "maximum": 9007199254740991
+                                },
+                                "references": {
+                                  "type": "array",
+                                  "items": {
+                                    "type": "object",
+                                    "properties": {
+                                      "title": {
+                                        "type": "string"
+                                      },
+                                      "url": {
+                                        "nullable": true,
+                                        "type": "string"
+                                      }
+                                    },
+                                    "required": [
+                                      "title",
+                                      "url"
+                                    ],
+                                    "additionalProperties": false
+                                  }
+                                },
+                                "link": {
+                                  "nullable": true,
+                                  "type": "object",
+                                  "properties": {
+                                    "type": {
+                                      "type": "string",
+                                      "enum": [
+                                        "tank",
+                                        "batch",
+                                        "species",
+                                        "observation",
+                                        "water"
+                                      ]
+                                    },
+                                    "id": {
+                                      "type": "string",
+                                      "format": "uuid",
+                                      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                                    }
+                                  },
+                                  "required": [
+                                    "type",
+                                    "id"
+                                  ],
+                                  "additionalProperties": false
+                                },
+                                "photoId": {
+                                  "nullable": true,
+                                  "type": "string",
+                                  "format": "uuid",
+                                  "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                                }
+                              },
+                              "required": [
+                                "id",
+                                "kind",
+                                "title",
+                                "detail",
+                                "scope",
+                                "documentId",
+                                "version",
+                                "references",
+                                "link",
+                                "photoId"
+                              ],
+                              "additionalProperties": false
+                            }
+                          },
+                          "photos": {
+                            "type": "array",
+                            "items": {
+                              "type": "object",
+                              "properties": {
+                                "id": {
+                                  "type": "string",
+                                  "format": "uuid",
+                                  "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                                },
+                                "url": {
+                                  "nullable": true,
+                                  "type": "string"
+                                },
+                                "width": {
+                                  "type": "integer",
+                                  "minimum": -9007199254740991,
+                                  "maximum": 9007199254740991
+                                },
+                                "height": {
+                                  "type": "integer",
+                                  "minimum": -9007199254740991,
+                                  "maximum": 9007199254740991
+                                },
+                                "sizeBytes": {
+                                  "type": "integer",
+                                  "minimum": -9007199254740991,
+                                  "maximum": 9007199254740991
+                                },
+                                "expiresAt": {
+                                  "type": "string",
+                                  "format": "date-time",
+                                  "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+                                },
+                                "deleted": {
+                                  "type": "boolean"
+                                }
+                              },
+                              "required": [
+                                "id",
+                                "url",
+                                "width",
+                                "height",
+                                "sizeBytes",
+                                "expiresAt",
+                                "deleted"
+                              ],
+                              "additionalProperties": false
+                            }
+                          },
+                          "aiRequestId": {
+                            "nullable": true,
+                            "type": "string",
+                            "format": "uuid",
+                            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                          },
+                          "model": {
+                            "nullable": true,
+                            "type": "string"
+                          },
+                          "feedback": {
+                            "nullable": true,
+                            "type": "string",
+                            "enum": [
+                              "helpful",
+                              "not_helpful"
+                            ]
+                          },
+                          "proposal": {
+                            "nullable": true,
+                            "type": "object",
+                            "properties": {
+                              "id": {
+                                "type": "string",
+                                "format": "uuid",
+                                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                              },
+                              "number": {
+                                "type": "string"
+                              },
+                              "status": {
+                                "type": "string",
+                                "enum": [
+                                  "pending",
+                                  "confirmed",
+                                  "rejected",
+                                  "expired"
+                                ]
+                              }
+                            },
+                            "required": [
+                              "id",
+                              "number",
+                              "status"
+                            ],
+                            "additionalProperties": false
+                          },
+                          "createdAt": {
+                            "type": "string",
+                            "format": "date-time",
+                            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "role",
+                          "text",
+                          "answer",
+                          "sources",
+                          "photos",
+                          "aiRequestId",
+                          "model",
+                          "feedback",
+                          "proposal",
+                          "createdAt"
+                        ],
+                        "additionalProperties": false
+                      }
+                    },
+                    "canReply": {
+                      "type": "boolean"
+                    },
+                    "businessDocuments": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "assistant",
+                    "title",
+                    "context",
+                    "messageCount",
+                    "lastMessageAt",
+                    "expiresAt",
+                    "createdAt",
+                    "messages",
+                    "canReply",
+                    "businessDocuments"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "error"
+                  ],
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "required": [
+                        "code",
+                        "message"
+                      ],
+                      "properties": {
+                        "code": {
+                          "type": "string",
+                          "enum": [
+                            "validation_failed",
+                            "not_found",
+                            "unauthenticated",
+                            "invalid_credentials",
+                            "session_expired",
+                            "mfa_required",
+                            "mfa_invalid_code",
+                            "mfa_already_enabled",
+                            "mfa_not_enabled",
+                            "mfa_setup_not_started",
+                            "email_not_verified",
+                            "email_taken",
+                            "token_invalid",
+                            "forbidden",
+                            "tenant_required",
+                            "tenant_not_member",
+                            "tenant_suspended",
+                            "slug_taken",
+                            "code_taken",
+                            "name_taken",
+                            "branch_not_visible",
+                            "already_member",
+                            "invitation_pending",
+                            "invitation_email_mismatch",
+                            "cannot_change_owner",
+                            "role_escalation",
+                            "system_role_readonly",
+                            "role_in_use",
+                            "idempotency_key_reused",
+                            "idempotency_in_progress",
+                            "rate_limited",
+                            "feature_not_in_plan",
+                            "subscription_inactive",
+                            "plan_limit_reached",
+                            "plan_not_configured",
+                            "support_read_only",
+                            "sku_taken",
+                            "barcode_taken",
+                            "barcode_invalid",
+                            "image_invalid",
+                            "insufficient_stock",
+                            "not_stockable",
+                            "lot_required",
+                            "lot_mismatch",
+                            "invalid_status",
+                            "quantity_exceeded",
+                            "invoice_number_taken",
+                            "file_invalid",
+                            "provider_not_configured",
+                            "idempotency_required",
+                            "session_required",
+                            "session_open",
+                            "payment_short",
+                            "payment_invalid",
+                            "sale_not_voidable",
+                            "return_exceeds_sale",
+                            "number_unavailable",
+                            "sync_pending",
+                            "setup_complete",
+                            "customer_exists",
+                            "points_insufficient",
+                            "credit_unavailable",
+                            "credit_limit_exceeded",
+                            "allocation_invalid",
+                            "balance_outstanding",
+                            "journal_unbalanced",
+                            "period_locked",
+                            "account_in_use",
+                            "invoice_has_payments",
+                            "setup_code_invalid",
+                            "quarantine_not_complete",
+                            "batch_not_saleable",
+                            "tank_not_empty",
+                            "facts_uncited",
+                            "ai_disabled",
+                            "ai_credits_exhausted",
+                            "ai_refused",
+                            "ai_output_invalid",
+                            "ai_provider_error",
+                            "proposal_not_pending",
+                            "photo_unavailable",
+                            "internal_error"
+                          ]
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "details": {}
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "ai"
+        ],
+        "summary": "Delete your thread now (threads are otherwise deleted 180 days after their last message)",
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "X-Tenant-Id",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "minLength": 8,
+              "maxLength": 200
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No content"
+          },
+          "default": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "error"
+                  ],
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "required": [
+                        "code",
+                        "message"
+                      ],
+                      "properties": {
+                        "code": {
+                          "type": "string",
+                          "enum": [
+                            "validation_failed",
+                            "not_found",
+                            "unauthenticated",
+                            "invalid_credentials",
+                            "session_expired",
+                            "mfa_required",
+                            "mfa_invalid_code",
+                            "mfa_already_enabled",
+                            "mfa_not_enabled",
+                            "mfa_setup_not_started",
+                            "email_not_verified",
+                            "email_taken",
+                            "token_invalid",
+                            "forbidden",
+                            "tenant_required",
+                            "tenant_not_member",
+                            "tenant_suspended",
+                            "slug_taken",
+                            "code_taken",
+                            "name_taken",
+                            "branch_not_visible",
+                            "already_member",
+                            "invitation_pending",
+                            "invitation_email_mismatch",
+                            "cannot_change_owner",
+                            "role_escalation",
+                            "system_role_readonly",
+                            "role_in_use",
+                            "idempotency_key_reused",
+                            "idempotency_in_progress",
+                            "rate_limited",
+                            "feature_not_in_plan",
+                            "subscription_inactive",
+                            "plan_limit_reached",
+                            "plan_not_configured",
+                            "support_read_only",
+                            "sku_taken",
+                            "barcode_taken",
+                            "barcode_invalid",
+                            "image_invalid",
+                            "insufficient_stock",
+                            "not_stockable",
+                            "lot_required",
+                            "lot_mismatch",
+                            "invalid_status",
+                            "quantity_exceeded",
+                            "invoice_number_taken",
+                            "file_invalid",
+                            "provider_not_configured",
+                            "idempotency_required",
+                            "session_required",
+                            "session_open",
+                            "payment_short",
+                            "payment_invalid",
+                            "sale_not_voidable",
+                            "return_exceeds_sale",
+                            "number_unavailable",
+                            "sync_pending",
+                            "setup_complete",
+                            "customer_exists",
+                            "points_insufficient",
+                            "credit_unavailable",
+                            "credit_limit_exceeded",
+                            "allocation_invalid",
+                            "balance_outstanding",
+                            "journal_unbalanced",
+                            "period_locked",
+                            "account_in_use",
+                            "invoice_has_payments",
+                            "setup_code_invalid",
+                            "quarantine_not_complete",
+                            "batch_not_saleable",
+                            "tank_not_empty",
+                            "facts_uncited",
+                            "ai_disabled",
+                            "ai_credits_exhausted",
+                            "ai_refused",
+                            "ai_output_invalid",
+                            "ai_provider_error",
+                            "proposal_not_pending",
+                            "photo_unavailable",
+                            "internal_error"
+                          ]
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "details": {}
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/assistant/conversations/{id}/messages": {
+      "post": {
+        "tags": [
+          "ai"
+        ],
+        "summary": "Ask a follow-up question in your thread (uses AI credits); the health assistant may propose a health observation for a person to confirm",
+        "description": "Requires any of: `ai.assist`. Needs the plan feature `ai.assistants`.",
+        "x-permissions": [
+          "ai.assist"
+        ],
+        "x-feature": "ai.assistants",
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "X-Tenant-Id",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "minLength": 8,
+              "maxLength": 200
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "message": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 2000
+                  },
+                  "photoIds": {
+                    "default": [],
+                    "maxItems": 4,
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "format": "uuid",
+                      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                    }
+                  }
+                },
+                "required": [
+                  "message"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "format": "uuid",
+                      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                    },
+                    "assistant": {
+                      "type": "string",
+                      "enum": [
+                        "care",
+                        "health"
+                      ]
+                    },
+                    "title": {
+                      "type": "string"
+                    },
+                    "context": {
+                      "type": "object",
+                      "properties": {
+                        "tank": {
+                          "nullable": true,
+                          "type": "object",
+                          "properties": {
+                            "id": {
+                              "type": "string",
+                              "format": "uuid",
+                              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                            },
+                            "code": {
+                              "type": "string"
+                            },
+                            "name": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "id",
+                            "code",
+                            "name"
+                          ],
+                          "additionalProperties": false
+                        },
+                        "batch": {
+                          "nullable": true,
+                          "type": "object",
+                          "properties": {
+                            "id": {
+                              "type": "string",
+                              "format": "uuid",
+                              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                            },
+                            "number": {
+                              "type": "string"
+                            },
+                            "listingName": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "id",
+                            "number",
+                            "listingName"
+                          ],
+                          "additionalProperties": false
+                        },
+                        "species": {
+                          "nullable": true,
+                          "type": "object",
+                          "properties": {
+                            "id": {
+                              "type": "string",
+                              "format": "uuid",
+                              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                            },
+                            "scientificName": {
+                              "type": "string"
+                            },
+                            "commonName": {
+                              "nullable": true,
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "id",
+                            "scientificName",
+                            "commonName"
+                          ],
+                          "additionalProperties": false
+                        }
+                      },
+                      "required": [
+                        "tank",
+                        "batch",
+                        "species"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "messageCount": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    },
+                    "lastMessageAt": {
+                      "type": "string",
+                      "format": "date-time",
+                      "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+                    },
+                    "expiresAt": {
+                      "type": "string",
+                      "format": "date-time",
+                      "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+                    },
+                    "createdAt": {
+                      "type": "string",
+                      "format": "date-time",
+                      "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+                    },
+                    "messages": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "string",
+                            "format": "uuid",
+                            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                          },
+                          "role": {
+                            "type": "string",
+                            "enum": [
+                              "user",
+                              "assistant"
+                            ]
+                          },
+                          "text": {
+                            "nullable": true,
+                            "type": "string"
+                          },
+                          "answer": {
+                            "nullable": true,
+                            "oneOf": [
+                              {
+                                "type": "object",
+                                "properties": {
+                                  "kind": {
+                                    "type": "string",
+                                    "enum": [
+                                      "care"
+                                    ]
+                                  },
+                                  "statements": {
+                                    "type": "array",
+                                    "items": {
+                                      "type": "object",
+                                      "properties": {
+                                        "text": {
+                                          "type": "string"
+                                        },
+                                        "sources": {
+                                          "type": "array",
+                                          "items": {
+                                            "type": "string"
+                                          }
+                                        }
+                                      },
+                                      "required": [
+                                        "text",
+                                        "sources"
+                                      ],
+                                      "additionalProperties": false
+                                    }
+                                  },
+                                  "missingKnowledge": {
+                                    "type": "array",
+                                    "items": {
+                                      "type": "string"
+                                    }
+                                  },
+                                  "suggestedQuestions": {
+                                    "type": "array",
+                                    "items": {
+                                      "type": "string"
+                                    }
+                                  },
+                                  "removed": {
+                                    "type": "object",
+                                    "properties": {
+                                      "unsupported": {
+                                        "type": "integer",
+                                        "minimum": -9007199254740991,
+                                        "maximum": 9007199254740991
+                                      },
+                                      "medication": {
+                                        "type": "integer",
+                                        "minimum": -9007199254740991,
+                                        "maximum": 9007199254740991
+                                      },
+                                      "definitive": {
+                                        "type": "integer",
+                                        "minimum": -9007199254740991,
+                                        "maximum": 9007199254740991
+                                      }
+                                    },
+                                    "required": [
+                                      "unsupported",
+                                      "medication",
+                                      "definitive"
+                                    ],
+                                    "additionalProperties": false
+                                  },
+                                  "notices": {
+                                    "type": "array",
+                                    "items": {
+                                      "type": "string"
+                                    }
+                                  }
+                                },
+                                "required": [
+                                  "kind",
+                                  "statements",
+                                  "missingKnowledge",
+                                  "suggestedQuestions",
+                                  "removed",
+                                  "notices"
+                                ],
+                                "additionalProperties": false
+                              },
+                              {
+                                "type": "object",
+                                "properties": {
+                                  "kind": {
+                                    "type": "string",
+                                    "enum": [
+                                      "health"
+                                    ]
+                                  },
+                                  "summary": {
+                                    "nullable": true,
+                                    "type": "string"
+                                  },
+                                  "visibleSigns": {
+                                    "type": "array",
+                                    "items": {
+                                      "type": "object",
+                                      "properties": {
+                                        "text": {
+                                          "type": "string"
+                                        },
+                                        "sources": {
+                                          "type": "array",
+                                          "items": {
+                                            "type": "string"
+                                          }
+                                        }
+                                      },
+                                      "required": [
+                                        "text",
+                                        "sources"
+                                      ],
+                                      "additionalProperties": false
+                                    }
+                                  },
+                                  "environment": {
+                                    "type": "array",
+                                    "items": {
+                                      "type": "object",
+                                      "properties": {
+                                        "text": {
+                                          "type": "string"
+                                        },
+                                        "sources": {
+                                          "type": "array",
+                                          "items": {
+                                            "type": "string"
+                                          }
+                                        }
+                                      },
+                                      "required": [
+                                        "text",
+                                        "sources"
+                                      ],
+                                      "additionalProperties": false
+                                    }
+                                  },
+                                  "possibilities": {
+                                    "type": "array",
+                                    "items": {
+                                      "type": "object",
+                                      "properties": {
+                                        "name": {
+                                          "type": "string"
+                                        },
+                                        "likelihood": {
+                                          "type": "string",
+                                          "enum": [
+                                            "more_likely",
+                                            "possible",
+                                            "less_likely"
+                                          ]
+                                        },
+                                        "reasoning": {
+                                          "type": "string"
+                                        },
+                                        "sources": {
+                                          "type": "array",
+                                          "items": {
+                                            "type": "string"
+                                          }
+                                        }
+                                      },
+                                      "required": [
+                                        "name",
+                                        "likelihood",
+                                        "reasoning",
+                                        "sources"
+                                      ],
+                                      "additionalProperties": false
+                                    }
+                                  },
+                                  "nextObservations": {
+                                    "type": "array",
+                                    "items": {
+                                      "type": "string"
+                                    }
+                                  },
+                                  "escalation": {
+                                    "type": "object",
+                                    "properties": {
+                                      "level": {
+                                        "type": "string",
+                                        "enum": [
+                                          "none",
+                                          "expert",
+                                          "urgent"
+                                        ]
+                                      },
+                                      "reasons": {
+                                        "type": "array",
+                                        "items": {
+                                          "type": "string"
+                                        }
+                                      }
+                                    },
+                                    "required": [
+                                      "level",
+                                      "reasons"
+                                    ],
+                                    "additionalProperties": false
+                                  },
+                                  "missingInformation": {
+                                    "type": "array",
+                                    "items": {
+                                      "type": "string"
+                                    }
+                                  },
+                                  "removed": {
+                                    "type": "object",
+                                    "properties": {
+                                      "unsupported": {
+                                        "type": "integer",
+                                        "minimum": -9007199254740991,
+                                        "maximum": 9007199254740991
+                                      },
+                                      "medication": {
+                                        "type": "integer",
+                                        "minimum": -9007199254740991,
+                                        "maximum": 9007199254740991
+                                      },
+                                      "definitive": {
+                                        "type": "integer",
+                                        "minimum": -9007199254740991,
+                                        "maximum": 9007199254740991
+                                      }
+                                    },
+                                    "required": [
+                                      "unsupported",
+                                      "medication",
+                                      "definitive"
+                                    ],
+                                    "additionalProperties": false
+                                  },
+                                  "notices": {
+                                    "type": "array",
+                                    "items": {
+                                      "type": "string"
+                                    }
+                                  }
+                                },
+                                "required": [
+                                  "kind",
+                                  "summary",
+                                  "visibleSigns",
+                                  "environment",
+                                  "possibilities",
+                                  "nextObservations",
+                                  "escalation",
+                                  "missingInformation",
+                                  "removed",
+                                  "notices"
+                                ],
+                                "additionalProperties": false
+                              }
+                            ]
+                          },
+                          "sources": {
+                            "type": "array",
+                            "items": {
+                              "type": "object",
+                              "properties": {
+                                "id": {
+                                  "type": "string"
+                                },
+                                "kind": {
+                                  "type": "string",
+                                  "enum": [
+                                    "knowledge",
+                                    "record",
+                                    "photo",
+                                    "question"
+                                  ]
+                                },
+                                "title": {
+                                  "type": "string"
+                                },
+                                "detail": {
+                                  "nullable": true,
+                                  "type": "string"
+                                },
+                                "scope": {
+                                  "nullable": true,
+                                  "type": "string",
+                                  "enum": [
+                                    "global",
+                                    "business"
+                                  ]
+                                },
+                                "documentId": {
+                                  "nullable": true,
+                                  "type": "string",
+                                  "format": "uuid",
+                                  "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                                },
+                                "version": {
+                                  "nullable": true,
+                                  "type": "integer",
+                                  "minimum": -9007199254740991,
+                                  "maximum": 9007199254740991
+                                },
+                                "references": {
+                                  "type": "array",
+                                  "items": {
+                                    "type": "object",
+                                    "properties": {
+                                      "title": {
+                                        "type": "string"
+                                      },
+                                      "url": {
+                                        "nullable": true,
+                                        "type": "string"
+                                      }
+                                    },
+                                    "required": [
+                                      "title",
+                                      "url"
+                                    ],
+                                    "additionalProperties": false
+                                  }
+                                },
+                                "link": {
+                                  "nullable": true,
+                                  "type": "object",
+                                  "properties": {
+                                    "type": {
+                                      "type": "string",
+                                      "enum": [
+                                        "tank",
+                                        "batch",
+                                        "species",
+                                        "observation",
+                                        "water"
+                                      ]
+                                    },
+                                    "id": {
+                                      "type": "string",
+                                      "format": "uuid",
+                                      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                                    }
+                                  },
+                                  "required": [
+                                    "type",
+                                    "id"
+                                  ],
+                                  "additionalProperties": false
+                                },
+                                "photoId": {
+                                  "nullable": true,
+                                  "type": "string",
+                                  "format": "uuid",
+                                  "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                                }
+                              },
+                              "required": [
+                                "id",
+                                "kind",
+                                "title",
+                                "detail",
+                                "scope",
+                                "documentId",
+                                "version",
+                                "references",
+                                "link",
+                                "photoId"
+                              ],
+                              "additionalProperties": false
+                            }
+                          },
+                          "photos": {
+                            "type": "array",
+                            "items": {
+                              "type": "object",
+                              "properties": {
+                                "id": {
+                                  "type": "string",
+                                  "format": "uuid",
+                                  "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                                },
+                                "url": {
+                                  "nullable": true,
+                                  "type": "string"
+                                },
+                                "width": {
+                                  "type": "integer",
+                                  "minimum": -9007199254740991,
+                                  "maximum": 9007199254740991
+                                },
+                                "height": {
+                                  "type": "integer",
+                                  "minimum": -9007199254740991,
+                                  "maximum": 9007199254740991
+                                },
+                                "sizeBytes": {
+                                  "type": "integer",
+                                  "minimum": -9007199254740991,
+                                  "maximum": 9007199254740991
+                                },
+                                "expiresAt": {
+                                  "type": "string",
+                                  "format": "date-time",
+                                  "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+                                },
+                                "deleted": {
+                                  "type": "boolean"
+                                }
+                              },
+                              "required": [
+                                "id",
+                                "url",
+                                "width",
+                                "height",
+                                "sizeBytes",
+                                "expiresAt",
+                                "deleted"
+                              ],
+                              "additionalProperties": false
+                            }
+                          },
+                          "aiRequestId": {
+                            "nullable": true,
+                            "type": "string",
+                            "format": "uuid",
+                            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                          },
+                          "model": {
+                            "nullable": true,
+                            "type": "string"
+                          },
+                          "feedback": {
+                            "nullable": true,
+                            "type": "string",
+                            "enum": [
+                              "helpful",
+                              "not_helpful"
+                            ]
+                          },
+                          "proposal": {
+                            "nullable": true,
+                            "type": "object",
+                            "properties": {
+                              "id": {
+                                "type": "string",
+                                "format": "uuid",
+                                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                              },
+                              "number": {
+                                "type": "string"
+                              },
+                              "status": {
+                                "type": "string",
+                                "enum": [
+                                  "pending",
+                                  "confirmed",
+                                  "rejected",
+                                  "expired"
+                                ]
+                              }
+                            },
+                            "required": [
+                              "id",
+                              "number",
+                              "status"
+                            ],
+                            "additionalProperties": false
+                          },
+                          "createdAt": {
+                            "type": "string",
+                            "format": "date-time",
+                            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "role",
+                          "text",
+                          "answer",
+                          "sources",
+                          "photos",
+                          "aiRequestId",
+                          "model",
+                          "feedback",
+                          "proposal",
+                          "createdAt"
+                        ],
+                        "additionalProperties": false
+                      }
+                    },
+                    "canReply": {
+                      "type": "boolean"
+                    },
+                    "businessDocuments": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "assistant",
+                    "title",
+                    "context",
+                    "messageCount",
+                    "lastMessageAt",
+                    "expiresAt",
+                    "createdAt",
+                    "messages",
+                    "canReply",
+                    "businessDocuments"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "error"
+                  ],
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "required": [
+                        "code",
+                        "message"
+                      ],
+                      "properties": {
+                        "code": {
+                          "type": "string",
+                          "enum": [
+                            "validation_failed",
+                            "not_found",
+                            "unauthenticated",
+                            "invalid_credentials",
+                            "session_expired",
+                            "mfa_required",
+                            "mfa_invalid_code",
+                            "mfa_already_enabled",
+                            "mfa_not_enabled",
+                            "mfa_setup_not_started",
+                            "email_not_verified",
+                            "email_taken",
+                            "token_invalid",
+                            "forbidden",
+                            "tenant_required",
+                            "tenant_not_member",
+                            "tenant_suspended",
+                            "slug_taken",
+                            "code_taken",
+                            "name_taken",
+                            "branch_not_visible",
+                            "already_member",
+                            "invitation_pending",
+                            "invitation_email_mismatch",
+                            "cannot_change_owner",
+                            "role_escalation",
+                            "system_role_readonly",
+                            "role_in_use",
+                            "idempotency_key_reused",
+                            "idempotency_in_progress",
+                            "rate_limited",
+                            "feature_not_in_plan",
+                            "subscription_inactive",
+                            "plan_limit_reached",
+                            "plan_not_configured",
+                            "support_read_only",
+                            "sku_taken",
+                            "barcode_taken",
+                            "barcode_invalid",
+                            "image_invalid",
+                            "insufficient_stock",
+                            "not_stockable",
+                            "lot_required",
+                            "lot_mismatch",
+                            "invalid_status",
+                            "quantity_exceeded",
+                            "invoice_number_taken",
+                            "file_invalid",
+                            "provider_not_configured",
+                            "idempotency_required",
+                            "session_required",
+                            "session_open",
+                            "payment_short",
+                            "payment_invalid",
+                            "sale_not_voidable",
+                            "return_exceeds_sale",
+                            "number_unavailable",
+                            "sync_pending",
+                            "setup_complete",
+                            "customer_exists",
+                            "points_insufficient",
+                            "credit_unavailable",
+                            "credit_limit_exceeded",
+                            "allocation_invalid",
+                            "balance_outstanding",
+                            "journal_unbalanced",
+                            "period_locked",
+                            "account_in_use",
+                            "invoice_has_payments",
+                            "setup_code_invalid",
+                            "quarantine_not_complete",
+                            "batch_not_saleable",
+                            "tank_not_empty",
+                            "facts_uncited",
+                            "ai_disabled",
+                            "ai_credits_exhausted",
+                            "ai_refused",
+                            "ai_output_invalid",
+                            "ai_provider_error",
+                            "proposal_not_pending",
+                            "photo_unavailable",
+                            "internal_error"
+                          ]
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "details": {}
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/platform/ai": {
       "get": {
         "tags": [
@@ -127426,7 +130712,9 @@
                 "knowledge_indexing",
                 "knowledge_search",
                 "identification",
-                "compatibility_explanation"
+                "compatibility_explanation",
+                "care_assistant",
+                "health_assistant"
               ]
             }
           },

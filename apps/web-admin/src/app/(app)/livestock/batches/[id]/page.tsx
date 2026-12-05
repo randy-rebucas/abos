@@ -80,7 +80,19 @@ export default function BatchPage() {
       <PageHeader
         title={`Batch ${b.number}`}
         description={`${b.listingName} · ${b.listingCode}`}
-        actions={<BatchStatusBadge status={b.status} quarantineUntil={b.quarantineUntil} />}
+        actions={
+          <div className="flex flex-wrap items-center gap-3">
+            {auth.has('ai.assistants') && auth.can('ai.assist') && (
+              <Link
+                href={`/ai/assistant?assistant=health&batch=${b.id}${b.tanks.length === 1 && b.tanks[0]!.tankId ? `&tank=${b.tanks[0]!.tankId}` : ''}`}
+                className="text-sm font-medium text-brand-700 hover:underline"
+              >
+                Ask the health assistant
+              </Link>
+            )}
+            <BatchStatusBadge status={b.status} quarantineUntil={b.quarantineUntil} />
+          </div>
+        }
       />
       <div className="space-y-6">
         {b.status === 'quarantine' && (

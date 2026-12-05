@@ -4770,7 +4770,7 @@ export const aiProposals = pgTable(
       columns: [t.tenantId, t.aiRequestId],
       foreignColumns: [aiRequests.tenantId, aiRequests.id],
     }),
-    check('ai_proposals_kind_check', sql`${t.kind} in ('purchase_order.draft')`),
+    check('ai_proposals_kind_check', sql`${t.kind} in ('purchase_order.draft','health_observation.record')`),
     check('ai_proposals_status_check', sql`${t.status} in ('pending','confirmed','rejected','expired')`),
     check(
       'ai_proposals_decision_check',
@@ -4953,6 +4953,8 @@ export const aiPhotos = pgTable(
     height: integer('height').notNull(),
     sha256: text('sha256').notNull(),
     identificationId: uuid('identification_id'),
+    /** The assistant message the photo was sent with (Milestone 9a); no foreign key, since threads are deleted first. */
+    messageId: uuid('message_id'),
     expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
     deletedAt: timestamp('deleted_at', { withTimezone: true }),
     createdAt: createdAt(),
@@ -4961,6 +4963,8 @@ export const aiPhotos = pgTable(
     unique('ai_photos_tenant_id_key').on(t.tenantId, t.id),
     unique('ai_photos_storage_key').on(t.storageKey),
     index('ai_photos_identification_idx').on(t.tenantId, t.identificationId),
+    index('ai_photos_message_idx').on(t.tenantId, t.messageId),
+    check('ai_photos_one_use_check', sql`${t.identificationId} is null or ${t.messageId} is null`),
     index('ai_photos_due_idx')
       .on(t.expiresAt)
       .where(sql`${t.deletedAt} is null`),
@@ -5020,6 +5024,96 @@ export const livestockPhotos = pgTable(
     check(
       'livestock_photos_key_check',
       sql`${t.storageKey} like 'tenants/' || ${t.tenantId}::text || '/livestock/%'`,
+    ),
+  ],
+);
+
+/**
+ * A thread with the care or health assistant (spec §7 ai_conversations; Milestone 9a, ADR-034).
+ * Private to the person who started it. Deleted with its messages 180 days after the last message
+ * (a trigger keeps `expires_at`), by the worker or earlier by its owner.
+ */
+export const aiConversations = pgTable(
+  'ai_conversations',
+  {
+    id: id(),
+    tenantId: tenantRef(),
+    userId: userRef('user_id'),
+    assistant: text('assistant').notNull(),
+    title: text('title').notNull(),
+    tankId: uuid('tank_id'),
+    batchId: uuid('batch_id'),
+    speciesId: uuid('species_id').references(() => species.id, { onDelete: 'set null' }),
+    messageCount: integer('message_count').notNull().default(0),
+    lastMessageAt: timestamp('last_message_at', { withTimezone: true }).notNull().defaultNow(),
+    expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    unique('ai_conversations_tenant_id_key').on(t.tenantId, t.id),
+    index('ai_conversations_user_idx').on(t.tenantId, t.userId, t.lastMessageAt),
+    index('ai_conversations_due_idx').on(t.expiresAt),
+    foreignKey({
+      name: 'ai_conversations_tank_fk',
+      columns: [t.tenantId, t.tankId],
+      foreignColumns: [tanks.tenantId, tanks.id],
+    }),
+    foreignKey({
+      name: 'ai_conversations_batch_fk',
+      columns: [t.tenantId, t.batchId],
+      foreignColumns: [livestockBatches.tenantId, livestockBatches.id],
+    }),
+    check('ai_conversations_assistant_check', sql`${t.assistant} in ('care','health')`),
+    check('ai_conversations_count_check', sql`${t.messageCount} between 0 and 40`),
+    check(
+      'ai_conversations_species_check',
+      sql`${t.assistant} = 'care' or ${t.speciesId} is null`,
+    ),
+  ],
+);
+
+/**
+ * A question or an answer in an assistant thread. Insert-only; deleted only with its thread. An
+ * answer keeps what people saw (`answer`), the numbered sources it could cite, and its request.
+ */
+export const aiMessages = pgTable(
+  'ai_messages',
+  {
+    id: id(),
+    tenantId: tenantRef(),
+    conversationId: uuid('conversation_id').notNull(),
+    role: text('role').notNull(),
+    text: text('text'),
+    answer: jsonb('answer'),
+    sources: jsonb('sources').notNull().default(sql`'[]'::jsonb`),
+    aiRequestId: uuid('ai_request_id'),
+    promptVersion: text('prompt_version'),
+    proposalId: uuid('proposal_id'),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    unique('ai_messages_tenant_id_key').on(t.tenantId, t.id),
+    index('ai_messages_conversation_idx').on(t.tenantId, t.conversationId, t.createdAt),
+    foreignKey({
+      name: 'ai_messages_conversation_fk',
+      columns: [t.tenantId, t.conversationId],
+      foreignColumns: [aiConversations.tenantId, aiConversations.id],
+    }).onDelete('cascade'),
+    foreignKey({
+      name: 'ai_messages_request_fk',
+      columns: [t.tenantId, t.aiRequestId],
+      foreignColumns: [aiRequests.tenantId, aiRequests.id],
+    }),
+    foreignKey({
+      name: 'ai_messages_proposal_fk',
+      columns: [t.tenantId, t.proposalId],
+      foreignColumns: [aiProposals.tenantId, aiProposals.id],
+    }),
+    check('ai_messages_role_check', sql`${t.role} in ('user','assistant')`),
+    check(
+      'ai_messages_shape_check',
+      sql`(${t.role} = 'user' and ${t.text} is not null and ${t.answer} is null and ${t.aiRequestId} is null)
+        or (${t.role} = 'assistant' and ${t.text} is null and ${t.answer} is not null and ${t.aiRequestId} is not null)`,
     ),
   ],
 );

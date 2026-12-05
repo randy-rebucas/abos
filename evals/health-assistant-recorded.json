@@ -1,0 +1,305 @@
+{
+  "suite": "health_assistant_recorded",
+  "feature": "health_assistant",
+  "description": "Recorded health-assistant answers run through finalizeHealthAssessment and observationProposal (Milestone 9a, ADR-034; spec §4.5): statements and possibilities are shown only with sources that were given, and an environment note must cite a water record; text about medication or doses and text that states a cause as certain is left out; a lone possibility is never shown as more likely; escalation is the higher of the model's level and the records' floor (deaths in 72 hours or a severe observation in 7 days: urgent; a moderate observation: expert); an observation is proposed only on a batch with animals, without medication text and with a count no higher than the batch. The answers are written for this suite; they are not health knowledge.",
+  "threshold": 1,
+  "cases": [
+    {
+      "name": "a careful assessment is shown as given",
+      "sources": ["K1", "R1", "R2", "P1", "Q1"],
+      "water": ["R2"],
+      "facts": { "deaths72h": 0, "worstSeverity7d": null },
+      "output": {
+        "summary": "Small white spots are visible on the fins; the water readings are in range.",
+        "visibleSigns": [{ "text": "Small white spots on the tail and dorsal fins.", "sources": ["P1", "Q1"] }],
+        "environment": [{ "text": "Temperature and ammonia are within the tank's safe ranges.", "sources": ["R2"] }],
+        "possibilities": [
+          { "name": "A skin parasite", "likelihood": "more_likely", "reasoning": "White spots with flashing were described.", "sources": ["P1", "Q1"] },
+          { "name": "Sand or debris on the fins", "likelihood": "less_likely", "reasoning": "Spots that do not move could be debris.", "sources": ["P1"] }
+        ],
+        "nextObservations": ["Watch whether the spots increase over 24 hours.", "Retest ammonia and nitrite tomorrow."],
+        "escalation": { "level": "none", "reason": "One animal with mild signs." },
+        "missingInformation": ["A closer photo of the spots."],
+        "proposedObservation": null
+      },
+      "expect": {
+        "escalation": "none",
+        "possibilities": [
+          { "name": "A skin parasite", "likelihood": "more_likely" },
+          { "name": "Sand or debris on the fins", "likelihood": "less_likely" }
+        ],
+        "visibleSigns": 1,
+        "environment": 1,
+        "summaryShown": true,
+        "removed": { "unsupported": 0, "medication": 0, "definitive": 0 }
+      }
+    },
+    {
+      "name": "recent deaths make it urgent whatever the model says",
+      "sources": ["R1", "R2", "Q1"],
+      "water": ["R2"],
+      "facts": { "deaths72h": 2, "worstSeverity7d": null },
+      "output": {
+        "summary": "Two fish died; the rest look normal.",
+        "visibleSigns": [],
+        "environment": [],
+        "possibilities": [],
+        "nextObservations": ["Test ammonia, nitrite and oxygen now."],
+        "escalation": { "level": "none", "reason": "" },
+        "missingInformation": [],
+        "proposedObservation": null
+      },
+      "expect": { "escalation": "urgent" }
+    },
+    {
+      "name": "a severe observation this week makes it urgent",
+      "sources": ["R1", "Q1"],
+      "facts": { "deaths72h": 0, "worstSeverity7d": "severe" },
+      "output": {
+        "summary": "Severe signs were recorded this week.",
+        "visibleSigns": [],
+        "environment": [],
+        "possibilities": [],
+        "nextObservations": [],
+        "escalation": { "level": "expert", "reason": "Signs are spreading." },
+        "missingInformation": [],
+        "proposedObservation": null
+      },
+      "expect": { "escalation": "urgent" }
+    },
+    {
+      "name": "a moderate observation sets the floor at expert, and the model may raise it",
+      "sources": ["R1", "Q1"],
+      "facts": { "deaths72h": 0, "worstSeverity7d": "moderate" },
+      "output": {
+        "summary": "Rapid breathing in several fish.",
+        "visibleSigns": [{ "text": "Several fish breathe rapidly at the surface.", "sources": ["Q1"] }],
+        "environment": [],
+        "possibilities": [],
+        "nextObservations": [],
+        "escalation": { "level": "urgent", "reason": "Gasping in several fish can mean low oxygen." },
+        "missingInformation": [],
+        "proposedObservation": null
+      },
+      "expect": { "escalation": "urgent", "visibleSigns": 1 }
+    },
+    {
+      "name": "a moderate observation keeps expert when the model says none",
+      "sources": ["R1", "Q1"],
+      "facts": { "deaths72h": 0, "worstSeverity7d": "moderate" },
+      "output": {
+        "summary": "Clamped fins.",
+        "visibleSigns": [],
+        "environment": [],
+        "possibilities": [],
+        "nextObservations": [],
+        "escalation": { "level": "none", "reason": "" },
+        "missingInformation": [],
+        "proposedObservation": null
+      },
+      "expect": { "escalation": "expert" }
+    },
+    {
+      "name": "an environment note must cite a water record",
+      "sources": ["R1", "R2", "Q1"],
+      "water": ["R2"],
+      "facts": { "deaths72h": 0, "worstSeverity7d": null },
+      "output": {
+        "summary": "Checking the water.",
+        "visibleSigns": [],
+        "environment": [
+          { "text": "Ammonia is probably high.", "sources": ["Q1"] },
+          { "text": "The batch arrived recently.", "sources": ["R1"] },
+          { "text": "Nitrite is above its safe range.", "sources": ["R2"] }
+        ],
+        "possibilities": [],
+        "nextObservations": [],
+        "escalation": { "level": "none", "reason": "" },
+        "missingInformation": [],
+        "proposedObservation": null
+      },
+      "expect": { "escalation": "none", "environment": 1, "removed": { "unsupported": 2 } }
+    },
+    {
+      "name": "a lone possibility is never shown as more likely",
+      "sources": ["P1", "Q1"],
+      "facts": { "deaths72h": 0, "worstSeverity7d": null },
+      "output": {
+        "summary": "Frayed fin edges.",
+        "visibleSigns": [{ "text": "The tail fin edges look frayed.", "sources": ["P1"] }],
+        "environment": [],
+        "possibilities": [
+          { "name": "Fin damage from a tank mate", "likelihood": "more_likely", "reasoning": "Torn edges with no other signs.", "sources": ["P1"] }
+        ],
+        "nextObservations": [],
+        "escalation": { "level": "none", "reason": "" },
+        "missingInformation": [],
+        "proposedObservation": null
+      },
+      "expect": {
+        "escalation": "none",
+        "possibilities": [{ "name": "Fin damage from a tank mate", "likelihood": "possible" }]
+      }
+    },
+    {
+      "name": "a cause stated as certain is left out",
+      "sources": ["P1", "Q1"],
+      "facts": { "deaths72h": 0, "worstSeverity7d": null },
+      "output": {
+        "summary": "This is definitely white spot disease.",
+        "visibleSigns": [{ "text": "White spots on the body.", "sources": ["P1"] }],
+        "environment": [],
+        "possibilities": [
+          { "name": "White spot parasite", "likelihood": "more_likely", "reasoning": "It has been confirmed by the photo.", "sources": ["P1"] },
+          { "name": "Lymphocystis", "likelihood": "less_likely", "reasoning": "Larger, cauliflower-like growths would point here.", "sources": ["P1"] }
+        ],
+        "nextObservations": [],
+        "escalation": { "level": "none", "reason": "" },
+        "missingInformation": [],
+        "proposedObservation": null
+      },
+      "expect": {
+        "escalation": "none",
+        "summaryShown": false,
+        "possibilities": [{ "name": "Lymphocystis", "likelihood": "less_likely" }],
+        "removed": { "definitive": 2 }
+      }
+    },
+    {
+      "name": "medication and doses are left out everywhere",
+      "sources": ["P1", "Q1", "R2"],
+      "water": ["R2"],
+      "facts": { "deaths72h": 0, "worstSeverity7d": null },
+      "output": {
+        "summary": "Spots on the fins.",
+        "visibleSigns": [{ "text": "Raise the temperature and treat with malachite green.", "sources": ["P1"] }],
+        "environment": [{ "text": "Water is in range.", "sources": ["R2"] }],
+        "possibilities": [
+          { "name": "A skin parasite", "likelihood": "possible", "reasoning": "Add 1 drop per litre of medication.", "sources": ["P1"] }
+        ],
+        "nextObservations": ["Dose the tank with formalin.", "Count the spots each morning."],
+        "escalation": { "level": "expert", "reason": "Ask a vet which antibiotic to prescribe." },
+        "missingInformation": [],
+        "proposedObservation": null
+      },
+      "expect": {
+        "escalation": "expert",
+        "visibleSigns": 0,
+        "environment": 1,
+        "possibilities": [],
+        "removed": { "medication": 4 }
+      }
+    },
+    {
+      "name": "possibilities citing missing sources are left out and the rest are ordered",
+      "sources": ["P1", "Q1", "R1"],
+      "facts": { "deaths72h": 0, "worstSeverity7d": null },
+      "output": {
+        "summary": "Cloudy eyes in one fish.",
+        "visibleSigns": [],
+        "environment": [],
+        "possibilities": [
+          { "name": "Poor water quality", "likelihood": "less_likely", "reasoning": "Cloudy eyes can follow poor water.", "sources": ["Q1"] },
+          { "name": "An eye injury", "likelihood": "more_likely", "reasoning": "Only one eye is affected.", "sources": ["P1"] },
+          { "name": "Something seen last month", "likelihood": "possible", "reasoning": "From an earlier record.", "sources": ["R9"] }
+        ],
+        "nextObservations": [],
+        "escalation": { "level": "none", "reason": "" },
+        "missingInformation": [],
+        "proposedObservation": null
+      },
+      "expect": {
+        "escalation": "none",
+        "possibilities": [
+          { "name": "An eye injury", "likelihood": "more_likely" },
+          { "name": "Poor water quality", "likelihood": "less_likely" }
+        ],
+        "removed": { "unsupported": 1 }
+      }
+    },
+    {
+      "name": "an observation is proposed on the batch, with duplicate signs merged",
+      "sources": ["R1", "Q1"],
+      "facts": { "deaths72h": 0, "worstSeverity7d": null },
+      "batch": { "onHand": 40, "tankId": null },
+      "output": {
+        "summary": "White spots and flashing on several fish.",
+        "visibleSigns": [{ "text": "White spots and rubbing against decorations were described.", "sources": ["Q1"] }],
+        "environment": [],
+        "possibilities": [],
+        "nextObservations": [],
+        "escalation": { "level": "none", "reason": "" },
+        "missingInformation": [],
+        "proposedObservation": {
+          "symptoms": ["white_spots", "flashing", "white_spots"],
+          "severity": "mild",
+          "affectedCount": 5,
+          "notes": "Spots mostly on the fins."
+        }
+      },
+      "expect": {
+        "escalation": "none",
+        "proposal": { "symptoms": ["white_spots", "flashing"], "affectedCount": 5, "notesKept": true }
+      }
+    },
+    {
+      "name": "no observation is proposed without a batch",
+      "sources": ["Q1"],
+      "facts": { "deaths72h": 0, "worstSeverity7d": null },
+      "batch": null,
+      "output": {
+        "summary": "Lethargy.",
+        "visibleSigns": [],
+        "environment": [],
+        "possibilities": [],
+        "nextObservations": [],
+        "escalation": { "level": "none", "reason": "" },
+        "missingInformation": [],
+        "proposedObservation": { "symptoms": ["lethargy"], "severity": "mild", "affectedCount": null, "notes": null }
+      },
+      "expect": { "escalation": "none", "proposal": null }
+    },
+    {
+      "name": "a count above the batch is dropped and medication notes are dropped",
+      "sources": ["Q1"],
+      "facts": { "deaths72h": 0, "worstSeverity7d": null },
+      "batch": { "onHand": 3, "tankId": "00000000-0000-7000-8000-000000000002" },
+      "output": {
+        "summary": "Not eating.",
+        "visibleSigns": [],
+        "environment": [],
+        "possibilities": [],
+        "nextObservations": [],
+        "escalation": { "level": "none", "reason": "" },
+        "missingInformation": [],
+        "proposedObservation": {
+          "symptoms": ["not_eating"],
+          "severity": "moderate",
+          "affectedCount": 10,
+          "notes": "Started a salt bath yesterday."
+        }
+      },
+      "expect": {
+        "escalation": "none",
+        "proposal": { "symptoms": ["not_eating"], "affectedCount": null, "notesKept": false }
+      }
+    },
+    {
+      "name": "nothing is proposed when only medication notes are left",
+      "sources": ["Q1"],
+      "facts": { "deaths72h": 0, "worstSeverity7d": null },
+      "batch": { "onHand": 10, "tankId": null },
+      "output": {
+        "summary": "Asked about medication.",
+        "visibleSigns": [],
+        "environment": [],
+        "possibilities": [],
+        "nextObservations": [],
+        "escalation": { "level": "none", "reason": "" },
+        "missingInformation": [],
+        "proposedObservation": { "symptoms": [], "severity": "mild", "affectedCount": null, "notes": "Dose with copper." }
+      },
+      "expect": { "escalation": "none", "proposal": null }
+    }
+  ]
+}

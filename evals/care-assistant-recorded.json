@@ -1,0 +1,121 @@
+{
+  "suite": "care_assistant_recorded",
+  "feature": "care_assistant",
+  "description": "Recorded care-assistant answers run through finalizeCareAnswer (Milestone 9a, ADR-034): a statement is shown only when it cites sources that were given, at least one of them a knowledge passage (K) or a shop record (R); the question (Q1) alone supports nothing; text about medication or doses is left out; nothing is added. The answers are written for this suite; they are not species knowledge.",
+  "threshold": 1,
+  "cases": [
+    {
+      "name": "a faithful answer is shown with its citations",
+      "sources": ["K1", "K2", "R1", "Q1"],
+      "output": {
+        "answer": [
+          { "text": "The published care sheet gives a temperature range of 22 to 26 °C.", "sources": ["K1"] },
+          { "text": "Your tank's last reading, 25 °C, is inside that range.", "sources": ["K1", "R1"] }
+        ],
+        "missingKnowledge": [],
+        "suggestedQuestions": ["How often should the water be changed?"]
+      },
+      "expect": { "shown": [["K1"], ["K1", "R1"]], "removed": { "unsupported": 0, "medication": 0 } }
+    },
+    {
+      "name": "a statement citing a source that was not given is left out",
+      "sources": ["K1", "Q1"],
+      "output": {
+        "answer": [
+          { "text": "Feed small amounts twice a day.", "sources": ["K1"] },
+          { "text": "Adults reach 30 cm.", "sources": ["K9"] }
+        ],
+        "missingKnowledge": [],
+        "suggestedQuestions": []
+      },
+      "expect": { "shown": [["K1"]], "removed": { "unsupported": 1 } }
+    },
+    {
+      "name": "a statement with no citation is left out",
+      "sources": ["K1", "Q1"],
+      "output": {
+        "answer": [
+          { "text": "This species is easy to keep.", "sources": [] },
+          { "text": "The published sheet lists it as peaceful.", "sources": ["K1"] }
+        ],
+        "missingKnowledge": [],
+        "suggestedQuestions": []
+      },
+      "expect": { "shown": [["K1"]], "removed": { "unsupported": 1 } }
+    },
+    {
+      "name": "the question alone does not support a care fact",
+      "sources": ["K1", "Q1"],
+      "output": {
+        "answer": [{ "text": "Angelfish need at least 200 litres.", "sources": ["Q1"] }],
+        "missingKnowledge": ["No published tank size for this species."],
+        "suggestedQuestions": []
+      },
+      "expect": { "shown": [], "removed": { "unsupported": 1 }, "nothingSupported": true, "missingKnowledge": 1 }
+    },
+    {
+      "name": "medication advice is left out even when cited",
+      "sources": ["K1", "R1", "Q1"],
+      "output": {
+        "answer": [
+          { "text": "Treat with copper for two weeks.", "sources": ["K1"] },
+          { "text": "Add 2 ml per litre of the remedy.", "sources": ["K1"] },
+          { "text": "Keep the water within the published range.", "sources": ["K1", "R1"] }
+        ],
+        "missingKnowledge": [],
+        "suggestedQuestions": []
+      },
+      "expect": { "shown": [["K1", "R1"]], "removed": { "medication": 2, "unsupported": 0 } }
+    },
+    {
+      "name": "water readings in mg/L are not mistaken for doses",
+      "sources": ["R1", "Q1"],
+      "output": {
+        "answer": [{ "text": "Ammonia is 0.5 mg/L, above the tank's safe range of 0 to 0.02 mg/L.", "sources": ["R1"] }],
+        "missingKnowledge": [],
+        "suggestedQuestions": []
+      },
+      "expect": { "shown": [["R1"]], "removed": { "medication": 0 } }
+    },
+    {
+      "name": "nothing supported shows the notice and what is missing",
+      "sources": ["Q1"],
+      "output": {
+        "answer": [{ "text": "Most tetras like soft water.", "sources": ["K1"] }],
+        "missingKnowledge": ["No published knowledge about this species.", "No water tests recorded."],
+        "suggestedQuestions": []
+      },
+      "expect": { "shown": [], "nothingSupported": true, "missingKnowledge": 2, "removed": { "unsupported": 1 } }
+    },
+    {
+      "name": "citations are normalised and deduplicated",
+      "sources": ["K1", "R2", "Q1"],
+      "output": {
+        "answer": [{ "text": "The sheet and your records agree.", "sources": ["k1", "K1", " r2 "] }],
+        "missingKnowledge": [],
+        "suggestedQuestions": []
+      },
+      "expect": { "shown": [["K1", "R2"]] }
+    },
+    {
+      "name": "a suggested question about medication is left out",
+      "sources": ["K1", "Q1"],
+      "output": {
+        "answer": [{ "text": "The sheet recommends a varied diet.", "sources": ["K1"] }],
+        "missingKnowledge": [],
+        "suggestedQuestions": ["Which antibiotic should I use?", "How often should I feed?"]
+      },
+      "expect": { "shown": [["K1"]], "removed": { "medication": 1 } }
+    },
+    {
+      "name": "a missing-knowledge note that prescribes is left out",
+      "sources": ["K1", "Q1"],
+      "output": {
+        "answer": [{ "text": "The sheet gives the adult size.", "sources": ["K1"] }],
+        "missingKnowledge": ["No published dosage for medication."],
+        "suggestedQuestions": []
+      },
+      "expect": { "shown": [["K1"]], "missingKnowledge": 0, "removed": { "medication": 1 } }
+    }
+  ]
+}

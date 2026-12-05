@@ -17,6 +17,7 @@ import { AppError } from '../common/errors.js';
 import type { AppRequest } from '../common/request.js';
 import { type TenantCtx, TenantScope } from '../common/tenant-scope.js';
 import { ZodPipe } from '../common/zod.pipe.js';
+import { ObservationsService } from '../aquatic-health/observations.js';
 import { PurchaseOrdersService } from '../procurement/purchase-orders.js';
 
 export interface NewProposal {
@@ -57,9 +58,13 @@ export class ProposalsService {
   constructor(
     @Inject(TenantScope) private readonly scope: TenantScope,
     @Inject(PurchaseOrdersService) private readonly purchaseOrders: PurchaseOrdersService,
+    @Inject(ObservationsService) private readonly observations: ObservationsService,
   ) {}
 
-  /** Stores a proposal in the caller's transaction. The payload must pass the action's own schema. */
+  /**
+   * Stores a proposal in the caller's transaction. The payload must pass the action's own schema.
+   * Features that propose (the health assistant, Milestone 9a) call this; they never do the action.
+   */
   async createIn(tx: Tx, ctx: TenantCtx, p: NewProposal): Promise<ProposalView> {
     const def = PROPOSAL_KINDS[p.kind];
     const parsed = def.payload.safeParse(p.payload);
@@ -141,8 +146,21 @@ export class ProposalsService {
       let result: { type: string; id: string };
       switch (p.kind) {
         case 'purchase_order.draft': {
-          const po = await this.purchaseOrders.createIn(tx, ctx, parsed.data);
+          const po = await this.purchaseOrders.createIn(
+            tx,
+            ctx,
+            parsed.data as z.infer<(typeof PROPOSAL_KINDS)['purchase_order.draft']['payload']>,
+          );
           result = { type: 'purchase_order', id: po.id };
+          break;
+        }
+        case 'health_observation.record': {
+          const o = await this.observations.recordIn(
+            tx,
+            ctx,
+            parsed.data as z.infer<(typeof PROPOSAL_KINDS)['health_observation.record']['payload']>,
+          );
+          result = { type: 'health_observation', id: o.id };
           break;
         }
       }

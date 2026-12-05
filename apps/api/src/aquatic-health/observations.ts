@@ -23,83 +23,84 @@ export class ObservationsService {
   ) {}
 
   record(req: AppRequest, input: z.infer<typeof recordObservationRequest>): Promise<Observation> {
-    return this.scope.run(
-      req,
-      'health.record',
-      async (tx, ctx) => {
-        const b = (
-          await tx.execute<{ status: string; on_hand: number; warehouse_id: string }>(sql`
-            select status, on_hand, warehouse_id from livestock_batches
-            where tenant_id = ${ctx.tenantId}::uuid and id = ${input.batchId}::uuid`)
-        )[0];
-        if (!b) throw new AppError('not_found', 'Batch not found.');
-        if (b.status === 'depleted') throw new AppError('invalid_status', 'This batch has no animals left.');
-        if (input.affectedCount !== null && input.affectedCount > b.on_hand)
-          throw new AppError('validation_failed', 'More animals affected than the batch has.');
+    return this.scope.run(req, 'health.record', (tx, ctx) => this.recordIn(tx, ctx, input), HEALTH);
+  }
 
-        let tankId = input.tankId ?? null;
-        if (input.itemId) {
-          const it = (
-            await tx.execute<{ batch_id: string; tank_id: string | null; status: string }>(sql`
-              select batch_id, tank_id, status from livestock_items
-              where tenant_id = ${ctx.tenantId}::uuid and id = ${input.itemId}::uuid`)
-          )[0];
-          if (!it || it.batch_id !== input.batchId)
-            throw new AppError('not_found', 'Animal not found in this batch.');
-          if (it.status !== 'alive')
-            throw new AppError('invalid_status', 'That animal is not alive in stock.');
-          if (tankId !== null && tankId !== it.tank_id)
-            throw new AppError('validation_failed', 'That animal is in another tank.');
-          tankId = it.tank_id;
-        } else if (tankId) {
-          const at = await tx.execute(sql`
-            select 1 from livestock_positions
-            where tenant_id = ${ctx.tenantId}::uuid and batch_id = ${input.batchId}::uuid and tank_id = ${tankId}::uuid
-              and on_hand > 0`);
-          if (at.length === 0)
-            throw new AppError('validation_failed', 'The batch has no animals in that tank.');
-        } else {
-          const places = await tx.execute<{ tank_id: string | null }>(sql`
-            select tank_id from livestock_positions
-            where tenant_id = ${ctx.tenantId}::uuid and batch_id = ${input.batchId}::uuid and on_hand > 0`);
-          if (places.length === 1) tankId = places[0]!.tank_id;
-        }
+  /**
+   * Records an observation in the caller's transaction. Also used when a person confirms an
+   * observation the health assistant proposed (ADR-034); the caller has checked health.record.
+   */
+  async recordIn(tx: Tx, ctx: TenantCtx, input: z.infer<typeof recordObservationRequest>): Promise<Observation> {
+    const b = (
+      await tx.execute<{ status: string; on_hand: number; warehouse_id: string }>(sql`
+        select status, on_hand, warehouse_id from livestock_batches
+        where tenant_id = ${ctx.tenantId}::uuid and id = ${input.batchId}::uuid`)
+    )[0];
+    if (!b) throw new AppError('not_found', 'Batch not found.');
+    if (b.status === 'depleted') throw new AppError('invalid_status', 'This batch has no animals left.');
+    if (input.affectedCount !== null && input.affectedCount > b.on_hand)
+      throw new AppError('validation_failed', 'More animals affected than the batch has.');
 
-        const number = await this.ledger.nextNumber(tx, 'health_observation', 'HO');
-        const rows = await tx.execute<{ id: string }>(sql`
-          insert into health_observations (tenant_id, number, batch_id, tank_id, item_id, observed_at, symptoms, severity,
-                                           affected_count, notes, recorded_by)
-          values (${ctx.tenantId}::uuid, ${number}, ${input.batchId}::uuid, ${tankId}::uuid, ${input.itemId ?? null}::uuid,
-                  ${pastMoment(input.observedAt)}::timestamptz,
-                  ${sql.raw(`array[${input.symptoms.map((s) => `'${s}'`).join(',')}]::text[]`)},
-                  ${input.severity}, ${input.affectedCount}, ${input.notes}, ${ctx.userId}::uuid)
-          returning id`);
-        const id = rows[0]!.id;
-        await appendAudit(tx, {
-          tenantId: ctx.tenantId,
-          actorUserId: ctx.userId,
-          action: 'health_observation.recorded',
-          entityType: 'health_observation',
-          entityId: id,
-          metadata: {
-            number,
-            batchId: input.batchId,
-            tankId,
-            severity: input.severity,
-            symptoms: input.symptoms,
-          },
-          ip: ctx.ip,
-        });
-        await emitEvent(tx, ctx.tenantId, 'health.observation_recorded', {
-          observationId: id,
-          batchId: input.batchId,
-          severity: input.severity,
-          symptoms: input.symptoms,
-        });
-        return this.one(tx, ctx, id);
+    let tankId = input.tankId ?? null;
+    if (input.itemId) {
+      const it = (
+        await tx.execute<{ batch_id: string; tank_id: string | null; status: string }>(sql`
+          select batch_id, tank_id, status from livestock_items
+          where tenant_id = ${ctx.tenantId}::uuid and id = ${input.itemId}::uuid`)
+      )[0];
+      if (!it || it.batch_id !== input.batchId)
+        throw new AppError('not_found', 'Animal not found in this batch.');
+      if (it.status !== 'alive')
+        throw new AppError('invalid_status', 'That animal is not alive in stock.');
+      if (tankId !== null && tankId !== it.tank_id)
+        throw new AppError('validation_failed', 'That animal is in another tank.');
+      tankId = it.tank_id;
+    } else if (tankId) {
+      const at = await tx.execute(sql`
+        select 1 from livestock_positions
+        where tenant_id = ${ctx.tenantId}::uuid and batch_id = ${input.batchId}::uuid and tank_id = ${tankId}::uuid
+          and on_hand > 0`);
+      if (at.length === 0)
+        throw new AppError('validation_failed', 'The batch has no animals in that tank.');
+    } else {
+      const places = await tx.execute<{ tank_id: string | null }>(sql`
+        select tank_id from livestock_positions
+        where tenant_id = ${ctx.tenantId}::uuid and batch_id = ${input.batchId}::uuid and on_hand > 0`);
+      if (places.length === 1) tankId = places[0]!.tank_id;
+    }
+
+    const number = await this.ledger.nextNumber(tx, 'health_observation', 'HO');
+    const rows = await tx.execute<{ id: string }>(sql`
+      insert into health_observations (tenant_id, number, batch_id, tank_id, item_id, observed_at, symptoms, severity,
+                                       affected_count, notes, recorded_by)
+      values (${ctx.tenantId}::uuid, ${number}, ${input.batchId}::uuid, ${tankId}::uuid, ${input.itemId ?? null}::uuid,
+              ${pastMoment(input.observedAt)}::timestamptz,
+              ${sql.raw(`array[${input.symptoms.map((s) => `'${s}'`).join(',')}]::text[]`)},
+              ${input.severity}, ${input.affectedCount}, ${input.notes}, ${ctx.userId}::uuid)
+      returning id`);
+    const id = rows[0]!.id;
+    await appendAudit(tx, {
+      tenantId: ctx.tenantId,
+      actorUserId: ctx.userId,
+      action: 'health_observation.recorded',
+      entityType: 'health_observation',
+      entityId: id,
+      metadata: {
+        number,
+        batchId: input.batchId,
+        tankId,
+        severity: input.severity,
+        symptoms: input.symptoms,
       },
-      HEALTH,
-    );
+      ip: ctx.ip,
+    });
+    await emitEvent(tx, ctx.tenantId, 'health.observation_recorded', {
+      observationId: id,
+      batchId: input.batchId,
+      severity: input.severity,
+      symptoms: input.symptoms,
+    });
+    return this.one(tx, ctx, id);
   }
 
   get(req: AppRequest, id: string): Promise<Observation> {

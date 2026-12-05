@@ -29,17 +29,18 @@ module.exports = {
       severity: 'error',
       from: { path: '^apps/api/src/common' },
       to: {
-        path: '^apps/api/src/(identity|tenancy|access|audit|openapi|billing|catalog|platform|inventory|procurement|imports|pos|crm|finance|knowledge|tanks|livestock|aquatic-health|breeding|ai)',
+        path: '^apps/api/src/(identity|tenancy|access|audit|openapi|billing|catalog|platform|inventory|procurement|imports|pos|crm|finance|knowledge|tanks|livestock|aquatic-health|breeding|ai|assistants)',
       },
     },
     {
       name: 'ai-confirms-through-the-owning-module',
       comment:
-        'AI (Milestone 8a, ADR-032) never writes business data itself: a confirmed proposal goes through the owning module (procurement for purchase-order drafts). Business modules do not depend on ai; knowledge uses the runner for search embeddings.',
+        'AI (Milestone 8a, ADR-032) never writes business data itself: a confirmed proposal goes through the owning module (procurement for purchase-order drafts; health observations for the health assistant, Milestone 9a). Business modules do not depend on ai; knowledge uses the runner for search embeddings.',
       severity: 'error',
       from: { path: '^apps/api/src/ai' },
       to: {
-        path: '^apps/api/src/(identity|tenancy|access|catalog|inventory|imports|pos|crm|finance|knowledge|tanks|livestock|aquatic-health|breeding)',
+        path: '^apps/api/src/(identity|tenancy|access|catalog|inventory|imports|pos|crm|finance|knowledge|tanks|livestock|aquatic-health|breeding|assistants)',
+        pathNot: '^apps/api/src/aquatic-health/observations\\.ts$',
       },
     },
     {
@@ -59,6 +60,30 @@ module.exports = {
       to: { path: '^apps/api/src/ai', pathNot: '^apps/api/src/ai/runner\\.ts$' },
     },
     {
+      name: 'assistants-use-the-runner-and-proposals',
+      comment:
+        'The care and health assistants (Milestone 9a, ADR-034) call models through the runner and propose through ai_proposals; nothing else in ai is theirs to use.',
+      severity: 'error',
+      from: { path: '^apps/api/src/assistants' },
+      to: { path: '^apps/api/src/ai', pathNot: '^apps/api/src/ai/(runner|proposals)\\.ts$' },
+    },
+    {
+      name: 'assistants-only-read',
+      comment:
+        'Assistants read records (knowledge retrieval, the tank water view, SQL under RLS) and never call services that change business data; their one change, a health observation, is a proposal a person confirms.',
+      severity: 'error',
+      from: { path: '^apps/api/src/assistants' },
+      to: {
+        path: '^apps/api/src/(identity|tenancy|access|billing|catalog|platform|inventory|procurement|imports|pos|crm|finance|livestock|aquatic-health|breeding)',
+      },
+    },
+    {
+      name: 'nothing-depends-on-assistants',
+      severity: 'error',
+      from: { path: '^apps/api/src', pathNot: '^apps/api/src/(assistants/|app\\.ts$|openapi/)' },
+      to: { path: '^apps/api/src/assistants' },
+    },
+    {
       name: 'identity-is-below-tenancy',
       severity: 'error',
       from: { path: '^apps/api/src/identity' },
@@ -75,7 +100,7 @@ module.exports = {
       name: 'tenant-modules-do-not-use-the-control-plane',
       severity: 'error',
       from: {
-        path: '^apps/api/src/(tenancy|access|audit|catalog|billing|inventory|procurement|imports|pos|crm|finance|knowledge|tanks|livestock|aquatic-health|breeding|ai)',
+        path: '^apps/api/src/(tenancy|access|audit|catalog|billing|inventory|procurement|imports|pos|crm|finance|knowledge|tanks|livestock|aquatic-health|breeding|ai|assistants)',
       },
       to: { path: '^apps/api/src/platform' },
     },

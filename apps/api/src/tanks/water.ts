@@ -423,38 +423,43 @@ export class WaterService {
     return t;
   }
 
-  private async view(tx: Tx, ctx: TenantCtx, tankId: string): Promise<TankWater> {
-    const tank = await tankRef(tx, ctx, tankId);
-    const base = await tankRanges(tx, ctx, tank);
-    const latest = await tx.execute<{
-      parameter: WaterParameter;
-      value: string;
-      measured_at: string;
-      test_id: string;
-    }>(sql`
-      select distinct on (r.parameter) r.parameter, r.value, r.measured_at, r.test_id
-      from water_readings r join water_tests w on w.id = r.test_id
-      where r.tenant_id = ${ctx.tenantId}::uuid and r.tank_id = ${tankId}::uuid and w.voided_at is null
-      order by r.parameter, r.measured_at desc, r.id desc`);
-    const byParam = new Map(latest.map((l) => [l.parameter, l]));
-    return {
-      ...base,
-      parameters: base.parameters.map((p) => {
-        const l = byParam.get(p.parameter);
-        return {
-          ...p,
-          latest: l
-            ? {
-                value: Number(l.value),
-                measuredAt: iso(l.measured_at),
-                testId: l.test_id,
-                evaluation: evaluateReading(Number(l.value), p.range),
-              }
-            : null,
-        };
-      }),
-    };
+  private view(tx: Tx, ctx: TenantCtx, tankId: string): Promise<TankWater> {
+    return tankWaterView(tx, ctx, tankId);
   }
+}
+
+/** A tank's effective ranges, where they come from, and the latest value of each parameter. */
+export async function tankWaterView(tx: Tx, ctx: TenantCtx, tankId: string): Promise<TankWater> {
+  const tank = await tankRef(tx, ctx, tankId);
+  const base = await tankRanges(tx, ctx, tank);
+  const latest = await tx.execute<{
+    parameter: WaterParameter;
+    value: string;
+    measured_at: string;
+    test_id: string;
+  }>(sql`
+    select distinct on (r.parameter) r.parameter, r.value, r.measured_at, r.test_id
+    from water_readings r join water_tests w on w.id = r.test_id
+    where r.tenant_id = ${ctx.tenantId}::uuid and r.tank_id = ${tankId}::uuid and w.voided_at is null
+    order by r.parameter, r.measured_at desc, r.id desc`);
+  const byParam = new Map(latest.map((l) => [l.parameter, l]));
+  return {
+    ...base,
+    parameters: base.parameters.map((p) => {
+      const l = byParam.get(p.parameter);
+      return {
+        ...p,
+        latest: l
+          ? {
+              value: Number(l.value),
+              measuredAt: iso(l.measured_at),
+              testId: l.test_id,
+              evaluation: evaluateReading(Number(l.value), p.range),
+            }
+          : null,
+      };
+    }),
+  };
 }
 
 @Controller()

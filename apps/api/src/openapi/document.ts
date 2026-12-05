@@ -2452,6 +2452,49 @@ ROUTES.push(
     permission: 'livestock.manage',
     status: 204,
   }),
+  aiRoute(
+    'post',
+    '/assistant-photos',
+    'Upload a photo for the health assistant (the body is the file: JPEG, PNG or WebP, at most 10 MB); it is re-encoded without metadata and deleted after 24 hours unless used',
+    {
+      permission: 'ai.assist',
+      feature: 'ai.assistants',
+      upload: c.AI_PHOTO_TYPES,
+      response: c.aiPhoto,
+    },
+  ),
+  aiRoute(
+    'post',
+    '/assistant/conversations',
+    'Ask the care or health assistant a first question, optionally about a tank, batch or species (uses AI credits); answers cite numbered sources and never give medication advice',
+    {
+      permission: 'ai.assist',
+      feature: 'ai.assistants',
+      body: c.startConversationRequest,
+      response: c.conversation,
+    },
+  ),
+  aiRoute('get', '/assistant/conversations', 'Your own assistant threads, most recent first', {
+    query: c.conversationQuery,
+    response: c.conversationPage,
+  }),
+  aiRoute('get', '/assistant/conversations/{id}', 'One of your assistant threads with its messages and sources', {
+    response: c.conversation,
+  }),
+  aiRoute(
+    'post',
+    '/assistant/conversations/{id}/messages',
+    'Ask a follow-up question in your thread (uses AI credits); the health assistant may propose a health observation for a person to confirm',
+    {
+      permission: 'ai.assist',
+      feature: 'ai.assistants',
+      body: c.sendAssistantMessageRequest,
+      response: c.conversation,
+    },
+  ),
+  aiRoute('delete', '/assistant/conversations/{id}', 'Delete your thread now (threads are otherwise deleted 180 days after their last message)', {
+    status: 204,
+  }),
   plat(
     'get',
     '/platform/ai',

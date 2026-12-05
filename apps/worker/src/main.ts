@@ -6,6 +6,7 @@ import nodemailer from 'nodemailer';
 import { loadWorkerConfig } from './config.js';
 import { emailFor } from './emails.js';
 import { embedOnce } from './embeddings.js';
+import { purgeConversationsOnce } from './conversations.js';
 import { photoStoreFromConfig, purgePhotosOnce } from './photos.js';
 import { type DomainEventJob, EVENTS_QUEUE, relayOnce } from './relay.js';
 
@@ -72,6 +73,18 @@ async function purgeLoop() {
   }
 }
 
+async function conversationLoop() {
+  while (!stopping) {
+    try {
+      const n = await purgeConversationsOnce(db);
+      if (n === 0) await new Promise((r) => setTimeout(r, config.PHOTO_PURGE_INTERVAL_MS));
+    } catch (err) {
+      console.error('Conversation clean-up error:', err instanceof Error ? err.message : err);
+      await new Promise((r) => setTimeout(r, config.PHOTO_PURGE_INTERVAL_MS));
+    }
+  }
+}
+
 async function shutdown() {
   stopping = true;
   await worker.close();
@@ -84,8 +97,9 @@ process.on('SIGINT', shutdown);
 process.on('SIGTERM', shutdown);
 
 console.log(
-  'ABOS worker started: outbox relay, domain-event consumers, knowledge embedder and AI photo clean-up.',
+  'ABOS worker started: outbox relay, domain-event consumers, knowledge embedder, AI photo and assistant thread clean-up.',
 );
 void relayLoop();
 void embedLoop();
 void purgeLoop();
+void conversationLoop();

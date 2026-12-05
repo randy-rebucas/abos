@@ -29,6 +29,10 @@ export const FEATURES = {
   ecommerce: { name: 'E-commerce', description: 'Online storefront and orders' },
   api_access: { name: 'API integrations', description: 'API keys for outside systems' },
   'access.custom_roles': { name: 'Custom permissions', description: 'Create custom roles' },
+  'ai.assistants': {
+    name: 'AI care and health assistants',
+    description: 'Ask care and health questions, answered from published knowledge with sources',
+  },
   'ai.documents': {
     name: 'AI knowledge documents',
     description: 'Your own care sheets and policies, searchable and used by AI answers',
@@ -96,6 +100,7 @@ const PROFESSIONAL: readonly Feature[] = [
   'ai.identification',
   'customer_aquariums',
   'ai.documents',
+  'ai.assistants',
 ];
 const BUSINESS: readonly Feature[] = [
   ...PROFESSIONAL,

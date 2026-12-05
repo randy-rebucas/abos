@@ -19,7 +19,8 @@ The spec's seven phases (spec §18), split into milestones that each end in work
 | 7b | Breeding | 3 | Breeding pairs, events, eggs and fry stages, growth and feeding, transfers, release into stock with a cost pool | M7a |
 | 8a | AI foundation | 4 | Model gateway (Claude, Voyage embeddings), AI credits and metering, AI request log and feedback, proposals, knowledge documents and retrieval, evaluation runner, rule-based compatibility engine | M7, D-7 |
 | 8b | AI identification | 4 | Fish identification from photos, compatibility explanations worded by the model, their evaluation sets | M8a |
-| 9 | AI assistants | 4 | Care assistant, health assistant, aquarium consultant, business assistant over analytics read models | M8 |
+| 9a | AI assistants: care and health | 4 | Chat threads, care assistant and health assistant with cited answers, health observation proposals, their evaluation sets | M8 |
+| 9b | AI assistants: consultant and business | 4 | Aquarium consultant over the catalog and the compatibility engine, business assistant over analytics read models | M9a |
 | 10 | Customer ecosystem | 5 | Customer mobile app, owned aquariums and share grants, reminders, notifications, loyalty in the app | M9 |
 | 11 | Commerce and services | 5 | Storefront, orders, shipping rules, online payments, service requests, quotations, contracts, technician app flows, service reports | M10, D-3 |
 | 12 | IoT | 6 | Device gateway, MQTT, device identity, telemetry and rollups, confirmed alerts, commands with safety limits | M7, D-6 |
@@ -257,3 +258,22 @@ Decisions confirmed with the owner on 2026-12-05: up to four photos, no video; p
 - Identification, explanations and batch photos live in the livestock module (they need species knowledge, tanks and batches); `livestock` may use only the AI runner.
 - The spec's alias route `POST /ai/fish-identification` is not built.
 - The live suite has no photos yet, so model accuracy is not measured.
+
+## Milestone 9a: AI care and health assistants (done 2026-12-05)
+
+Built as planned with the changes below; see ADR-034 and the Milestone 9a section of [../STATE.md](../STATE.md).
+
+Decisions confirmed with the owner on 2026-12-05: Milestone 9 split into 9a (care and health) and 9b (aquarium consultant and business assistant); shop staff only, in web-admin (customers in Milestone 10); threads deleted 180 days after their last message, the request log keeping cost and tokens only; the health assistant may propose a health observation, never a treatment.
+
+1. **Threads:** private to their author, at most 40 messages, append-only messages, deletion and a purge in the worker that also expire the photos.
+2. **Care assistant:** questions with an optional tank, batch and species; answers made of statements that each cite published knowledge, the business's documents or its records; missing knowledge listed, not invented.
+3. **Health assistant:** symptoms, up to four photos, tank and batch; visible signs, water and environment, possibilities (never a diagnosis), next observations, what would help to know, and an escalation level that records can raise but the model cannot lower.
+4. **Proposals:** a health observation for the batch, confirmed (with corrections) by a person with `health.record`.
+5. **Evaluation:** recorded suites for both assistants.
+6. **Web-admin:** AI assistant page (new question and thread list), thread view with sources, proposal link, feedback and follow-ups; "Ask the health assistant" on the batch page.
+
+### What changed from this plan
+
+- The assistants are their own module (`assistants`), not part of `ai`; `ai` may import the observations service only to confirm observation proposals.
+- The spec route `POST /ai/fish-health-assessment` is not built; the health assistant is a thread under `/assistant/conversations`.
+- Health possibilities use the model's general knowledge and must cite the evidence they rest on; no treatment information is shown at all.

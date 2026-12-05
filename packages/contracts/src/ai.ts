@@ -2,6 +2,7 @@ import { z } from 'zod';
 import { isoDateTime, uuid } from './common.js';
 import { type Feature } from './entitlements.js';
 import { type Permission } from './permissions.js';
+import { recordObservationRequest } from './care.js';
 import { createPurchaseOrderRequest } from './procurement.js';
 
 /**
@@ -57,6 +58,18 @@ export const AI_FEATURES = {
     description: 'Words a compatibility verdict in plain language; the rules decide the verdict',
     kind: 'language',
     entitlement: null,
+  },
+  care_assistant: {
+    name: 'Care assistant',
+    description: "Answers care questions from published knowledge and the business's records, with sources",
+    kind: 'language',
+    entitlement: 'ai.assistants',
+  },
+  health_assistant: {
+    name: 'Health assistant',
+    description: 'Examines signs, photos and water results for possible causes and next observations; never medication',
+    kind: 'vision',
+    entitlement: 'ai.assistants',
   },
 } as const satisfies Record<string, AiFeatureDef>;
 export type AiFeature = keyof typeof AI_FEATURES;
@@ -145,6 +158,12 @@ export const PROPOSAL_KINDS = {
     permission: 'procurement.manage',
     feature: 'procurement',
     payload: createPurchaseOrderRequest,
+  },
+  'health_observation.record': {
+    name: 'Health observation',
+    permission: 'health.record',
+    feature: 'health',
+    payload: recordObservationRequest,
   },
 } as const satisfies Record<
   string,

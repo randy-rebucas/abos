@@ -547,3 +547,118 @@ export class KnowledgeDocumentsController {
     return this.svc.search(req, q);
   }
 }
+
+/** A passage the assistants may give a model as a numbered source. */
+export interface RetrievedPassage {
+  chunkId: string;
+  documentId: string;
+  title: string;
+  scope: 'global' | 'business';
+  sourceType: 'species' | 'tenant_document';
+  sourceId: string | null;
+  version: number;
+  text: string;
+  references: { title: string; url: string | null }[];
+}
+
+export interface RetrievalOptions {
+  /** The question (and context words); passages matching any of its words are ranked. */
+  text: string;
+  /** The question's embedding, when meaning search may run. */
+  vector: number[] | null;
+  model: string | null;
+  /** Include the business's own documents (plan feature ai.documents). */
+  includeBusiness: boolean;
+  /** Species the thread is about: the opening passages of their published documents always come first. */
+  speciesIds: string[];
+  limit: number;
+}
+
+/**
+ * Retrieval for the care and health assistants (Milestone 9a, ADR-034). Unlike the search page, a
+ * question's words are matched with OR (a natural question rarely has every word in one passage);
+ * meaning search is fused in by rank when a vector is given; and the species the thread names
+ * contribute their first passages whatever the question. Only active, current document versions,
+ * global or the caller's tenant.
+ */
+export async function retrievePassages(
+  tx: Tx,
+  tenantId: string,
+  o: RetrievalOptions,
+): Promise<RetrievedPassage[]> {
+  const scope = o.includeBusiness
+    ? sql`(c.tenant_id is null or c.tenant_id = ${tenantId}::uuid)`
+    : sql`c.tenant_id is null`;
+  const live = sql`join knowledge_documents d on d.id = c.document_id and d.status = 'active' and d.version = c.document_version`;
+  const pinned =
+    o.speciesIds.length === 0
+      ? []
+      : await tx.execute<{ id: string }>(sql`
+          select c.id from knowledge_chunks c ${live}
+          where c.tenant_id is null and d.source_type = 'species'
+            and d.source_id in (${sql.join(
+              o.speciesIds.map((s) => sql`${s}::uuid`),
+              sql`, `,
+            )})
+            and c.seq < 2
+          order by d.source_id, c.seq`);
+  const words = await tx.execute<{ id: string }>(sql`
+    with q as (
+      select to_tsquery('simple', replace(plainto_tsquery('english', ${o.text})::text, ' & ', ' | ')) as tq
+    )
+    select c.id from knowledge_chunks c ${live}, q
+    where q.tq::text <> '' and c.search @@ q.tq and ${scope}
+    order by ts_rank_cd(c.search, q.tq) desc, c.id
+    limit 30`);
+  let meaning: { id: string }[] = [];
+  if (o.vector && o.model) {
+    const lit = `[${o.vector.join(',')}]`;
+    meaning = await tx.execute<{ id: string }>(sql`
+      select c.id from knowledge_chunks c ${live}
+      where c.embedding_model = ${o.model} and ${scope}
+      order by c.embedding <=> ${lit}::vector, c.id
+      limit 30`);
+  }
+  const score = new Map<string, number>();
+  for (const list of [words, meaning])
+    list.forEach((r, i) => score.set(r.id, (score.get(r.id) ?? 0) + 1 / (RRF_K + i + 1)));
+  const ranked = [...score.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).map(([id]) => id);
+  const ids = [...new Set([...pinned.map((p) => p.id), ...ranked])].slice(0, o.limit);
+  if (ids.length === 0) return [];
+  const rows = await tx.execute<{
+    id: string;
+    document_id: string;
+    title: string;
+    tenant_id: string | null;
+    source_type: 'species' | 'tenant_document';
+    source_id: string | null;
+    version: number;
+    content: string;
+    sources: { title: string; url: string | null }[] | null;
+  }>(sql`
+    select c.id, c.document_id, d.title, c.tenant_id, d.source_type, d.source_id, d.version, c.content, d.sources
+    from knowledge_chunks c join knowledge_documents d on d.id = c.document_id
+    where c.id in (${sql.join(
+      ids.map((i) => sql`${i}::uuid`),
+      sql`, `,
+    )})
+      and (c.tenant_id is null or c.tenant_id = ${tenantId}::uuid)`);
+  const byId = new Map(rows.map((r) => [r.id, r]));
+  return ids.flatMap((id) => {
+    const r = byId.get(id);
+    if (!r) return [];
+    return [
+      {
+        chunkId: r.id,
+        documentId: r.document_id,
+        title: r.title,
+        scope: r.tenant_id === null ? ('global' as const) : ('business' as const),
+        sourceType: r.source_type,
+        sourceId: r.source_type === 'species' ? r.source_id : r.document_id,
+        version: r.version,
+        text: r.content,
+        references: r.sources ?? [],
+      },
+    ];
+  });
+}

@@ -167,6 +167,10 @@ export const PERMISSIONS = {
     module: 'ai',
     description: 'Identify fish and other livestock from photos (uses AI credits)',
   },
+  'ai.assist': {
+    module: 'ai',
+    description: 'Ask the care and health assistants (uses AI credits); confirming a health observation they propose also needs health.record',
+  },
   'ai.proposals.read': {
     module: 'ai',
     description:
@@ -202,6 +206,7 @@ export const SYSTEM_ROLES = {
       'ai.usage.read',
       'ai.settings.manage',
       'ai.identify',
+      'ai.assist',
       'ai.proposals.read',
       'knowledge.documents.read',
       'knowledge.documents.manage',
@@ -266,6 +271,7 @@ export const SYSTEM_ROLES = {
     description: 'Runs one or more branches',
     permissions: [
       'ai.identify',
+      'ai.assist',
       'members.read',
       'inventory.read',
       'inventory.adjust',
@@ -321,6 +327,7 @@ export const SYSTEM_ROLES = {
     description: 'Looks after livestock, tanks and health records',
     permissions: [
       'ai.identify',
+      'ai.assist',
       'inventory.read',
       'livestock.read',
       'livestock.manage',
@@ -345,6 +352,7 @@ export const SYSTEM_ROLES = {
     description: 'Carries out aquarium services',
     permissions: [
       'ai.identify',
+      'ai.assist',
       'tanks.read',
       'livestock.read',
       'livestock.transfer',
@@ -359,6 +367,7 @@ export const SYSTEM_ROLES = {
     description: 'Manages breeding pairs and fry',
     permissions: [
       'ai.identify',
+      'ai.assist',
       'inventory.read',
       'livestock.read',
       'livestock.status',

@@ -4,7 +4,7 @@ Where the build stands, so work can resume in any session. Update this file at t
 
 - **Spec:** [spec/abos-spec.md](spec/abos-spec.md) (verbatim from the owner). Interpretations and gaps: [spec/spec-notes.md](spec/spec-notes.md).
 - **Plan:** [architecture/roadmap.md](architecture/roadmap.md), milestone by milestone.
-- **Last updated:** 2026-12-05, Milestone 8b (AI identification) done. Next: Milestone 9 (AI assistants).
+- **Last updated:** 2026-12-05, Milestone 9a (care and health assistants) done. Next: Milestone 9b (aquarium consultant and business assistant).
 
 ## Milestone status
 
@@ -25,7 +25,9 @@ Where the build stands, so work can resume in any session. Update this file at t
 | 7b | Breeding: broodstock, pairs, fry batches, cost pool, releases | Done (2026-12-05) |
 | 8a | AI foundation: gateway, credits, proposals, retrieval, evaluation, compatibility engine | Done (2026-12-05) |
 | 8b | AI identification: photos, identification, batch photo history, worded compatibility explanations, recorded and live evaluation | Done (2026-12-05) |
-| 9–13 | See roadmap | Not started |
+| 9a | AI assistants: care and health (chat threads, cited answers, health observation proposals) | Done (2026-12-05) |
+| 9b | AI assistants: aquarium consultant and business assistant | Not started |
+| 10–13 | See roadmap | Not started |
 
 ## Decisions confirmed
 
@@ -52,13 +54,15 @@ Where the build stands, so work can resume in any session. Update this file at t
 | 2026-12-05 | Milestone 7b breeding: parents are held as livestock with a new `broodstock` batch status (never offered at the POS, still counted and valued); a pair names tagged individuals (sire, dam) or whole broodstock batches (group spawners), and part of a batch can be set aside as a new broodstock batch. Eggs and fry are work in progress outside the livestock ledger: a fry batch has its own insert-only ledger of counts and cost, and its value sits in a "Livestock in breeding" asset account. Its cost pool takes feed and supplies from stock, manual direct costs (paid from cash or bank, or allocated from an expense already booked) and treatment doses given to its tank. Releases are partial (lots, for example graded sizes), each taking cost by head count; fry losses lower the count and stay in the pool; whatever is left when a fry batch closes is booked as a breeding loss. |
 | 2026-12-05 | D-7: Claude (Anthropic SDK) for language and vision, default model `claude-opus-5-5`, chosen per feature in the control plane; Voyage AI for embeddings (pgvector). AI usage is capped by monthly AI credits per plan (1 credit = US$0.01 of provider cost); add-on credits are a control-plane override. Milestone 8 is split: 8a foundation (gateway, credits, request log, proposals, knowledge retrieval, evaluation runner, rule-based compatibility engine); 8b fish identification and compatibility explanations worded by the model. |
 | 2026-12-05 | Milestone 8b: identification takes up to four photos and no video; photos are kept 90 days (24 hours if unused) and copied into a batch's photo history only on request; species the model names but nobody has published are shown, marked "no published knowledge"; evaluation in two tiers, recorded answers in `pnpm test` and licensed photos against the real model on request (ADR-033). |
+| 2026-12-05 | Milestone 9 is split: 9a chat threads, the care assistant and the health assistant (answers only from published knowledge and the business's documents, with citations); 9b the aquarium consultant (the business's catalog and prices) and the business assistant (read-only report tools). Assistants are for shop staff in web-admin only; customers get them with the mobile app in Milestone 10. Chat threads are deleted 180 days after their last message (the request log keeps cost and tokens, not the text). The health assistant may propose a health observation that a person with `health.record` confirms; it never proposes a treatment, medication or dose. |
+
 ## Open decisions
 
 Each lists the recommended default. Confirm or change it before the milestone that needs it.
 
 | ID | Question | Recommended | Needed by |
 |---|---|---|---|
-| D-3 | Payment gateway for card and e-wallet payments, the storefront, and online subscription payments (the POS records payments meanwhile) | Research PayMongo, Xendit, Maya and GCash before the storefront (M9) | M9 |
+| D-3 | Payment gateway for card and e-wallet payments, the storefront, and online subscription payments (the POS records payments meanwhile) | Research PayMongo, Xendit, Maya and GCash before the storefront (M11) | M11 |
 | D-6 | MQTT broker (EMQX or Mosquitto) and device credentials (password or client certificate) | EMQX with per-device passwords at first, certificates for commercial gateways | M12 |
 | D-9 | Hosting and region (for example a Singapore region for Philippine latency) | Decide before the first deployment, by M13 at the latest | M13 |
 | D-11 | Launch prices in PHP for each plan, and whether annual billing has a discount | Owner sets them in the control plane before the first paying tenant | Before launch |
@@ -659,6 +663,52 @@ Known limits:
 - A file whose removal fails during clean-up stays orphaned in the bucket (its row is marked deleted and it is never shown); product images still have no clean-up job.
 - Refused and invalid model answers use credits, because the provider bills them.
 
+## Milestone 9a: AI care and health assistants (2026-12-05)
+
+Built (ADR-034; migrations 0032 tables, 0033 triggers, grants, RLS, the delete and purge functions and the proposal kind):
+
+- **Contracts:** `packages/contracts/src/assistants.ts` holds the model answer schemas (`modelCareAnswer`, `modelHealthAssessment`), the rules (`finalizeCareAnswer`, `finalizeHealthAssessment`, `escalationFloor`, `observationProposal`, `MEDICATION_TEXT`, `DEFINITIVE_TEXT`), the limits (180 days, 40 messages, 6 turns of history, 2,000 characters), and the request and view schemas. New AI features `care_assistant` (language) and `health_assistant` (vision). New plan feature `ai.assistants` (Professional and Business). New permission `ai.assist`, given to every role that has `ai.identify`. New proposal kind `health_observation.record` (permission `health.record`, feature `health`).
+- **Database:** `ai_conversations` (owner-only RLS, expiry trigger, at most 40 messages) and append-only `ai_messages`. `ai_photos.message_id` links a photo to a question (once). `app_ai_conversation_delete` and `app_ai_conversations_purge` expire the thread's photos as well. The proposal guard checks `health.record` for the new kind.
+- **API** (`apps/api/src/assistants/`, a new module that nothing imports):
+  - `POST /assistant-photos`.
+  - `POST /assistant/conversations` (first question), `GET /assistant/conversations` (own threads, cursor), `GET /assistant/conversations/:id`, `POST /assistant/conversations/:id/messages`, `DELETE /assistant/conversations/:id`.
+  - Each question: a check transaction, a question embedding (logged as `knowledge_search`), then `AiRunner.run` with prompts `care-v1` or `health-v1`. The answer, the question, photo links, any proposal and the audit row are written together afterwards.
+  - Sources: knowledge passages via `retrievePassages` in `knowledge/documents.ts` (context species first, then words and meaning fused), records the person may read (`assistants/context.ts`, water through the new `tankWaterView`), photos, and the question.
+  - Confirming `health_observation.record` calls the new `ObservationsService.recordIn`.
+- **Worker:** `apps/worker/src/conversations.ts` purges expired threads on the photo clean-up interval.
+- **Evaluation:** `evals/care-assistant-recorded.json` (10 cases) and `evals/health-assistant-recorded.json` (14), in `pnpm test` and `pnpm ai:evaluate`.
+- **Web-admin:**
+  - "AI Assistant" in the nav now goes to `/ai/assistant` (plan feature and `ai.assist`).
+  - `/ai/assistant`: choose care or health, an optional tank, batch and (care) species, the question and (health) photos; your threads with load more. Reads `?assistant=`, `?batch=` and `?tank=`.
+  - `/ai/assistant/[id]`: the questions and answers. The care view shows cited statements and missing knowledge. The health view shows escalation, signs, environment, possibilities, next observations and what would help. Sources are listed with links to the record. The page also shows the proposal link and status, feedback, follow-ups (up to 40 messages) and delete.
+  - "Ask the health assistant" on the batch page.
+
+Checked:
+
+- `pnpm test`: 387 tests pass (bridge 5, ai-sdk 11, contracts 12, security 4, database 32, API 311, worker 12).
+- New `apps/api/test/assistants.test.ts` (10), using a scripted `FakeLanguage`. It covers:
+  - Cited care answers.
+  - Statements dropped for missing or question-only citations or medication text.
+  - Follow-ups with history.
+  - Threads private from colleagues (even with `ai.usage.read`) and from other businesses.
+  - Photos refused for care, species refused for health, invalid and refused answers logged.
+  - Health photos and water sources, escalation raised by a severe observation and by a death.
+  - The observation proposal: a cashier gets 404, an inventory manager 403, and a technician confirms with a corrected count.
+  - Insert-only messages, deletion that expires photos, and the purge.
+- New `apps/worker/test/conversations.test.ts` (1). `ai.test.ts` lists the two new AI features.
+- `pnpm typecheck`, `pnpm depcheck` (three new rules, no violations), `pnpm ai:evaluate` (21/21, 14/14, 11/11, 10/10, 14/14) and `pnpm --filter @abos/web-admin build` pass. `docs/api/openapi.json` regenerated (6 new routes).
+- The web pages were not driven in a browser this session; without an AI key a question returns the "no AI provider" message.
+
+Known limits:
+
+- No real model call has been made; both prompts are tested only with recorded answers.
+- The medication and definitive filters are word lists: they can drop a harmless sentence, and a reworded claim could pass (the prompts forbid both).
+- Health possibilities come from the model's general knowledge and must cite only the evidence they rest on, not a knowledge passage about the condition.
+- Meaning search finds only passages the worker has embedded; without credits or embeddings retrieval is words only.
+- Each question logs two requests (embedding and answer); refused and invalid answers use credits.
+- No customer access (Milestone 10), no aquarium consultant or business assistant (9b), no `/ai/fish-health-assessment` alias, no streaming of answers.
+- The development database had the `ai_proposals_kind_check` constraint patched by hand during development; `pnpm db:reset --yes` gives a clean copy from the migrations.
+
 ## Environment facts (checked 2026-12-04)
 
 - To run: see "Commands" in [../CLAUDE.md](../CLAUDE.md). Docker Desktop must be running.
@@ -684,3 +734,4 @@ Known limits:
 | 2026-12-05 | Milestone 7b breeding (broodstock status; fry as work in progress; pool of feed, direct costs and doses; partial releases) | Code above, 302 tests pass; commit "Milestone 7b: breeding" |
 | 2026-12-05 | Milestone 8a AI foundation (D-7: Claude with `claude-opus-5-5` by default, Voyage embeddings; monthly AI credits per plan; Milestone 8 split 8a/8b) | Code above, 352 tests pass; commit "Milestone 8a: AI foundation" |
 | 2026-12-05 | Milestone 8b AI identification (up to 4 photos, no video; 90-day photo retention, copy into batch on request; unpublished species marked; recorded plus live evaluation tiers) | Code above, 374 tests pass; commit "Milestone 8b: AI identification" |
+| 2026-12-05 | Milestone 9a care and health assistants (Milestone 9 split 9a/9b; staff only in web-admin; threads deleted after 180 days; health may propose an observation, never a treatment) | Code above, 387 tests pass; commit "Milestone 9a: care and health assistants" |

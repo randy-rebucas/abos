@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
+  ASSISTANT_NOTICES,
   checkStatus,
   compatibilityCheckKey,
   compatibilityVerdict,
@@ -9,12 +10,18 @@ import {
   evaluateCompatibility,
   explanationChecks,
   explanationProblems,
+  finalizeCareAnswer,
+  finalizeHealthAssessment,
   finalizeIdentification,
   identificationStatus,
+  modelCareAnswer,
   modelCompatibilityExplanation,
+  modelHealthAssessment,
   modelIdentification,
   normalizeScientificName,
+  observationProposal,
   type Species,
+  uuid,
   waterType,
 } from '@abos/contracts';
 import type { Database } from '@abos/database';
@@ -26,8 +33,9 @@ import { z } from 'zod';
  * evals/ folder with a pass threshold; `pnpm ai:evaluate` runs every suite and fails below it, and
  * `--record` stores the run for the control plane's AI page. The suites here need no model: the
  * compatibility rules (8a), and recorded model answers run through the identification and
- * explanation rules (8b). The live identification suite, which calls the model with real photos,
- * is in livestock/identification-eval.ts and runs only with `--live`.
+ * explanation rules (8b) and the care and health assistants' rules (9a). The live identification
+ * suite, which calls the model with real photos, is in livestock/identification-eval.ts and runs
+ * only with `--live`.
  */
 export const EVALS_DIR = resolve(dirname(fileURLToPath(import.meta.url)), '../../../../evals');
 
@@ -385,6 +393,181 @@ export function runExplanationRecordedSuite(
   return summarise(data, details);
 }
 
+const removedExpect = z
+  .object({
+    unsupported: z.number().int().optional(),
+    medication: z.number().int().optional(),
+    definitive: z.number().int().optional(),
+  })
+  .optional();
+
+function checkRemoved(
+  want: z.infer<typeof removedExpect>,
+  got: { unsupported: number; medication: number; definitive: number },
+  failures: string[],
+) {
+  for (const k of ['unsupported', 'medication', 'definitive'] as const) {
+    if (want?.[k] !== undefined && want[k] !== got[k]) failures.push(`removed ${k} ${got[k]}, expected ${want[k]}`);
+  }
+}
+
+const careDataset = z.object({
+  suite: z.string(),
+  feature: z.string(),
+  description: z.string(),
+  threshold: z.number().min(0).max(1),
+  cases: z
+    .array(
+      z.object({
+        name: z.string(),
+        /** The source ids given with the question. */
+        sources: z.array(z.string()),
+        output: z.record(z.string(), z.unknown()),
+        expect: z.object({
+          /** Citations of each statement shown, in order. */
+          shown: z.array(z.array(z.string())),
+          removed: removedExpect,
+          nothingSupported: z.boolean().optional(),
+          missingKnowledge: z.number().int().optional(),
+        }),
+      }),
+    )
+    .min(1),
+});
+
+/** Recorded care-assistant answers through the rules that decide what is shown (Milestone 9a). */
+export function runCareRecordedSuite(file = resolve(EVALS_DIR, 'care-assistant-recorded.json')): SuiteRun {
+  const data = careDataset.parse(JSON.parse(readFileSync(file, 'utf8')));
+  const details = data.cases.map((c): CaseResult => {
+    const failures: string[] = [];
+    const parsed = modelCareAnswer.safeParse(c.output);
+    if (!parsed.success) {
+      return { name: c.name, ok: false, expected: 'valid answer', actual: 'schema mismatch', failures: ['schema'] };
+    }
+    const a = finalizeCareAnswer(parsed.data, { all: new Set(c.sources), water: new Set() });
+    const shown = a.statements.map((s) => s.sources);
+    if (JSON.stringify(shown) !== JSON.stringify(c.expect.shown))
+      failures.push(`shown ${JSON.stringify(shown)}, expected ${JSON.stringify(c.expect.shown)}`);
+    checkRemoved(c.expect.removed, a.removed, failures);
+    const nothing = a.notices.includes(ASSISTANT_NOTICES.nothingSupported);
+    if (c.expect.nothingSupported !== undefined && nothing !== c.expect.nothingSupported)
+      failures.push(`"nothing supported" notice ${nothing ? 'shown' : 'missing'}`);
+    if (c.expect.missingKnowledge !== undefined && a.missingKnowledge.length !== c.expect.missingKnowledge)
+      failures.push(`${a.missingKnowledge.length} missing-knowledge notes, expected ${c.expect.missingKnowledge}`);
+    return {
+      name: c.name,
+      ok: failures.length === 0,
+      expected: `${c.expect.shown.length} statements`,
+      actual: `${shown.length} statements`,
+      failures,
+    };
+  });
+  return summarise(data, details);
+}
+
+const healthDataset = z.object({
+  suite: z.string(),
+  feature: z.string(),
+  description: z.string(),
+  threshold: z.number().min(0).max(1),
+  cases: z
+    .array(
+      z.object({
+        name: z.string(),
+        sources: z.array(z.string()),
+        /** The water records among the sources. */
+        water: z.array(z.string()).default([]),
+        facts: z.object({
+          deaths72h: z.number().int(),
+          worstSeverity7d: z.enum(['mild', 'moderate', 'severe']).nullable(),
+        }),
+        /** The thread's batch, for a proposed observation; null: no batch. */
+        batch: z.object({ onHand: z.number().int(), tankId: uuid.nullable() }).nullable().default(null),
+        output: z.record(z.string(), z.unknown()),
+        expect: z.object({
+          escalation: z.enum(['none', 'expert', 'urgent']),
+          possibilities: z
+            .array(z.object({ name: z.string(), likelihood: z.enum(['more_likely', 'possible', 'less_likely']) }))
+            .optional(),
+          visibleSigns: z.number().int().optional(),
+          environment: z.number().int().optional(),
+          summaryShown: z.boolean().optional(),
+          removed: removedExpect,
+          /** null: nothing may be proposed. */
+          proposal: z
+            .object({
+              symptoms: z.array(z.string()).optional(),
+              affectedCount: z.number().int().nullable().optional(),
+              notesKept: z.boolean().optional(),
+            })
+            .nullable()
+            .optional(),
+        }),
+      }),
+    )
+    .min(1),
+});
+
+const EVAL_BATCH_ID = '00000000-0000-7000-8000-000000000001';
+
+/** Recorded health-assistant answers through the rules that decide what is shown (Milestone 9a). */
+export function runHealthRecordedSuite(file = resolve(EVALS_DIR, 'health-assistant-recorded.json')): SuiteRun {
+  const data = healthDataset.parse(JSON.parse(readFileSync(file, 'utf8')));
+  const details = data.cases.map((c): CaseResult => {
+    const failures: string[] = [];
+    const parsed = modelHealthAssessment.safeParse(c.output);
+    if (!parsed.success) {
+      return { name: c.name, ok: false, expected: 'valid answer', actual: 'schema mismatch', failures: ['schema'] };
+    }
+    const a = finalizeHealthAssessment(
+      parsed.data,
+      { all: new Set(c.sources), water: new Set(c.water) },
+      c.facts,
+    );
+    if (a.escalation.level !== c.expect.escalation)
+      failures.push(`escalation ${a.escalation.level}, expected ${c.expect.escalation}`);
+    if (c.expect.possibilities) {
+      const got = a.possibilities.map((p) => ({ name: p.name, likelihood: p.likelihood }));
+      if (JSON.stringify(got) !== JSON.stringify(c.expect.possibilities))
+        failures.push(`possibilities ${JSON.stringify(got)}, expected ${JSON.stringify(c.expect.possibilities)}`);
+    }
+    if (c.expect.visibleSigns !== undefined && a.visibleSigns.length !== c.expect.visibleSigns)
+      failures.push(`${a.visibleSigns.length} visible signs, expected ${c.expect.visibleSigns}`);
+    if (c.expect.environment !== undefined && a.environment.length !== c.expect.environment)
+      failures.push(`${a.environment.length} environment notes, expected ${c.expect.environment}`);
+    if (c.expect.summaryShown !== undefined && (a.summary !== null) !== c.expect.summaryShown)
+      failures.push(`summary ${a.summary !== null ? 'shown' : 'removed'}`);
+    checkRemoved(c.expect.removed, a.removed, failures);
+    if (c.expect.proposal !== undefined) {
+      const p = observationProposal(
+        parsed.data.proposedObservation,
+        c.batch ? { id: EVAL_BATCH_ID, onHand: c.batch.onHand, tankId: c.batch.tankId } : null,
+      );
+      if (c.expect.proposal === null) {
+        if (p) failures.push('an observation was proposed, expected none');
+      } else if (!p) {
+        failures.push('no observation proposed');
+      } else {
+        const want = c.expect.proposal;
+        if (want.symptoms && JSON.stringify(p.symptoms) !== JSON.stringify(want.symptoms))
+          failures.push(`symptoms ${JSON.stringify(p.symptoms)}, expected ${JSON.stringify(want.symptoms)}`);
+        if (want.affectedCount !== undefined && p.affectedCount !== want.affectedCount)
+          failures.push(`affected ${p.affectedCount}, expected ${want.affectedCount}`);
+        if (want.notesKept !== undefined && (p.notes !== null) !== want.notesKept)
+          failures.push(`notes ${p.notes !== null ? 'kept' : 'dropped'}`);
+      }
+    }
+    return {
+      name: c.name,
+      ok: failures.length === 0,
+      expected: c.expect.escalation,
+      actual: a.escalation.level,
+      failures,
+    };
+  });
+  return summarise(data, details);
+}
+
 function summarise(
   data: { suite: string; feature: string; threshold: number },
   details: CaseResult[],
@@ -410,6 +593,8 @@ export const EVAL_SUITES: Record<string, () => SuiteRun> = {
   compatibility_rules: () => runCompatibilitySuite(),
   identification_recorded: () => runIdentificationRecordedSuite(),
   compatibility_explanation_recorded: () => runExplanationRecordedSuite(),
+  care_assistant_recorded: () => runCareRecordedSuite(),
+  health_assistant_recorded: () => runHealthRecordedSuite(),
 };
 
 /**
