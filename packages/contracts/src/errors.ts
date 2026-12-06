@@ -104,6 +104,8 @@ export const ERROR_CODES = [
   'invitation_invalid',
   'wholesale_unavailable',
   'buyer_exists',
+  'device_unauthorized',
+  'device_not_assigned',
   'internal_error',
 ] as const;
 

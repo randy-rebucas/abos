@@ -34,12 +34,14 @@ export interface RouteDoc {
     | 'customer-app'
     | 'services'
     | 'commerce'
+    | 'iot'
     | 'system';
   /**
    * public: no token; user: signed in; tenant: signed in, X-Tenant-Id (or the path id) and membership;
-   * platform: platform staff with an MFA-verified session (ADR-006).
+   * platform: platform staff with an MFA-verified session (ADR-006). device: HTTP Basic with a device's
+   * id and secret (ADR-041).
    */
-  auth: 'public' | 'user' | 'tenant' | 'platform';
+  auth: 'public' | 'user' | 'tenant' | 'platform' | 'device';
   permission?: c.Permission | readonly c.Permission[] | c.PlatformPermission;
   /** The route refuses a request without an Idempotency-Key header. */
   idempotent?: boolean;
@@ -3325,6 +3327,115 @@ ROUTES.push(
   }),
 );
 
+// Aquarium devices (Milestone 12a, ADR-041) ---------------------------------------------------------
+const iot = route('iot', 'iot');
+const IOT_READ = ['iot.read', 'iot.manage', 'iot.calibrate', 'iot.alerts.manage'] as const;
+ROUTES.push(
+  iot('get', '/devices', 'Devices of the business (retired ones only when asked)', {
+    permission: IOT_READ,
+    query: c.deviceQuery,
+    response: page(c.deviceSummary),
+  }),
+  iot('post', '/devices', 'Register a device, optionally on a tank', {
+    permission: 'iot.manage',
+    body: c.createDeviceRequest,
+    response: c.device,
+  }),
+  iot(
+    'get',
+    '/devices/{id}',
+    'A device: its tank, credential, calibrations, latest readings and connection details',
+    {
+      permission: IOT_READ,
+      response: c.device,
+    },
+  ),
+  iot('patch', '/devices/{id}', 'Edit a device, disable it, or retire it (final)', {
+    permission: 'iot.manage',
+    body: c.updateDeviceRequest,
+    response: c.device,
+  }),
+  iot('get', '/devices/{id}/status', 'Whether a device is online, its last status message and firmware', {
+    permission: IOT_READ,
+    response: c.deviceStatusView,
+  }),
+  iot('post', '/devices/{id}/credentials', 'Issue a new secret (shown once); any earlier one stops working', {
+    permission: 'iot.manage',
+    response: c.issuedCredential,
+  }),
+  iot('post', '/devices/{id}/credentials/revoke', "Revoke the device's secret", {
+    permission: 'iot.manage',
+    response: c.device,
+  }),
+  iot('put', '/devices/{id}/tank', 'Place the device on a tank, or take it off (tankId null)', {
+    permission: 'iot.manage',
+    body: c.assignDeviceRequest,
+    response: c.device,
+  }),
+  iot('get', '/devices/{id}/calibrations', "A device's calibrations, newest first", {
+    permission: IOT_READ,
+    response: z.object({ items: z.array(c.calibrationView) }),
+  }),
+  iot('post', '/devices/{id}/calibrations', 'Record a calibration; its offset applies to later readings', {
+    permission: ['iot.calibrate', 'iot.manage'],
+    body: c.recordCalibrationRequest,
+    response: c.calibrationView,
+  }),
+  iot('get', '/devices/{id}/telemetry', 'Readings of one metric as raw, hourly or daily points', {
+    permission: IOT_READ,
+    query: c.telemetryQuery,
+    response: c.telemetrySeries,
+  }),
+  {
+    method: 'post',
+    path: '/devices/{id}/telemetry',
+    summary: 'A device sends readings over HTTP (same validation as MQTT)',
+    tag: 'iot',
+    auth: 'device',
+    body: c.telemetryMessage,
+    response: c.telemetryResult,
+    status: 200,
+  },
+  iot('get', '/device-alerts', 'Device alerts: out of range, leak, no data', {
+    permission: IOT_READ,
+    query: c.alertQuery,
+    response: page(c.deviceAlert),
+  }),
+  iot('get', '/device-alerts/{id}', 'One device alert', { permission: IOT_READ, response: c.deviceAlert }),
+  iot('post', '/device-alerts/{id}/acknowledge', 'Acknowledge an open alert', {
+    permission: 'iot.alerts.manage',
+    response: c.deviceAlert,
+  }),
+  iot('post', '/device-alerts/{id}/resolve', 'Resolve an alert with the action taken', {
+    permission: 'iot.alerts.manage',
+    body: c.resolveAlertRequest,
+    response: c.deviceAlert,
+  }),
+  iot(
+    'get',
+    '/tanks/{id}/sensors',
+    "The tank's devices with their latest readings, its sensor limits and open alerts",
+    {
+      permission: IOT_READ,
+      response: c.tankSensors,
+    },
+  ),
+  iot('put', '/tanks/{id}/sensor-limits', "Replace the tank's limits for water level, flow and pump power", {
+    permission: 'iot.manage',
+    body: c.setSensorLimitsRequest,
+    response: c.tankSensors,
+  }),
+  iot('get', '/iot/settings', 'How device alerts are confirmed', {
+    permission: IOT_READ,
+    response: c.iotSettings,
+  }),
+  iot('put', '/iot/settings', 'Change how device alerts are confirmed', {
+    permission: 'iot.manage',
+    body: c.updateIotSettingsRequest,
+    response: c.iotSettings,
+  }),
+);
+
 function queryParams(s: z.ZodType) {
   const json = schema(s, 'input') as { properties?: Record<string, unknown>; required?: string[] };
   return Object.entries(json.properties ?? {}).map(([name, sch]) => ({
@@ -3373,7 +3484,7 @@ export function buildOpenApiDocument() {
         schema: { type: 'string', format: 'uuid' },
       });
     }
-    if (r.auth !== 'public' && r.method !== 'get') {
+    if (r.auth !== 'public' && r.auth !== 'device' && r.method !== 'get') {
       parameters.push({
         name: 'Idempotency-Key',
         in: 'header',
@@ -3390,6 +3501,9 @@ export function buildOpenApiDocument() {
           : r.permission;
     const notes = [
       r.auth === 'platform' ? 'Platform staff only, signed in with two-step verification.' : null,
+      r.auth === 'device'
+        ? 'A device signs in with HTTP Basic: its id as the user name and its secret as the password.'
+        : null,
       permission ? `Requires any of: ${permission.map((p) => `\`${p}\``).join(', ')}.` : null,
       r.feature ? `Needs the plan feature \`${r.feature}\`.` : null,
     ].filter(Boolean);
@@ -3399,7 +3513,7 @@ export function buildOpenApiDocument() {
       ...(notes.length > 0 && { description: notes.join(' ') }),
       ...(permission && { 'x-permissions': permission }),
       ...(r.feature && { 'x-feature': r.feature }),
-      security: r.auth === 'public' ? [] : [{ bearer: [] }],
+      security: r.auth === 'public' ? [] : r.auth === 'device' ? [{ deviceBasic: [] }] : [{ bearer: [] }],
       ...(parameters.length > 0 && { parameters }),
       ...(r.body && {
         requestBody: { required: true, content: { 'application/json': { schema: schema(r.body, 'input') } } },
@@ -3437,7 +3551,12 @@ export function buildOpenApiDocument() {
       description: 'Aquatic Business Operating System. Milestone 7a: aquatic care.',
     },
     servers: [{ url: '/api/v1' }],
-    components: { securitySchemes: { bearer: { type: 'http', scheme: 'bearer', bearerFormat: 'JWT' } } },
+    components: {
+      securitySchemes: {
+        bearer: { type: 'http', scheme: 'bearer', bearerFormat: 'JWT' },
+        deviceBasic: { type: 'http', scheme: 'basic' },
+      },
+    },
     paths,
   };
 }

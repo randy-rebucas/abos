@@ -41,6 +41,10 @@ export const FEATURES = {
     name: 'AI knowledge documents',
     description: 'Your own care sheets and policies, searchable and used by AI answers',
   },
+  iot: {
+    name: 'Aquarium devices',
+    description: 'Sensors on tanks: readings, calibration, charts and confirmed alerts',
+  },
 } as const satisfies Record<string, { name: string; description: string }>;
 
 export type Feature = keyof typeof FEATURES;
@@ -59,6 +63,7 @@ export const LIMITS = {
     name: 'AI credits per month',
     description: 'Credits AI requests may use each calendar month (1 credit = US$0.01 of model cost)',
   },
+  devices: { name: 'Devices', description: 'Aquarium devices that are not retired' },
 } as const satisfies Record<string, { name: string; description: string }>;
 
 export type Limit = keyof typeof LIMITS;
@@ -115,6 +120,7 @@ const BUSINESS: readonly Feature[] = [
   'ai.business_assistant',
   'ecommerce',
   'api_access',
+  'iot',
 ];
 
 export const DEFAULT_PLANS = {
@@ -123,14 +129,14 @@ export const DEFAULT_PLANS = {
     description: 'Small aquatic shops',
     sortOrder: 10,
     features: STARTER,
-    limits: { branches: 1, warehouses: 2, members: 3, ai_credits: 0 },
+    limits: { branches: 1, warehouses: 2, members: 3, ai_credits: 0, devices: 0 },
   },
   professional: {
     name: 'Professional',
     description: 'Established aquarium shops',
     sortOrder: 20,
     features: PROFESSIONAL,
-    limits: { branches: 2, warehouses: 5, members: 10, ai_credits: 2000 },
+    limits: { branches: 2, warehouses: 5, members: 10, ai_credits: 2000, devices: 0 },
   },
   business: {
     name: 'Business',
@@ -138,14 +144,14 @@ export const DEFAULT_PLANS = {
     sortOrder: 30,
     trialDefault: true,
     features: BUSINESS,
-    limits: { branches: 10, warehouses: 30, members: 50, ai_credits: 10000 },
+    limits: { branches: 10, warehouses: 30, members: 50, ai_credits: 10000, devices: 25 },
   },
   enterprise: {
     name: 'Enterprise',
     description: 'Large aquatic businesses and chains',
     sortOrder: 40,
     features: [...BUSINESS, 'access.custom_roles'],
-    limits: { branches: null, warehouses: null, members: null, ai_credits: 50000 },
+    limits: { branches: null, warehouses: null, members: null, ai_credits: 50000, devices: null },
   },
 } as const satisfies Record<string, DefaultPlan>;
 

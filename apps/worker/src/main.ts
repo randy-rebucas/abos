@@ -16,6 +16,7 @@ import {
 } from './reminders.js';
 import { expireOrdersOnce } from './orders.js';
 import { runServiceContractsOnce } from './services.js';
+import { checkFreshnessOnce, telemetryHousekeepingOnce } from './iot.js';
 import { photoStoreFromConfig, purgePhotosOnce } from './photos.js';
 import { type DomainEventJob, EVENTS_QUEUE, relayOnce } from './relay.js';
 
@@ -158,6 +159,23 @@ async function orderLoop() {
   }
 }
 
+/** Device freshness every minute; telemetry partitions and retention every hour (Milestone 12a). */
+async function iotLoop() {
+  let nextHousekeeping = 0;
+  while (!stopping) {
+    try {
+      if (Date.now() >= nextHousekeeping) {
+        await telemetryHousekeepingOnce(db, config.TELEMETRY_RAW_DAYS, config.TELEMETRY_HOURLY_DAYS);
+        nextHousekeeping = Date.now() + 3_600_000;
+      }
+      await checkFreshnessOnce(db);
+    } catch (err) {
+      console.error('Device check error:', err instanceof Error ? err.message : err);
+    }
+    await new Promise((r) => setTimeout(r, config.IOT_FRESHNESS_INTERVAL_MS));
+  }
+}
+
 async function shutdown() {
   stopping = true;
   await worker.close();
@@ -170,7 +188,7 @@ process.on('SIGINT', shutdown);
 process.on('SIGTERM', shutdown);
 
 console.log(
-  'ABOS worker started: outbox relay, domain-event consumers, knowledge embedder, AI photo and assistant thread clean-up, customer reminders, service contract visits and bills, online order expiry.',
+  'ABOS worker started: outbox relay, domain-event consumers, knowledge embedder, AI photo and assistant thread clean-up, customer reminders, service contract visits and bills, online order expiry, device freshness and telemetry retention.',
 );
 void relayLoop();
 void embedLoop();
@@ -180,3 +198,4 @@ void reminderLoop();
 void pushLoop();
 void contractLoop();
 void orderLoop();
+void iotLoop();

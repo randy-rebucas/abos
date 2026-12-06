@@ -36,6 +36,11 @@ const schema = z.object({
   ORDER_EXPIRY_INTERVAL_MS: z.coerce.number().int().positive().default(60_000),
   /** How often the worker looks for new notifications to push (Milestone 11c). */
   PUSH_INTERVAL_MS: z.coerce.number().int().positive().default(15_000),
+  /** How often devices are checked for missing data (Milestone 12a). */
+  IOT_FRESHNESS_INTERVAL_MS: z.coerce.number().int().positive().default(60_000),
+  /** Raw device readings are kept this many days; hourly rollups TELEMETRY_HOURLY_DAYS; daily ones always. */
+  TELEMETRY_RAW_DAYS: z.coerce.number().int().min(7).default(90),
+  TELEMETRY_HOURLY_DAYS: z.coerce.number().int().min(7).default(730),
   /** How often expired AI photos and assistant threads are deleted. */
   PHOTO_PURGE_INTERVAL_MS: z.coerce
     .number()

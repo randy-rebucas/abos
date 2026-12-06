@@ -205,10 +205,11 @@ export const NAV: NavItem[] = [
   },
   {
     label: 'Devices',
-    href: '/m/devices',
+    href: '/devices',
     icon: Cpu,
-    milestone: 12,
-    summary: 'Aquarium sensors, alerts and equipment control.',
+    feature: 'iot',
+    anyPermission: ['iot.read', 'iot.manage', 'iot.calibrate', 'iot.alerts.manage'],
+    summary: 'Aquarium sensors, readings and alerts.',
   },
   { label: 'Settings', href: '/settings/business', icon: Settings },
 ];

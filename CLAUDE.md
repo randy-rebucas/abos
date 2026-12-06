@@ -15,7 +15,7 @@ Before ending any session that changed something, even a partial one, update STA
 ## Commands
 
 ```bash
-pnpm db:up              # Docker: Postgres 57432, Redis 57380, S3 (RustFS) 57900, Mailpit SMTP 57125 / UI http://127.0.0.1:57126
+pnpm db:up              # Docker: Postgres 57432, Redis 57380, S3 (RustFS) 57900, Mailpit SMTP 57125 / UI http://127.0.0.1:57126, EMQX MQTT 57883 / dashboard http://127.0.0.1:57818
 cp .env.example .env    # first time only (development defaults)
 pnpm install
 pnpm build:packages     # required before apps or tests use workspace packages
@@ -29,6 +29,8 @@ pnpm dev:api            # http://127.0.0.1:4200/api/v1  (OpenAPI: /api/v1/openap
 pnpm dev:worker         # outbox relay + email delivery (to Mailpit in development)
 pnpm dev:web            # http://localhost:3210 (proxies /api/v1 to the API)
 pnpm dev:storefront     # public shop at http://localhost:3220/<slug> (proxies /api/v1 to the API)
+pnpm dev:gateway        # device gateway: EMQX login/topic hooks on 57710 and the MQTT telemetry subscriber (EMQX denies every device while it is down)
+pnpm --filter @abos/device-gateway build && node --env-file=.env apps/device-gateway/dist/simulate.js --tenant <id> --device <id> --secret <secret> --set temperature=25 [--drift temperature=0.4] [--every 10] [--count 20] [--http http://127.0.0.1:4200/api/v1]   # development readings with a real credential
 pnpm --filter @abos/api openapi   # regenerate docs/api/openapi.json (a test checks it is current)
 # First-run setup: web /setup creates the first super admin (platform_admin) with the setup code the API
 # prints at start-up (SETUP_TOKEN in production); it must confirm its email and turn on MFA for /platform.
@@ -69,6 +71,8 @@ Commerce (ADR-039): `apps/api/src/commerce/` (plan feature `ecommerce`; `storefr
 
 Wholesale and app ordering (ADR-040): buyers are `wholesale_buyers` rows (invited by email with `wholesale_buyers.manage`, accepted on the storefront's `/invite/:token` by a verified account with that email through `app_buyer_invitation_decide`; the token is re-derived by the worker, purpose `buyer_invitation`), not CRM links. Public store routes read the signed-in viewer through `StoreScope.viewer`; `wholesale=true` gives price-list tiers (`wholesaleUnitPrice` in `packages/contracts/src/commerce.ts`) only to a buyer. A wholesale order is placed for the business as `submitted` and holds stock; `app_order_confirm` (via `POST /orders/:id/confirm`) may only lower quantities (`confirmableQuantities`; `ordered_quantity` keeps the request), recomputes totals and checks credit for payment mode `account` (`app_order_credit_available`: limit less balance less open account orders). At the till an account order must be paid by one `account` tender equal to its total. The customer app places orders with `channel: 'app'`; PayMongo returns to the storefront's `/app-return/:orderId`, which opens `abos-customer://shop-order/:id`, and the app re-reads the checkout. The worker pushes non-reminder notifications through `app_notifications_push_claim`. Storefront paths are reserved slugs (`RESERVED_SLUGS`).
 
+IoT sensing (ADR-041): `apps/api/src/iot/` (plan feature `iot`, limit `devices`; `iot.read`, `iot.manage`, `iot.calibrate`, `iot.alerts.manage`) imports only `common`, and nothing imports it. EMQX (dev config `infrastructure/docker/emqx/base.hocon`, whose hook secret must equal `MQTT_HOOK_SECRET`) asks `apps/device-gateway` over HTTP for every login and publish/subscribe: a device signs in with its id as username and client id and may only publish its own `abos/{tenant}/devices/{id}/telemetry|status`. Every reading, from MQTT or `POST /devices/:id/telemetry` (Basic auth), goes through `normalizeTelemetry` (`packages/contracts/src/iot.ts`: metrics, unit conversion, physical range, clock skew, age) and then `app_device_ingest`, which applies calibration, files it under the tank the device was on at measurement time, judges it with `app_tank_water_range` (must match the API's `tankRanges`; a test compares them) or `tank_sensor_limits`, writes the monthly partition and the hourly/daily rollups, and opens an alert only when confirmed (consecutive readings, a second sensor, or a water test; fresh readings only). `device_telemetry` is partitioned and lives only in custom SQL; the worker creates partitions ahead, applies retention and opens `no_data` alerts (`app_iot_freshness`). Secrets are `hashToken` hashes the app role cannot read. Commands and automation (12b) are not built.
+
 Entitlements: a tenant route that belongs to a plan feature passes `{ feature: '…' }` to `TenantScope.run`; limits are checked by database triggers (ADR-019). Platform routes use `PlatformScope.run` (ADR-020).
 
 ## Non-negotiables
@@ -107,5 +111,5 @@ Entitlements: a tenant route that belongs to a plan feature passes `{ feature: '
 
 - API, worker and database tests need Postgres, Redis and Mailpit running (`pnpm db:up`). If Docker fails with a pipe error, Docker Desktop is not running.
 
-- Windows reserves TCP 50000–50059 on this machine. Ports 3000, 3100, 3110, 4100, 5433, 55432, 56380, 56432, 56900, 51125 and 51126 belong to other projects. ABOS uses 57432 (Postgres), 57380 (Redis), 57900 (S3), 57125/57126 (Mailpit), 4200 (API), 3210 (web-admin), 57700 (hardware bridge).
+- Windows reserves TCP 50000–50059 on this machine. Ports 3000, 3100, 3110, 4100, 5433, 55432, 56380, 56432, 56900, 51125 and 51126 belong to other projects. ABOS uses 57432 (Postgres), 57380 (Redis), 57900 (S3), 57125/57126 (Mailpit), 57883/57818 (EMQX MQTT and dashboard), 57710 (device gateway hooks), 4200 (API), 3210 (web-admin), 3220 (storefront), 57700 (hardware bridge).
 - `python` is a Store stub on this machine; use `node -e` for scripts.

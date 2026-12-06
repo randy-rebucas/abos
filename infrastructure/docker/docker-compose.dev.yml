@@ -48,7 +48,28 @@ services:
     ports:
       - '127.0.0.1:57125:1025'
       - '127.0.0.1:57126:8025'
+  # MQTT broker for aquarium devices (D-6). Logins and topics are checked by apps/device-gateway, which
+  # must be running on the host (port 57710); the hook secret is in emqx/base.hocon and must match
+  # MQTT_HOOK_SECRET in .env. Dashboard on http://127.0.0.1:57818 (user admin, password below).
+  emqx:
+    image: emqx/emqx:5.8.6
+    environment:
+      EMQX_DASHBOARD__DEFAULT_PASSWORD: ${EMQX_DASHBOARD_PASSWORD:-abos_dev_emqx_dashboard}
+    ports:
+      - '127.0.0.1:57883:1883'
+      - '127.0.0.1:57818:18083'
+    extra_hosts:
+      - 'host.docker.internal:host-gateway'
+    volumes:
+      - ./emqx/base.hocon:/opt/emqx/etc/base.hocon:ro
+      - abos_emqxdata:/opt/emqx/data
+    healthcheck:
+      test: ['CMD', '/opt/emqx/bin/emqx', 'ctl', 'status']
+      interval: 5s
+      timeout: 5s
+      retries: 30
 volumes:
+  abos_emqxdata:
   abos_pgdata:
   abos_redisdata:
   abos_objectdata:

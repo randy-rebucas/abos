@@ -15,6 +15,11 @@ const schema = z.object({
    * no webhook is registered and payments are confirmed when the buyer returns and by the worker.
    */
   PUBLIC_API_URL: z.string().url().optional(),
+  /**
+   * Where devices reach the MQTT broker (Milestone 12a), shown on a device's connection details, for
+   * example mqtts://iot.example.com:8883. Unset: no MQTT address is shown.
+   */
+  MQTT_PUBLIC_URL: z.string().url().optional(),
   /** Encrypts shops' gateway keys (base64, 32 bytes). Unset: MFA_ENCRYPTION_KEY is used. */
   GATEWAY_ENCRYPTION_KEY: z.string().min(40).optional(),
   /** PayMongo's API address (tests and sandboxes); default https://api.paymongo.com. */

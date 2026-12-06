@@ -50,7 +50,8 @@ export class PlatformPlansService {
       if (trialDefault) {
         if ((fields.status ?? plan.status) !== 'active')
           throw new AppError('validation_failed', 'The trial plan must be active.');
-        // A new business gets one branch, one warehouse and one member (the owner) at once.
+        // A new business gets one branch, one warehouse and one member (the owner) at once. It starts
+        // with no devices, so a trial plan without IoT (devices 0) is allowed.
         const limits = entitlements
           ? new Map(entitlements.map((e) => [e.key, e.limitValue]))
           : new Map(
@@ -59,7 +60,7 @@ export class PlatformPlansService {
                 e.limitValue,
               ]),
             );
-        for (const key of LIMIT_KEYS) {
+        for (const key of LIMIT_KEYS.filter((k) => k !== 'devices')) {
           const v = limits.get(key);
           if (v !== null && (v === undefined || v < 1))
             throw new AppError('validation_failed', `The trial plan must allow at least one of: ${key}.`);

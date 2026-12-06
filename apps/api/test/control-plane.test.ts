@@ -183,6 +183,7 @@ describe('plans', () => {
           { key: 'warehouses', limitValue: 3 },
           { key: 'members', limitValue: null },
           { key: 'ai_credits', limitValue: 500 },
+          { key: 'devices', limitValue: 0 },
         ],
       })
       .expect(201);
@@ -270,6 +271,7 @@ describe('support access', () => {
       'finance.read',
       'health.read',
       'inventory.read',
+      'iot.read',
       'knowledge.documents.read',
       'livestock.read',
       'members.read',

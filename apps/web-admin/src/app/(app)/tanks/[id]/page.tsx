@@ -9,6 +9,7 @@ import { BatchStatusBadge } from '@/components/batch-status';
 import { StatusBadge } from '@/components/status-badge';
 import { TankForm, type TankDraft, tankBody } from '@/components/tank-form';
 import { TankMaintenanceSection } from '@/components/tank-maintenance';
+import { TankSensorsSection } from '@/components/tank-sensors';
 import { TankWaterSection } from '@/components/tank-water';
 import {
   Alert,
@@ -126,6 +127,8 @@ export default function TankPage() {
         )}
 
         <TankLivestock tank={t} />
+
+        <TankSensorsSection tankId={t.id} />
 
         <SectionSwitch value={section} onChange={setSection} />
         {section === 'water' ? <TankWaterSection tank={t} /> : <TankMaintenanceSection tank={t} />}

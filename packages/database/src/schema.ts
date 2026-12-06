@@ -6688,3 +6688,323 @@ export const orderEvents = pgTable(
     }),
   ],
 );
+
+// Aquarium devices (Milestone 12a, ADR-041) --------------------------------------------------------
+// The raw readings, `device_telemetry`, are partitioned by month and live in migration 0046 only
+// (drizzle-kit does not create partitioned tables); everything else is here.
+
+const METRIC_SQL = sql.raw(
+  `('temperature','ph','ammonia','nitrite','nitrate','gh','kh','salinity','dissolved_oxygen','phosphate','conductivity','water_level','flow','pump_power','leak')`,
+);
+const sensorValue = (name: string) => numeric(name, { precision: 14, scale: 4 });
+
+/** A business's alert confirmation rules (defaults in IOT_DEFAULTS when there is no row). */
+export const iotSettings = pgTable(
+  'iot_settings',
+  {
+    tenantId: tenantRef().primaryKey(),
+    confirmReadings: integer('confirm_readings').notNull().default(3),
+    secondSensorMinutes: integer('second_sensor_minutes').notNull().default(15),
+    manualTestMinutes: integer('manual_test_minutes').notNull().default(120),
+    updatedBy: userRef('updated_by'),
+    updatedAt: updatedAt(),
+  },
+  (t) => [
+    check(
+      'iot_settings_check',
+      sql`${t.confirmReadings} between 2 and 10 and ${t.secondSensorMinutes} between 1 and 120
+        and ${t.manualTestMinutes} between 10 and 1440`,
+    ),
+  ],
+);
+
+/** A sensor, gateway or controller of the business. `tank_id` is its current place (history in device_assignments). */
+export const devices = pgTable(
+  'devices',
+  {
+    id: id(),
+    tenantId: tenantRef(),
+    name: text('name').notNull(),
+    kind: text('kind').notNull(),
+    transport: text('transport').notNull().default('mqtt'),
+    manufacturer: text('manufacturer'),
+    model: text('model'),
+    serialNumber: text('serial_number'),
+    notes: text('notes'),
+    status: text('status').notNull().default('active'),
+    staleAfterMinutes: integer('stale_after_minutes').notNull().default(15),
+    tankId: uuid('tank_id'),
+    assignedAt: timestamp('assigned_at', { withTimezone: true }),
+    online: boolean('online'),
+    firmwareVersion: text('firmware_version'),
+    lastStatus: jsonb('last_status'),
+    lastStatusAt: timestamp('last_status_at', { withTimezone: true }),
+    lastSeenAt: timestamp('last_seen_at', { withTimezone: true }),
+    lastReadingAt: timestamp('last_reading_at', { withTimezone: true }),
+    lastFaultReason: text('last_fault_reason'),
+    lastFaultMetric: text('last_fault_metric'),
+    lastFaultAt: timestamp('last_fault_at', { withTimezone: true }),
+    createdBy: userRef('created_by'),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [
+    unique('devices_tenant_id_key').on(t.tenantId, t.id),
+    index('devices_tank_idx').on(t.tenantId, t.tankId),
+    foreignKey({
+      name: 'devices_tank_fk',
+      columns: [t.tenantId, t.tankId],
+      foreignColumns: [tanks.tenantId, tanks.id],
+    }),
+    check('devices_kind_check', sql`${t.kind} in ('sensor_node','wifi_sensor','gateway','controller')`),
+    check('devices_transport_check', sql`${t.transport} in ('mqtt','http')`),
+    check('devices_status_check', sql`${t.status} in ('active','disabled','retired')`),
+    check('devices_stale_check', sql`${t.staleAfterMinutes} between 2 and 1440`),
+    check('devices_tank_check', sql`(${t.tankId} is null) = (${t.assignedAt} is null)`),
+  ],
+);
+
+/** A device's secret, stored hashed; one active at a time. Rotating revokes the old one. */
+export const deviceCredentials = pgTable(
+  'device_credentials',
+  {
+    id: id(),
+    tenantId: tenantRef(),
+    deviceId: uuid('device_id').notNull(),
+    secretHash: text('secret_hash').notNull(),
+    hint: text('hint').notNull(),
+    createdBy: userRef('created_by'),
+    createdAt: createdAt(),
+    revokedAt: timestamp('revoked_at', { withTimezone: true }),
+    revokedBy: userRef('revoked_by'),
+    lastUsedAt: timestamp('last_used_at', { withTimezone: true }),
+  },
+  (t) => [
+    unique('device_credentials_tenant_id_key').on(t.tenantId, t.id),
+    unique('device_credentials_secret_key').on(t.secretHash),
+    uniqueIndex('device_credentials_active_key')
+      .on(t.deviceId)
+      .where(sql`${t.revokedAt} is null`),
+    foreignKey({
+      name: 'device_credentials_device_fk',
+      columns: [t.tenantId, t.deviceId],
+      foreignColumns: [devices.tenantId, devices.id],
+    }),
+  ],
+);
+
+/** Where a device was, over time, so a buffered reading is filed under the tank it was on. */
+export const deviceAssignments = pgTable(
+  'device_assignments',
+  {
+    id: id(),
+    tenantId: tenantRef(),
+    deviceId: uuid('device_id').notNull(),
+    tankId: uuid('tank_id').notNull(),
+    fromAt: timestamp('from_at', { withTimezone: true }).notNull().defaultNow(),
+    toAt: timestamp('to_at', { withTimezone: true }),
+    assignedBy: userRef('assigned_by'),
+    endedBy: userRef('ended_by'),
+  },
+  (t) => [
+    unique('device_assignments_tenant_id_key').on(t.tenantId, t.id),
+    uniqueIndex('device_assignments_open_key')
+      .on(t.deviceId)
+      .where(sql`${t.toAt} is null`),
+    index('device_assignments_device_idx').on(t.tenantId, t.deviceId, t.fromAt),
+    foreignKey({
+      name: 'device_assignments_device_fk',
+      columns: [t.tenantId, t.deviceId],
+      foreignColumns: [devices.tenantId, devices.id],
+    }),
+    foreignKey({
+      name: 'device_assignments_tank_fk',
+      columns: [t.tenantId, t.tankId],
+      foreignColumns: [tanks.tenantId, tanks.id],
+    }),
+    check('device_assignments_check', sql`${t.toAt} is null or ${t.toAt} >= ${t.fromAt}`),
+  ],
+);
+
+/** Insert-only. The latest calibration of a metric before a reading applies its offset to it. */
+export const deviceCalibrations = pgTable(
+  'device_calibrations',
+  {
+    id: id(),
+    tenantId: tenantRef(),
+    deviceId: uuid('device_id').notNull(),
+    metric: text('metric').notNull(),
+    referenceValue: sensorValue('reference_value').notNull(),
+    measuredValue: sensorValue('measured_value').notNull(),
+    offsetValue: sensorValue('offset_value').notNull(),
+    calibratedAt: timestamp('calibrated_at', { withTimezone: true }).notNull(),
+    dueOn: date('due_on'),
+    note: text('note'),
+    recordedBy: userRef('recorded_by'),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    unique('device_calibrations_tenant_id_key').on(t.tenantId, t.id),
+    index('device_calibrations_device_idx').on(t.deviceId, t.metric, t.calibratedAt),
+    foreignKey({
+      name: 'device_calibrations_device_fk',
+      columns: [t.tenantId, t.deviceId],
+      foreignColumns: [devices.tenantId, devices.id],
+    }),
+    check('device_calibrations_metric_check', sql`${t.metric} in ${METRIC_SQL} and ${t.metric} <> 'leak'`),
+    check(
+      'device_calibrations_offset_check',
+      sql`${t.offsetValue} = ${t.referenceValue} - ${t.measuredValue}`,
+    ),
+  ],
+);
+
+/** The shop's limits for metrics that species knowledge does not cover (water level, flow, pump power). */
+export const tankSensorLimits = pgTable(
+  'tank_sensor_limits',
+  {
+    tenantId: tenantRef(),
+    tankId: uuid('tank_id').notNull(),
+    metric: text('metric').notNull(),
+    minValue: sensorValue('min_value'),
+    maxValue: sensorValue('max_value'),
+    updatedBy: userRef('updated_by'),
+    updatedAt: updatedAt(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.tenantId, t.tankId, t.metric] }),
+    foreignKey({
+      name: 'tank_sensor_limits_tank_fk',
+      columns: [t.tenantId, t.tankId],
+      foreignColumns: [tanks.tenantId, tanks.id],
+    }),
+    check('tank_sensor_limits_metric_check', sql`${t.metric} in ('water_level','flow','pump_power')`),
+    check(
+      'tank_sensor_limits_check',
+      sql`(${t.minValue} is not null or ${t.maxValue} is not null)
+        and (${t.minValue} is null or ${t.maxValue} is null or ${t.minValue} <= ${t.maxValue})`,
+    ),
+  ],
+);
+
+/** Hourly rollup of device_telemetry (UTC hours), kept longer than the raw readings. */
+export const deviceTelemetryHourly = pgTable(
+  'device_telemetry_hourly',
+  {
+    tenantId: tenantRef(),
+    deviceId: uuid('device_id').notNull(),
+    metric: text('metric').notNull(),
+    bucket: timestamp('bucket', { withTimezone: true }).notNull(),
+    tankId: uuid('tank_id'),
+    count: integer('count').notNull(),
+    sum: numeric('sum', { precision: 20, scale: 4 }).notNull(),
+    minValue: sensorValue('min_value').notNull(),
+    maxValue: sensorValue('max_value').notNull(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.deviceId, t.metric, t.bucket] }),
+    index('device_telemetry_hourly_tenant_idx').on(t.tenantId, t.bucket),
+    foreignKey({
+      name: 'device_telemetry_hourly_device_fk',
+      columns: [t.tenantId, t.deviceId],
+      foreignColumns: [devices.tenantId, devices.id],
+    }),
+  ],
+);
+
+/** Daily rollup by the tank's branch-local date (the tenant's time zone without a tank). Kept. */
+export const deviceTelemetryDaily = pgTable(
+  'device_telemetry_daily',
+  {
+    tenantId: tenantRef(),
+    deviceId: uuid('device_id').notNull(),
+    metric: text('metric').notNull(),
+    bucket: date('bucket').notNull(),
+    tankId: uuid('tank_id'),
+    count: integer('count').notNull(),
+    sum: numeric('sum', { precision: 20, scale: 4 }).notNull(),
+    minValue: sensorValue('min_value').notNull(),
+    maxValue: sensorValue('max_value').notNull(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.deviceId, t.metric, t.bucket] }),
+    foreignKey({
+      name: 'device_telemetry_daily_device_fk',
+      columns: [t.tenantId, t.deviceId],
+      foreignColumns: [devices.tenantId, devices.id],
+    }),
+  ],
+);
+
+/**
+ * Alerts from devices, opened only by the ingest and freshness functions (migration 0046) once a
+ * breach is confirmed. People acknowledge them and resolve them with the action taken.
+ */
+export const deviceAlerts = pgTable(
+  'device_alerts',
+  {
+    id: id(),
+    tenantId: tenantRef(),
+    kind: text('kind').notNull(),
+    status: text('status').notNull().default('open'),
+    tankId: uuid('tank_id'),
+    deviceId: uuid('device_id'),
+    metric: text('metric'),
+    direction: text('direction'),
+    rangeMin: sensorValue('range_min'),
+    rangeMax: sensorValue('range_max'),
+    firstValue: sensorValue('first_value'),
+    lastValue: sensorValue('last_value'),
+    readings: integer('readings').notNull().default(0),
+    confirmation: text('confirmation').notNull(),
+    unverifiedSensor: boolean('unverified_sensor').notNull().default(false),
+    openedAt: timestamp('opened_at', { withTimezone: true }).notNull().defaultNow(),
+    lastReadingAt: timestamp('last_reading_at', { withTimezone: true }),
+    clearedAt: timestamp('cleared_at', { withTimezone: true }),
+    acknowledgedAt: timestamp('acknowledged_at', { withTimezone: true }),
+    acknowledgedBy: userRef('acknowledged_by'),
+    resolvedAt: timestamp('resolved_at', { withTimezone: true }),
+    resolvedBy: userRef('resolved_by'),
+    resolutionNote: text('resolution_note'),
+    updatedAt: updatedAt(),
+  },
+  (t) => [
+    unique('device_alerts_tenant_id_key').on(t.tenantId, t.id),
+    index('device_alerts_status_idx').on(t.tenantId, t.status, t.openedAt),
+    index('device_alerts_tank_idx').on(t.tenantId, t.tankId, t.openedAt),
+    uniqueIndex('device_alerts_active_reading_key')
+      .on(t.tankId, t.metric)
+      .where(sql`${t.status} in ('open','acknowledged') and ${t.kind} in ('threshold','leak')`),
+    uniqueIndex('device_alerts_active_no_data_key')
+      .on(t.deviceId)
+      .where(sql`${t.status} in ('open','acknowledged') and ${t.kind} = 'no_data'`),
+    foreignKey({
+      name: 'device_alerts_tank_fk',
+      columns: [t.tenantId, t.tankId],
+      foreignColumns: [tanks.tenantId, tanks.id],
+    }),
+    foreignKey({
+      name: 'device_alerts_device_fk',
+      columns: [t.tenantId, t.deviceId],
+      foreignColumns: [devices.tenantId, devices.id],
+    }),
+    check('device_alerts_kind_check', sql`${t.kind} in ('threshold','leak','no_data')`),
+    check('device_alerts_status_check', sql`${t.status} in ('open','acknowledged','resolved')`),
+    check(
+      'device_alerts_confirmation_check',
+      sql`${t.confirmation} in ('consecutive','second_sensor','manual_test','freshness')`,
+    ),
+    check('device_alerts_metric_check', sql`${t.metric} is null or ${t.metric} in ${METRIC_SQL}`),
+    check('device_alerts_direction_check', sql`${t.direction} is null or ${t.direction} in ('low','high')`),
+    check(
+      'device_alerts_shape_check',
+      sql`(${t.kind} = 'no_data') = (${t.metric} is null) and (${t.kind} <> 'no_data' or ${t.deviceId} is not null)`,
+    ),
+    check(
+      'device_alerts_resolved_check',
+      sql`(${t.status} = 'resolved') = (${t.resolvedAt} is not null)
+        and (${t.status} <> 'resolved' or ${t.resolutionNote} is not null)
+        and (${t.status} = 'open' or ${t.acknowledgedAt} is not null or ${t.status} = 'resolved')`,
+    ),
+  ],
+);

@@ -58,7 +58,7 @@ The spec asks for a modular monolith with separately deployable workers and AI s
 |---|---|---|
 | `apps/api` | Every HTTP route and every business module | One process keeps transactions local, which the ledgers need |
 | `apps/worker` | Queued jobs: AI calls, embeddings, notifications, reports, telemetry rollups, scheduled maintenance | Slow and retryable work stays out of request latency |
-| `apps/device-gateway` | MQTT subscriber: authenticates devices, validates readings, writes telemetry, raises threshold events | Telemetry has a different load profile and must keep running if the API is redeployed |
+| `apps/device-gateway` | Answers EMQX's login and topic checks; MQTT subscriber that validates readings and stores them through the same database function as HTTP ingest, which raises confirmed alerts | Telemetry has a different load profile and must keep running if the API is redeployed |
 | `apps/web-admin` | Business back office, POS screen, and the platform control plane (behind platform roles) | One Next.js app; the control plane is a route group, not a separate site, until scale says otherwise (ADR-006) |
 | `apps/web-storefront` | Public per-tenant storefronts | Public, cacheable and SEO-facing, so it is kept apart from the authenticated back office |
 | `apps/mobile-staff`, `apps/mobile-customer` | Expo apps | Store releases and offline capture |
@@ -111,7 +111,7 @@ flowchart TB
   services --> crm & inventory & finance
   services -. water profiles .-> knowledge
   pos -. charges bills .-> services
-  iot --> tanks
+  iot -. ranges through SQL .-> tanks
   custapp -. species search .-> knowledge
   knowledge -. search embeddings .-> ai
   ai --> analytics
@@ -190,7 +190,7 @@ Detail is in [ai-and-safety.md](ai-and-safety.md). In short:
 
 Detail is in [iot-and-hardware.md](iot-and-hardware.md). In short:
 
-- Devices publish to an MQTT broker with per-device credentials. `device-gateway` validates readings, writes them to partitioned telemetry tables, and raises alerts only on confirmed readings (spec §12: never act on a single unverified reading).
+- Devices publish to EMQX with per-device credentials that the `device-gateway` checks. Readings are validated, written to partitioned telemetry tables with hourly and daily rollups, and raise alerts only when confirmed (spec §12: never act on a single unverified reading). Built in Milestone 12a (ADR-041).
 - Device commands go out only after a permission check, within hardware safety limits, with acknowledgment and a manual override. AI cannot issue them.
 - POS peripherals use browser APIs (WebUSB, WebSerial, WebHID, keyboard-wedge scanners) where Chrome supports them. A small local `hardware-bridge` agent covers printers and cash drawers the browser cannot reach (ADR-011).
 
@@ -207,7 +207,7 @@ Detail is in [iot-and-hardware.md](iot-and-hardware.md). In short:
 | Data access | Drizzle ORM + SQL migrations | Decided (ADR-013) |
 | Validation | Zod schemas in `packages/contracts`, shared by API and clients | Decided |
 | Jobs | BullMQ on Redis | Decided (spec) |
-| IoT | MQTT broker (EMQX or Mosquitto) | Open decision D-6, needed in Phase 6 |
+| IoT | EMQX 5, logins and topics checked by the device gateway over HTTP | Decided (D-6, ADR-041) |
 | Object storage | S3-compatible (MinIO or RustFS locally) | Decided (spec) |
 | Auth | Built into the API: Argon2id, JWT + rotating refresh tokens, TOTP MFA; OIDC sign-in later | Decided (D-1, ADR-017) |
 | Tests | Vitest, Supertest against a real database; Playwright later | Decided |

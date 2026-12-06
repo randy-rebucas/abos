@@ -102,6 +102,8 @@ export const STATUS: Record<ErrorCode, number> = {
   invitation_invalid: 410,
   wholesale_unavailable: 403,
   buyer_exists: 409,
+  device_unauthorized: 401,
+  device_not_assigned: 409,
   internal_error: 500,
 };
 
@@ -202,6 +204,8 @@ const DEFAULT_MESSAGES: Partial<Record<ErrorCode, string>> = {
   order_not_payable: 'This order cannot be paid now.',
   invitation_invalid: 'This invitation is no longer open. Ask the shop for a new one.',
   wholesale_unavailable: 'You are not set up to order for a business at this shop.',
+  device_unauthorized: 'The device id or secret is wrong, or the device is not active.',
+  device_not_assigned: 'Place the device on a tank first.',
   not_found: 'Not found.',
   internal_error: 'Something went wrong.',
 };

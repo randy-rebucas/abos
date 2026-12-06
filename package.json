@@ -20,6 +20,7 @@
     "db:migrate": "pnpm --filter @abos/database run migrate",
     "dev:api": "pnpm --filter @abos/api dev",
     "dev:worker": "pnpm --filter @abos/worker dev",
+    "dev:gateway": "pnpm --filter @abos/device-gateway dev",
     "dev:web": "pnpm --filter @abos/web-admin dev",
     "dev:storefront": "pnpm --filter @abos/web-storefront dev",
     "platform:grant": "pnpm --filter @abos/database platform:grant",

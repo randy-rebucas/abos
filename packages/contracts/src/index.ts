@@ -37,3 +37,4 @@ export * from './customer-shop.js';
 export * from './services.js';
 export * from './commerce.js';
 export * as pricing from './pos-pricing.js';
+export * from './iot.js';

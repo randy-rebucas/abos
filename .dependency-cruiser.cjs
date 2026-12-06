@@ -29,7 +29,7 @@ module.exports = {
       severity: 'error',
       from: { path: '^apps/api/src/common' },
       to: {
-        path: '^apps/api/src/(identity|tenancy|access|audit|openapi|billing|catalog|platform|inventory|procurement|imports|pos|crm|finance|knowledge|tanks|livestock|aquatic-health|breeding|ai|assistants|customer-app|services|commerce)',
+        path: '^apps/api/src/(identity|tenancy|access|audit|openapi|billing|catalog|platform|inventory|procurement|imports|pos|crm|finance|knowledge|tanks|livestock|aquatic-health|breeding|ai|assistants|customer-app|services|commerce|iot)',
       },
     },
     {
@@ -119,7 +119,7 @@ module.exports = {
       name: 'tenant-modules-do-not-use-the-control-plane',
       severity: 'error',
       from: {
-        path: '^apps/api/src/(tenancy|access|audit|catalog|billing|inventory|procurement|imports|pos|crm|finance|knowledge|tanks|livestock|aquatic-health|breeding|ai|assistants|customer-app|services|commerce)',
+        path: '^apps/api/src/(tenancy|access|audit|catalog|billing|inventory|procurement|imports|pos|crm|finance|knowledge|tanks|livestock|aquatic-health|breeding|ai|assistants|customer-app|services|commerce|iot)',
       },
       to: { path: '^apps/api/src/platform' },
     },
@@ -269,6 +269,27 @@ module.exports = {
       severity: 'error',
       from: { path: '^apps/api/src', pathNot: '^apps/api/src/(services/|pos/|app\\.ts$|openapi/)' },
       to: { path: '^apps/api/src/services' },
+    },
+    {
+      name: 'iot-stands-apart',
+      comment:
+        'Device sensing (ADR-041) reads tanks and water knowledge only through SQL functions and writes nothing but its own tables; it never controls equipment from another module, and no module depends on it.',
+      severity: 'error',
+      from: { path: '^apps/api/src/iot' },
+      to: { path: '^apps/api/src/', pathNot: '^apps/api/src/(iot/|common/|config\\.ts$)' },
+    },
+    {
+      name: 'nothing-depends-on-iot',
+      severity: 'error',
+      from: { path: '^apps/api/src', pathNot: '^apps/api/src/(iot/|app\\.ts$|openapi/)' },
+      to: { path: '^apps/api/src/iot' },
+    },
+    {
+      name: 'device-gateway-stays-thin',
+      comment: 'The gateway uses only shared packages: validation in contracts, storage through database functions.',
+      severity: 'error',
+      from: { path: '^apps/device-gateway' },
+      to: { path: '^apps/(api|worker|web-admin|web-storefront|mobile-)' },
     },
     {
       name: 'procurement-does-not-use-crm',

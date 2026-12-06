@@ -224,6 +224,17 @@ export const PERMISSIONS = {
     module: 'knowledge',
     description: 'Add, edit and archive knowledge documents such as care sheets and policies',
   },
+  'iot.read': { module: 'iot', description: 'See aquarium devices, their sensor readings and alerts' },
+  'iot.manage': {
+    module: 'iot',
+    description:
+      'Register devices, issue and revoke their credentials, place them on tanks, and set sensor limits and alert settings',
+  },
+  'iot.calibrate': { module: 'iot', description: 'Record sensor calibrations' },
+  'iot.alerts.manage': {
+    module: 'iot',
+    description: 'Acknowledge and resolve device alerts with the action taken; receives alert emails',
+  },
 } as const satisfies Record<string, { module: string; description: string }>;
 
 export type Permission = keyof typeof PERMISSIONS;
@@ -313,6 +324,10 @@ export const SYSTEM_ROLES = {
       'breeding.manage',
       'breeding.costs',
       'breeding.release',
+      'iot.read',
+      'iot.manage',
+      'iot.calibrate',
+      'iot.alerts.manage',
     ],
   },
   branch_manager: {
@@ -355,6 +370,9 @@ export const SYSTEM_ROLES = {
       'health.read',
       'health.record',
       'breeding.read',
+      'iot.read',
+      'iot.calibrate',
+      'iot.alerts.manage',
     ],
   },
   cashier: { name: 'Cashier', description: 'Sells at the POS', permissions: ['pos.sell'] },
@@ -400,6 +418,9 @@ export const SYSTEM_ROLES = {
       'breeding.read',
       'knowledge.documents.read',
       'knowledge.documents.manage',
+      'iot.read',
+      'iot.calibrate',
+      'iot.alerts.manage',
     ],
   },
   technician: {
@@ -418,6 +439,8 @@ export const SYSTEM_ROLES = {
       'customer_aquariums.read',
       'services.read',
       'services.perform',
+      'iot.read',
+      'iot.calibrate',
     ],
   },
   breeder: {
@@ -440,6 +463,7 @@ export const SYSTEM_ROLES = {
       'breeding.manage',
       'breeding.release',
       'knowledge.documents.read',
+      'iot.read',
     ],
   },
   accountant: {

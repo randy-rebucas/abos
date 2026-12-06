@@ -4,7 +4,7 @@ Where the build stands, so work can resume in any session. Update this file at t
 
 - **Spec:** [spec/abos-spec.md](spec/abos-spec.md) (verbatim from the owner). Interpretations and gaps: [spec/spec-notes.md](spec/spec-notes.md).
 - **Plan:** [architecture/roadmap.md](architecture/roadmap.md), milestone by milestone.
-- **Last updated:** 2026-12-06, Milestone 11c (wholesale and app ordering) done. Next: Milestone 12 (see the roadmap); confirm its open decisions first.
+- **Last updated:** 2026-12-06, Milestone 12a (IoT sensing) done. Next: Milestone 12b (IoT control), after confirming D-12.
 
 ## Milestone status
 
@@ -32,7 +32,9 @@ Where the build stands, so work can resume in any session. Update this file at t
 | 11a | Aquarium services: requests, quotations, technicians, appointments, service reports, contracts, staff app for technicians, billing through the till | Done (2026-12-06) |
 | 11b | Commerce: public storefront, cart, checkout, PayMongo payments, pickup and delivery zones, order handling and tracking | Done (2026-12-06) |
 | 11c | Commerce: wholesale ordering with price lists, ordering from the customer app | Done (2026-12-06) |
-| 12–13 | See roadmap | Not started |
+| 12a | IoT sensing: devices and credentials, EMQX and the device gateway, telemetry, calibration, rollups, freshness, confirmed alerts, charts | Done (2026-12-06) |
+| 12b | IoT control: commands with safety limits and acknowledgments, manual overrides, automation rules, remote configuration, firmware versions | Not started |
+| 13 | See roadmap | Not started |
 
 ## Decisions confirmed
 
@@ -66,6 +68,7 @@ Where the build stands, so work can resume in any session. Update this file at t
 | 2026-12-06 | Milestone 11 is split: 11a aquarium services, 11b commerce (storefront, orders, delivery, online payments; D-3 is decided at the start of 11b). Services are a new `services` plan feature in Professional and up. Technicians work in a new Expo staff app (`apps/mobile-staff`, technician jobs only for now) that records work, readings, photos and products used offline and syncs when back online, with conflicts flagged. A finished job or a contract period is billed through the till: it becomes a bill waiting at the POS, and the cashier charges it (cash, card, e-wallet or the customer’s credit account), so the BIR invoice, VAT and journals are the POS’s. |
 | 2026-12-06 | D-3: online payments use **PayMongo** (hosted Checkout and webhooks) behind the existing gateway interface, so another provider can be added later. Each shop connects its **own** PayMongo account in Settings (keys stored encrypted); money goes straight to the shop and ABOS never holds customer funds. ABOS subscriptions stay on manual invoicing. Milestone 11 commerce is split: 11b public web storefront (`apps/web-storefront`), cart, checkout, payments, pickup and delivery, order handling in web-admin, order tracking; 11c wholesale ordering with price lists and ordering from the customer app. Live animals are sold online for pickup or the shop’s own delivery within zones it sets (never by courier); courier shipping is for dry goods only; only saleable batches are listed, and a species’ legal notes can block a zone. |
 | 2026-12-06 | Milestone 11c: a shop invites a wholesale buyer by email from a wholesale customer's CRM record; the buyer signs in or signs up on the storefront and accepts, which ties the account to that record (several buyers per business); signed in, they see their price list's prices. A wholesale order arrives as submitted and holds stock; staff confirm it and may lower quantities before it is paid or charged, then it is prepared and handed over at the till. A buyer whose record has approved credit may order on account (the limit is checked at confirmation and the till charges the account tender at handover); otherwise wholesale orders are paid online or at pickup as retail. The customer app gets native shop screens (catalog, cart, checkout, orders with tracking and push) for linked shops with an online store; PayMongo opens in the in-app browser and returns by deep link. |
+| 2026-12-06 | D-6: devices connect to **EMQX**, which asks the ABOS device gateway over HTTP to check each login and topic; devices sign in with a username and a secret (stored hashed, rotatable, revocable) over TLS; client certificates for commercial gateways come later. Milestone 12 is split: 12a sensing (registration and credentials, gateway, MQTT and HTTP telemetry, calibration, rollups and retention, freshness, confirmed alerts with notifications, charts, device status); 12b control (commands with safety limits and acknowledgments, manual override reports, automation rules, remote configuration, firmware versions). Devices are the shop's, on its own tanks, under a new `iot` plan feature in Business and Enterprise with a device limit per plan; customer-owned devices come later. |
 
 ## Open decisions
 
@@ -73,8 +76,8 @@ Each lists the recommended default. Confirm or change it before the milestone th
 
 | ID | Question | Recommended | Needed by |
 |---|---|---|---|
-| D-6 | MQTT broker (EMQX or Mosquitto) and device credentials (password or client certificate) | EMQX with per-device passwords at first, certificates for commercial gateways | M12 |
 | D-9 | Hosting and region (for example a Singapore region for Philippine latency) | Decide before the first deployment, by M13 at the latest | M13 |
+| D-12 | Milestone 12b: which device types and commands come first, and whether an automation rule (for example a pump off on a confirmed leak) may act without a person confirming each time | Start with lights, feeders and pump on/off with per-type limits; rules that switch equipment off on a confirmed leak may act on their own, everything else needs a person | M12b |
 | D-11 | Launch prices in PHP for each plan, and whether annual billing has a discount | Owner sets them in the control plane before the first paying tenant | Before launch |
 
 ## Milestone 0: architecture (2026-12-04)
@@ -876,6 +879,81 @@ Known limits:
 - The dev database got 0038's `app_my_loyalty` and `app_crm_record_label` by hand (`psql`) during the session; a fresh `pnpm db:reset --yes` applies the final file.
 - The Docker clock skew still makes two older tests fail.
 
+## Milestone 12a: IoT sensing (2026-12-06)
+
+Built (ADR-041; migrations 0045 tables and 0046 security; plan feature `iot` and limit `devices` in Business (25) and Enterprise (unlimited); permissions `iot.read`, `iot.manage`, `iot.calibrate`, `iot.alerts.manage`, granted by the system role templates: admin all, branch manager and livestock specialist read/calibrate/alerts, technician read/calibrate, breeder read):
+
+- **Contracts** (`iot.ts`):
+  - `METRICS`: the eleven water parameters on the water-test scale, plus water level (%), flow (L/min), pump power (W) and leak (0/1), with their accepted units.
+  - `normalizeTelemetry`: unit conversion and refusals (unknown metric or unit, out of physical range, clock more than 120 s ahead, older than 72 h, duplicate). Message schemas `telemetryMessage` (`values` or `readings`, at most 50) and `deviceStatusMessage`, `DEVICE_TOPIC`.
+  - Device, credential, calibration, sensor limit, settings, telemetry series (`seriesResolution`: raw up to 2 days, hourly up to 92, daily beyond), tank sensors and alert schemas.
+  - New error codes `device_unauthorized` (401) and `device_not_assigned` (409).
+- **Database:**
+  - Tables `iot_settings`, `devices`, `device_credentials`, `device_assignments`, `device_calibrations` (insert-only), `tank_sensor_limits`, `device_telemetry_hourly`, `device_telemetry_daily` and `device_alerts`, all with tenant RLS. `device_telemetry` is partitioned by month, defined in custom SQL only, with RLS on each partition.
+  - Functions (definer; those for devices and the worker refuse user contexts through `app_require_system`): `app_device_authenticate`, `app_device_access`, `app_device_ingest`, `app_device_report_status`, `app_tank_water_range`, `app_device_live`, `app_device_alert_opened`, `app_iot_freshness`, `app_telemetry_partitions`, `app_telemetry_retention`. `app_usage` counts devices; the `devices_limit` trigger enforces the plan.
+  - Guards: a retired device is final; a credential is only revoked; assignments only end; alert status moves only forward.
+  - The application role cannot read `device_credentials.secret_hash`.
+- **API** (`apps/api/src/iot/`):
+  - `/devices`: list, register, get, edit and retire, status, issue and revoke credentials, `PUT /devices/:id/tank`, calibrations, telemetry series.
+  - `/device-alerts`: list, get, acknowledge, resolve with a note. `GET /tanks/:id/sensors`, `PUT /tanks/:id/sensor-limits`, `GET/PUT /iot/settings`.
+  - Public `POST /devices/:id/telemetry` with Basic authentication, rate-limited.
+  - Config `MQTT_PUBLIC_URL` (shown to staff as the broker address).
+- **Device gateway** (`apps/device-gateway`, new):
+  - The EMQX HTTP hooks `/mqtt/auth` and `/mqtt/authz` on port 57710, guarded by `x-hook-secret`.
+  - An MQTT v5 shared-subscription client that stores telemetry and status. It keeps retrying when the broker refuses its login, for example while EMQX cannot yet reach the hooks.
+  - `simulate.ts`: development readings over MQTT or HTTP with a real credential.
+- **Worker:**
+  - `iotLoop`: freshness every minute (`IOT_FRESHNESS_INTERVAL_MS`), partitions and retention every hour (`TELEMETRY_RAW_DAYS` 90, `TELEMETRY_HOURLY_DAYS` 730).
+  - Alert emails for out of range, leak and no data, linking to `/devices/alerts/<id>`.
+- **Infrastructure:**
+  - EMQX 5.8.6 in the dev compose file (MQTT 127.0.0.1:57883, dashboard 57818). `infrastructure/docker/emqx/base.hocon` points authn and authz at the gateway on the host; the hook secret there must equal `MQTT_HOOK_SECRET`.
+  - New `.env` settings: `MQTT_*` and `TELEMETRY_*`. Root script `pnpm dev:gateway`.
+- **Web-admin:**
+  - Devices (list, register).
+  - Device page:
+    - connection and last reading, latest readings judged against the tank's range with a "not verified" mark;
+    - a readings chart: the average line with a min–max wash, the tank's range as a band, crosshair tooltip, arrow keys, a table view;
+    - placement with history, connection details with copy buttons, the secret shown once, issue and revoke, calibration form and history.
+  - Alerts (list, detail, acknowledge, resolve).
+  - Settings (alert confirmation).
+  - A **Sensors** card on each tank page with equipment limits.
+  - The nav entry now opens `/devices`.
+- **Boundaries:** dependency-cruiser rules `iot-stands-apart`, `nothing-depends-on-iot`, `device-gateway-stays-thin`.
+
+Decisions taken in the milestone (defaults; the owner may change them):
+
+- Confirmation defaults: 3 consecutive readings, a second sensor within 15 minutes, a water test within 120 minutes (per tenant). Leaks use the same rule.
+- Only readings under an hour old that are the sensor's newest can open or confirm an alert; late buffered readings are stored and charted.
+- An alert is cleared automatically when the condition ends, but resolved only by a person with a note.
+- Water level, flow and pump power use per-tank equipment limits; without a range nothing is judged.
+- Raw readings are kept 90 days, hourly rollups 2 years, daily rollups indefinitely.
+- Alert emails go to owners and members with `iot.alerts.manage` who can see the branch.
+- A trial plan may have no devices: the rule that the trial plan allows at least one of every limit now skips `devices`.
+
+Checked:
+
+- `pnpm test`: all 622 pass (bridge 5, ai-sdk 11, contracts 54, payments 6, security 4, mobile-customer 39, mobile-staff 18, web-storefront 5, database 35, API 405, device gateway 7, worker 33).
+- Found by the full run: two control-plane tests needed the new `devices` limit and `iot.read` in support's read list. The trial-plan rule refused a plan with 0 devices; it now skips `devices`.
+- New tests:
+  - `apps/api/test/iot.test.ts` (20): registration and credentials, HTTP ingest, calibration, placement history, confirmation by each path, freshness, clearing, alerts, limits, plan limit and isolation, and the SQL range matching the tank water view.
+  - `apps/device-gateway/test/gateway.test.ts` (7), `apps/worker/test/iot.test.ts` (3), `packages/contracts/test/iot.test.ts` (6).
+  - `packages/database/test/entitlements.test.ts` now expects `iot.read` among support's read permissions.
+- End to end on the dev stack, with EMQX and the gateway running, on the "M8b Web Check" test tenant (a test tank E2E-1 and device "E2E probe" were added there):
+  - the simulator's readings over MQTT and a reading over HTTP were stored and placed on the tank;
+  - a wrong secret was refused by the broker and by HTTP (401);
+  - a publish to another device's topic was denied.
+- Found and fixed: the gateway stopped for good when EMQX refused its first login while the hooks were still starting; it now retries.
+- `pnpm typecheck`, `pnpm depcheck` (no violations), `next build` for web-admin and Prettier pass; `docs/api/openapi.json` was regenerated.
+- The web pages were not driven in a browser, and no physical device was connected.
+
+Known limits:
+
+- No TLS on the development broker; production needs TLS listeners and `MQTT_PUBLIC_URL`.
+- Device secrets only: client certificates and customer-owned devices come later.
+- No commands, automation, overrides or firmware management (12b).
+- The chart shows one device and one metric at a time; there is no tank-wide or multi-device comparison.
+- The alert emails are in English only. Push notifications are not sent for device alerts.
+
 ## Milestone 11c: wholesale and app ordering (2026-12-06)
 
 Built (ADR-040; migrations 0043 tables and 0044 security; permission `wholesale_buyers.manage` in the admin template; plan features `wholesale` and `ecommerce`):
@@ -1098,3 +1176,4 @@ Known limits:
 | 2026-12-06 | Milestone 11a aquarium services (Milestone 11 split 11a services / 11b commerce; `services` plan feature in Professional and up; offline Expo staff app for technicians; bills charged at the till) | Code above, 511 of 513 tests pass (2 clock-skew flakes, see known limits); commit "Milestone 11a: aquarium services" |
 | 2026-12-06 | Milestone 11b commerce (D-3: PayMongo on each shop’s own account; livestock by pickup or the shop’s delivery zones, never courier; commerce split 11b/11c) | Code above, 554 tests pass; commit "Milestone 11b: commerce" |
 | 2026-12-06 | Milestone 11c wholesale and app ordering (buyers invited by email; shop confirms first and may lower quantities; on account within credit, charged at the till; native shop screens in the customer app) | Code above, 586 tests pass; commit "Milestone 11c: wholesale and app ordering" |
+| 2026-12-06 | Milestone 12a IoT sensing (D-6 EMQX with logins checked by the gateway; secrets now, certificates later; Milestone 12 split 12a/12b; shop tanks under an `iot` plan feature in Business and up) | Code above, 622 tests pass; end-to-end MQTT and HTTP check on the dev stack; commit "Milestone 12a: IoT sensing" |

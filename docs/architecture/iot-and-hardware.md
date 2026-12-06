@@ -1,20 +1,22 @@
 # IoT and POS hardware
 
-IoT is built in Phase 6 and the POS hardware foundation in Phase 2 (spec §18). This page fixes the boundaries now so the data model does not need to change later.
+IoT is built in Phase 6 and the POS hardware foundation in Phase 2 (spec §18). Sensing (devices, credentials, telemetry, calibration, confirmed alerts) was built in Milestone 12a (ADR-041); commands and automation are Milestone 12b.
 
 ## 1. Aquarium devices
 
 ```mermaid
 flowchart LR
-  dev[Device<br/>ESP32, gateway] -- MQTT over TLS,<br/>per-device credentials --> broker[[MQTT broker]]
+  dev[Device<br/>ESP32, gateway] -- MQTT over TLS,<br/>per-device credentials --> broker[[EMQX]]
+  broker -. login and topic checks<br/>over HTTP .-> gw
+  dev -. HTTP POST .-> api
   broker --> gw[device-gateway]
   gw --> auth{device known,<br/>active, assigned?}
   auth -- no --> drop[drop + security log]
   auth -- yes --> val[validate: schema, units,<br/>physical range, clock skew]
   val --> store[(device_telemetry<br/>partitioned by month)]
   val --> rules[rules engine]
-  rules --> confirm{confirmed?<br/>repeat readings or<br/>a second sensor}
-  confirm -- yes --> alert[tank_alerts + outbox event]
+  rules --> confirm{confirmed?<br/>repeat readings, a second<br/>sensor or a water test}
+  confirm -- yes --> alert[device_alerts + outbox event]
   alert --> notify[notifications]
   api[api] -- authorized command --> cmd[(device_commands)]
   cmd --> gw -- publish --> broker --> dev
@@ -25,8 +27,8 @@ flowchart LR
 `abos/{tenant_id}/devices/{device_id}/telemetry`, `.../status`, `.../commands`, `.../commands/ack`. The broker's access rules let a device publish and subscribe only under its own id, so a device cannot impersonate another (spec §17).
 
 ### Device identity
-- A device is registered in a tenant (or a customer account) and gets its own credential: a username and secret, or a client certificate (open decision D-6). Secrets are stored hashed and can be rotated and revoked.
-- `POST /devices/:id/telemetry` (spec §9) exists for HTTP-only gateways and uses the same validation path.
+- A device is registered in a tenant and gets its own credential (D-6, ADR-041): its id as username and client id, and a secret stored hashed, rotatable and revocable. EMQX asks the device gateway over HTTP to check every login and every publish or subscribe; anything the gateway does not allow is denied. Client certificates for commercial gateways, and devices owned by customers, come later.
+- `POST /devices/:id/telemetry` (spec §9, Basic authentication with the device id and secret) exists for HTTP-only gateways and uses the same validation path (`normalizeTelemetry` in contracts, then `app_device_ingest`).
 
 ### Readings
 - Each reading has parameter, value, unit, the device's timestamp and the time received. Units are converted to one canonical unit per parameter on ingest.
@@ -36,9 +38,9 @@ flowchart LR
 - High-volume telemetry is partitioned by month and rolled up to hourly and daily aggregates; raw data has its own retention (spec §7).
 
 ### Alerts never fire on one reading
-A threshold alert needs a breach confirmed by N consecutive readings, or by a second sensor, or by a manual test (spec §12). The tank's effective thresholds come from its stocked species ([domain-model.md](domain-model.md) §8).
+A threshold alert needs a breach confirmed by N consecutive readings (default 3), or by a second sensor on the tank within 15 minutes, or by a person's water test within 120 minutes (spec §12; per-tenant settings). Only fresh readings count: under an hour old and the sensor's newest. The tank's effective thresholds for water metrics are the same as for water tests (species ∩ published water profile, or the tank's override; ADR-030); water level, flow and pump power use per-tank equipment limits. Without a range there is no alert. A cleared alert still waits for a person to resolve it with what was done.
 
-### Commands
+### Commands (Milestone 12b)
 - A command (light schedule, feeder trigger, pump state) is created through the API by a person with `iot.command.send` for that device. AI cannot create commands (spec §13).
 - Each device type declares safe limits (for example heater set point 18–32 °C). Commands outside them are refused in the API, and devices are expected to enforce their own limits too.
 - Commands carry an idempotency key and an expiry, wait for an acknowledgment, and are marked `failed` when none arrives.

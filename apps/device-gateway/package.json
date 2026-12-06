@@ -1,0 +1,25 @@
+{
+  "name": "@abos/device-gateway",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "dev": "tsc -p tsconfig.build.json && concurrently -k -n tsc,node \"tsc -p tsconfig.build.json --watch --preserveWatchOutput\" \"node --env-file-if-exists=../../.env --watch dist/main.js\"",
+    "start": "node --env-file-if-exists=../../.env dist/main.js",
+    "simulate": "tsc -p tsconfig.build.json && node --env-file-if-exists=../../.env dist/simulate.js",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@abos/contracts": "workspace:*",
+    "@abos/database": "workspace:*",
+    "@abos/security": "workspace:*",
+    "drizzle-orm": "^0.45.4",
+    "mqtt": "^5.17.0",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "concurrently": "^10.0.7"
+  }
+}

@@ -1,3 +1,4 @@
+import { CONFIRMATIONS, METRICS, type Metric } from '@abos/contracts';
 import { deriveToken } from '@abos/security';
 import type { WorkerConfig } from './config.js';
 import type { DomainEventJob } from './relay.js';
@@ -232,7 +233,61 @@ export function emailFor(event: DomainEventJob, config: WorkerConfig): Email | n
           return null;
       }
     }
+    case 'device_alert.opened':
+      return deviceAlertEmail(event.payload, web);
     default:
       return null;
   }
+}
+
+/** A confirmed device alert (Milestone 12a, ADR-041), to each person who handles alerts at the branch. */
+function deviceAlertEmail(p: Record<string, unknown>, web: string): Email | null {
+  const email = typeof p.email === 'string' ? p.email : null;
+  if (!email) return null;
+  const tank = typeof p.tankCode === 'string' ? `tank ${p.tankCode}` : 'a tank';
+  const device = typeof p.deviceName === 'string' ? p.deviceName : 'a device';
+  const shop = String(p.shopName ?? '');
+  const action = { label: 'Open the alert', url: `${web}/devices/alerts/${String(p.alertId)}` };
+  const greeting = `Hello ${String(p.name ?? '')},`;
+  if (p.kind === 'no_data')
+    return render(
+      email,
+      `No data from ${device} on ${tank}`,
+      greeting,
+      [
+        `${device} on ${tank} at ${shop} has sent no readings within its interval. Missing data is not treated as normal: check the device, its power and its network.`,
+      ],
+      action,
+    );
+  const metric = typeof p.metric === 'string' && p.metric in METRICS ? (p.metric as Metric) : null;
+  if (!metric) return null;
+  const info = METRICS[metric];
+  const confirmed = (
+    CONFIRMATIONS[p.confirmation as keyof typeof CONFIRMATIONS] ?? String(p.confirmation)
+  ).toLowerCase();
+  if (p.kind === 'leak')
+    return render(
+      email,
+      `Leak detected at ${tank}`,
+      greeting,
+      [
+        `${device} reports a leak at ${tank} (${shop}), confirmed by: ${confirmed}.`,
+        'Check the tank and its equipment now, then record what you did on the alert.',
+      ],
+      action,
+    );
+  const fmt = (v: unknown) => (v === null || v === undefined ? '—' : `${Number(v)} ${info.unit}`);
+  const hasRange = p.rangeMin !== null || p.rangeMax !== null;
+  const low = p.direction === 'low';
+  return render(
+    email,
+    `${info.name} ${low ? 'low' : 'high'} at ${tank}`,
+    greeting,
+    [
+      `${info.name} at ${tank} (${shop}) is ${fmt(p.value)}, ${low ? 'below' : 'above'} its range${hasRange ? ` (${fmt(p.rangeMin)} to ${fmt(p.rangeMax)})` : ''}, reported by ${device}.`,
+      `Confirmed by: ${confirmed}.${p.unverifiedSensor === true ? ' The sensor is not calibrated or is past its calibration date, so check the value with a test kit.' : ''}`,
+      'Check the tank, then record the corrective action on the alert.',
+    ],
+    action,
+  );
 }

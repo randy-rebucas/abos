@@ -321,6 +321,30 @@ export interface EventPayloads {
   };
   /** A payment of an online order was refunded through the shop's PayMongo account. */
   'order.refunded': { orderId: string; refundId: string; amount: number };
+  /**
+   * A device alert opened (Milestone 12a, ADR-041): one event per person who handles alerts at the
+   * tank's branch, written by app_device_alert_opened in migration 0046, not by emitEvent. The worker
+   * emails them. Values are in the metric's canonical unit.
+   */
+  'device_alert.opened': {
+    alertId: string;
+    email: string;
+    name: string;
+    shopName: string;
+    kind: 'threshold' | 'leak' | 'no_data';
+    tankId: string | null;
+    tankCode: string | null;
+    deviceId: string | null;
+    deviceName: string | null;
+    metric: string | null;
+    direction: 'low' | 'high' | null;
+    value: number | null;
+    rangeMin: number | null;
+    rangeMax: number | null;
+    confirmation: string;
+    readings: number;
+    unverifiedSensor: boolean;
+  };
 }
 
 export type EventType = keyof EventPayloads;

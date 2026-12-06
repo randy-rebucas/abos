@@ -26,7 +26,8 @@ The spec's seven phases (spec §18), split into milestones that each end in work
 | 11a | Aquarium services | 5 | Client aquariums, service requests, quotations, jobs and technicians, the staff app with offline work, service reports, contracts, bills charged at the till | M10b |
 | 11b | Commerce | 5 | Storefront, cart and checkout, PayMongo on the shop’s own account, pickup and delivery zones, order handling and tracking, handover at the till | M11a, D-3 |
 | 11c | Commerce: wholesale and app ordering | 5 | Wholesale ordering with price lists and credit, ordering from the customer app | M11b |
-| 12 | IoT | 6 | Device gateway, MQTT, device identity, telemetry and rollups, confirmed alerts, commands with safety limits | M7, D-6 |
+| 12a | IoT sensing | 6 | EMQX and the device gateway, device identity and credentials, MQTT and HTTP telemetry, calibration, rollups and retention, freshness, confirmed alerts, charts | M7, D-6 |
+| 12b | IoT control | 6 | Commands with safety limits and acknowledgments, manual override reports, automation rules, remote configuration, firmware versions | M12a |
 | 13 | Production hardening | 7 | Load tests, security review, backups and restore drills, disaster recovery, billing validation, monitoring, docs, localization | all |
 
 Order can change: IoT (12) depends only on tanks (7) and could move earlier if a hardware partner is ready.
@@ -385,3 +386,24 @@ Decisions confirmed with the owner on 2026-12-06: buyers are invited by email fr
 
 - Push now covers every in-app notification, not only reminders.
 - Store slugs that the storefront uses for its own pages are reserved.
+
+## Milestone 12a: IoT sensing (done 2026-12-06)
+
+Built as planned; see ADR-041 and the Milestone 12a section of [../STATE.md](../STATE.md).
+
+Decisions confirmed with the owner on 2026-12-06: D-6 EMQX, with logins and topics checked by the ABOS device gateway; usernames and secrets now, client certificates later; Milestone 12 split into 12a sensing and 12b control; devices are the shop's, on its tanks, under a new `iot` plan feature in Business and Enterprise with a device limit.
+
+1. **Devices:** registration, placement on tanks with history, credentials issued once and revocable, status, retirement.
+2. **Telemetry:** EMQX and the device gateway, HTTP ingest, shared validation and unit conversion, calibration offsets, partitions, hourly and daily rollups, retention.
+3. **Alerts:** confirmation by consecutive readings, a second sensor or a water test; equipment limits; freshness; emails; acknowledge and resolve.
+4. **Screens:** devices, device page with chart, alerts, settings, the tank's sensors card; a development simulator.
+
+### What changed from this plan
+
+- An alert clears itself when readings return in range or data resumes, but a person still resolves it with a note.
+- Water level, flow and pump power are judged against per-tank equipment limits, because species knowledge has no range for them.
+
+## Milestone 12b: IoT control (next)
+
+Commands with per-type safety limits, idempotency, expiry and acknowledgment; manual override reports from devices; automation rules configured by a person (for example a pump off on a confirmed leak); remote configuration; firmware versions. Open decisions to confirm first: which device types and commands come first, and whether automation rules may act without a person confirming each time.
+
