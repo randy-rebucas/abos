@@ -131,6 +131,34 @@ export async function fireRemindersOnce(
   return fired;
 }
 
+/**
+ * Sends other in-app notifications (orders, quotations, reports, links) to the owner's devices
+ * (Milestone 11c). Each is claimed once by the database, so overlapping rounds never send twice; a
+ * notification whose owner has no device is simply marked. Returns how many were claimed.
+ */
+export async function pushNotificationsOnce(db: Database, push: PushSender): Promise<number> {
+  const rows = await db.execute<{
+    id: string;
+    title: string;
+    body: string;
+    data: Record<string, unknown>;
+    tokens: string[];
+  }>(sql`select id, title, body, data, tokens from app_notifications_push_claim(${BATCH})`);
+  const messages: PushMessage[] = [];
+  for (const r of rows) {
+    const data: Record<string, string> = { notificationId: r.id };
+    for (const [k, v] of Object.entries(r.data ?? {})) if (typeof v === 'string') data[k] = v;
+    for (const token of r.tokens) messages.push({ to: token, title: r.title, body: r.body, data });
+  }
+  if (messages.length > 0) {
+    const results = await push.send(messages);
+    for (let i = 0; i < results.length; i++)
+      if (results[i]?.error === 'DeviceNotRegistered')
+        await db.execute(sql`select app_push_device_disable(${messages[i]!.to})`);
+  }
+  return rows.length;
+}
+
 /** Deletes notifications older than 90 days. */
 export async function purgeNotificationsOnce(db: Database): Promise<number> {
   const rows = await db.execute<{ n: number }>(sql`select app_user_notifications_purge(1000) as n`);

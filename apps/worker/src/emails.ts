@@ -105,23 +105,78 @@ export function emailFor(event: DomainEventJob, config: WorkerConfig): Email | n
         ],
         { label: 'Accept invitation', url: link('/invite', 'invitation', p.invitationId!) },
       );
+    case 'wholesale_buyer.invited': {
+      const store = config.STOREFRONT_URL.replace(/\/$/, '');
+      const token = deriveToken(
+        config.TOKEN_SECRET,
+        'buyer_invitation',
+        `${p.buyerId}:${new Date(p.expiresAt!).toISOString()}`,
+      );
+      return render(
+        p.email!,
+        `${p.shopName}: order online for ${p.business}`,
+        'Hello,',
+        [
+          `${p.inviterName} at ${p.shopName} invited you to order online for ${p.business}, at its wholesale prices.`,
+          `Sign in or create an account with this email address to accept. The invitation expires on ${new Date(p.expiresAt!).toUTCString()}.`,
+        ],
+        { label: 'Accept invitation', url: `${store}/invite/${encodeURIComponent(token)}` },
+      );
+    }
     case 'order.updated': {
       const store = config.STOREFRONT_URL.replace(/\/$/, '');
       const url = `${store}/${p.slug}/orders/${p.orderId}`;
       const shop = p.shopName!;
       const total = money(Number(event.payload.total), p.currency!);
       const view = { label: 'View your order', url };
+      const confirmed = event.payload.confirmed === true;
+      const next =
+        p.fulfilment === 'pickup'
+          ? 'We will email you when it is ready for pickup.'
+          : 'We will email you when it is on its way.';
       switch (p.status) {
+        case 'submitted':
+          return render(
+            p.email!,
+            `${shop}: order ${p.number} sent`,
+            `Hello ${p.name},`,
+            [
+              `${shop} has your wholesale order ${p.number} (${total}).`,
+              'The shop checks what it can supply and confirms the order; we will email you then.',
+            ],
+            view,
+          );
+        case 'awaiting_payment':
+          if (!confirmed) return null;
+          return render(
+            p.email!,
+            `${shop}: order ${p.number} confirmed, ready to pay`,
+            `Hello ${p.name},`,
+            [
+              `${shop} confirmed your order ${p.number}. The total is ${total}.`,
+              'Open the order to pay online. It is held for you until the date shown there.',
+            ],
+            view,
+          );
         case 'placed':
+          if (confirmed)
+            return render(
+              p.email!,
+              `${shop}: order ${p.number} confirmed`,
+              `Hello ${p.name},`,
+              [
+                `${shop} confirmed your order ${p.number} (${total}${p.paymentMode === 'account' ? ', to be charged to your account' : ''}).`,
+                next,
+              ],
+              view,
+            );
           return render(
             p.email!,
             `${shop}: order ${p.number} received`,
             `Hello ${p.name},`,
             [
               `${shop} has your order ${p.number} (${total}${p.paymentStatus === 'paid' ? ', paid' : ''}).`,
-              p.fulfilment === 'pickup'
-                ? 'We will email you when it is ready for pickup.'
-                : 'We will email you when it is on its way.',
+              next,
             ],
             view,
           );
@@ -135,7 +190,9 @@ export function emailFor(event: DomainEventJob, config: WorkerConfig): Email | n
               `Your order ${p.number} is ready at ${shop}.`,
               p.paymentStatus === 'paid'
                 ? 'It is paid; bring your order number.'
-                : `Please pay ${total} at pickup.`,
+                : p.paymentMode === 'account'
+                  ? 'It will be charged to your account; bring your order number.'
+                  : `Please pay ${total} at pickup.`,
             ],
             view,
           );

@@ -34,6 +34,8 @@ const schema = z.object({
   PAYMONGO_API_BASE: z.string().url().default('https://api.paymongo.com'),
   /** How often unpaid orders past their hold are expired. */
   ORDER_EXPIRY_INTERVAL_MS: z.coerce.number().int().positive().default(60_000),
+  /** How often the worker looks for new notifications to push (Milestone 11c). */
+  PUSH_INTERVAL_MS: z.coerce.number().int().positive().default(15_000),
   /** How often expired AI photos and assistant threads are deleted. */
   PHOTO_PURGE_INTERVAL_MS: z.coerce
     .number()

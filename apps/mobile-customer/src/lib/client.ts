@@ -36,6 +36,8 @@ export interface RequestOptions {
   query?: Record<string, string | number | undefined>;
   /** No token: sign-in, registration, password reset. */
   anonymous?: boolean;
+  /** Sent as Idempotency-Key: the same key for a retry of the same action (payments). */
+  idempotencyKey?: string;
 }
 
 export interface ApiClient {
@@ -81,6 +83,7 @@ export function createApiClient(opts: {
               ? { 'Content-Type': 'application/json' }
               : {}),
           ...(token ? { Authorization: `Bearer ${token}` } : {}),
+          ...(o.idempotencyKey ? { 'Idempotency-Key': o.idempotencyKey } : {}),
         },
         body: o.file ? o.file.data : o.body !== undefined ? JSON.stringify(o.body) : undefined,
       });

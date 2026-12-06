@@ -12,7 +12,7 @@ import { useStore } from '@/lib/store';
 type Page = { items: StoreCatalogEntry[]; nextCursor: string | null };
 
 export default function StorePage() {
-  const { slug, info, branchId, setBranchId } = useStore();
+  const { slug, info, branchId, setBranchId, trade } = useStore();
   const [kind, setKind] = useState('');
   const [categoryId, setCategoryId] = useState('');
   const [text, setText] = useState('');
@@ -23,10 +23,18 @@ export default function StorePage() {
   }, [text]);
   const branch = info.branches.find((b) => b.id === branchId);
   const catalog = useInfiniteQuery({
-    queryKey: ['catalog', slug, branchId, kind, categoryId, q],
+    queryKey: ['catalog', slug, branchId, kind, categoryId, q, trade],
     queryFn: ({ pageParam }) =>
       api<Page>(`/store/${slug}/catalog`, {
-        query: { branchId, kind, categoryId, q, cursor: pageParam, limit: 24 },
+        query: {
+          branchId,
+          kind,
+          categoryId,
+          q,
+          cursor: pageParam,
+          limit: 24,
+          wholesale: trade ? 'true' : undefined,
+        },
       }),
     initialPageParam: undefined as string | undefined,
     getNextPageParam: (last) => last.nextCursor ?? undefined,
@@ -120,7 +128,18 @@ export default function StorePage() {
                   <div className="space-y-1 p-3">
                     <p className="font-medium">{i.name}</p>
                     <p className="text-sm tabular-nums">
-                      {formatMoney(i.priceFrom, info.currency)}
+                      {trade && i.wholesaleFrom !== null && i.wholesaleFrom < i.priceFrom ? (
+                        <>
+                          <span className="font-medium text-brand-700">
+                            Trade from {formatMoney(i.wholesaleFrom, info.currency)}
+                          </span>{' '}
+                          <span className="text-xs text-ink-muted line-through">
+                            {formatMoney(i.priceFrom, info.currency)}
+                          </span>
+                        </>
+                      ) : (
+                        formatMoney(i.priceFrom, info.currency)
+                      )}
                       {i.kind === 'livestock' && <span className="text-ink-muted"> each</span>}
                     </p>
                     <div className="flex flex-wrap gap-1">

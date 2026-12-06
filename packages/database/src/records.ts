@@ -43,6 +43,18 @@ export interface EventPayloads {
     inviterName: string;
     expiresAt: string;
   };
+  /**
+   * A shop invited someone to order online for a wholesale customer (ADR-040). The link's token is
+   * re-derived from buyerId and expiresAt ('buyer_invitation'); only its hash is stored.
+   */
+  'wholesale_buyer.invited': {
+    buyerId: string;
+    email: string;
+    shopName: string;
+    business: string;
+    inviterName: string;
+    expiresAt: string;
+  };
   'subscription.trial_started': { tenantId: string; planCode: string; trialEndsAt: string };
   /** Spec §15 lifecycle: activated, upgraded, downgraded, canceled, past due, changed by the platform. */
   'subscription.changed': {

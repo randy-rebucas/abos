@@ -114,7 +114,7 @@ interface Priced {
   loyalty: LoyaltySettings | null;
   lines: PricedLine[];
   /** The online order the cart hands over, and what it already paid online. */
-  order: { id: string; paidOnline: number } | null;
+  order: { id: string; paidOnline: number; onAccount: number } | null;
 }
 
 /** How a sale with a customer is paid with points or on account, and the points it earns. */
@@ -171,6 +171,16 @@ export class SalesService {
           throw new AppError('order_mismatch', 'Take the online payment as exactly what the order paid.', {
             paidOnline: priced.order?.paidOnline ?? 0,
           });
+        // A wholesale order on account is charged whole to the business account (ADR-040).
+        if (priced.order && priced.order.onAccount > 0) {
+          const onAccount = input.payments
+            .filter((p) => p.method === 'account')
+            .reduce((a, p) => a + p.amount, 0);
+          if (onAccount !== priced.order.onAccount)
+            throw new AppError('order_mismatch', 'Charge the whole order to the customer account.', {
+              onAccount: priced.order.onAccount,
+            });
+        }
         const tenders = await this.tenders(tx, priced, sum.total, input.payments);
 
         // An offline terminal numbers every sale from its blocks, online or not (ADR-023).
@@ -835,7 +845,7 @@ export class SalesService {
     for (const l of input.lines) {
       if (!l.orderItemId) continue;
       const o = orderLines.get(l.orderItemId)!;
-      order = { id: o.orderId, paidOnline: o.paidOnline };
+      order = { id: o.orderId, paidOnline: o.paidOnline, onAccount: o.onAccount };
       const mismatch =
         o.warehouseId !== terminal.warehouse_id ||
         (o.customerId !== null && customer?.id !== o.customerId) ||

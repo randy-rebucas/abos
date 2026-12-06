@@ -26,6 +26,8 @@ export interface TillOrderLine {
   warehouseId: string;
   /** What the till must take as an "online" payment for the whole order (0 if paid at pickup). */
   paidOnline: number;
+  /** What the till must charge to the customer's account for the whole order (wholesale, ADR-040). */
+  onAccount: number;
 }
 
 /** The order lines a till cart refers to; every one must belong to an order waiting at the till. */
@@ -76,6 +78,7 @@ export async function orderLinesForTill(
       customerId: r.customer_id,
       warehouseId: r.warehouse_id,
       paidOnline: r.payment_mode === 'online' && r.payment_status === 'paid' ? Number(r.total) : 0,
+      onAccount: r.payment_mode === 'account' ? Number(r.total) : 0,
     });
   }
   for (const i of unique)
@@ -139,10 +142,12 @@ export class TillOrdersService {
           sku: string;
           description: string;
           quantity: string;
+          ordered_quantity: string | null;
           unit_price: string;
           line_total: string;
         }>(sql`
-          select id, order_id, line_no, kind, variant_id, listing_id, sku, description, quantity, unit_price, line_total
+          select id, order_id, line_no, kind, variant_id, listing_id, sku, description, quantity, ordered_quantity,
+                 unit_price, line_total
           from order_items where order_id in (${sql.join(
             orders.map((o) => sql`${o.id}::uuid`),
             sql`, `,
@@ -160,6 +165,7 @@ export class TillOrdersService {
             : null,
           total: Number(o.total),
           paidOnline: o.payment_mode === 'online' && o.payment_status === 'paid' ? Number(o.total) : 0,
+          onAccount: o.payment_mode === 'account' ? Number(o.total) : 0,
           paymentReference: o.reference,
           lines: lines
             .filter((l) => l.order_id === o.id)
@@ -172,6 +178,7 @@ export class TillOrdersService {
               sku: l.sku,
               description: l.description,
               quantity: Number(l.quantity),
+              orderedQuantity: Number(l.ordered_quantity ?? l.quantity),
               unitPrice: Number(l.unit_price),
               lineTotal: Number(l.line_total),
             })),

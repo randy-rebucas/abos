@@ -134,9 +134,14 @@ import { GatewayKeys, PAYMENT_GATEWAY, StoreScope } from './commerce/common.js';
 import { OrdersController, OrdersService } from './commerce/orders.js';
 import { OrderPayments } from './commerce/payments.js';
 import { StorefrontSettingsController, StorefrontSettingsService } from './commerce/settings.js';
-import { MyOrdersController, StoreController, StoreService } from './commerce/store.js';
+import { MyOrdersController, MyStoresController, StoreController, StoreService } from './commerce/store.js';
 import { TillOrdersController, TillOrdersService } from './commerce/till.js';
 import { PayMongoWebhookController, PayMongoWebhookService } from './commerce/webhooks.js';
+import {
+  BuyerInvitationsController,
+  WholesaleBuyersController,
+  WholesaleBuyersService,
+} from './commerce/wholesale.js';
 import { ServiceAquariumsController, ServiceAquariumsService } from './services/aquariums.js';
 import { ServiceBillsController, ServiceBillsService } from './services/bills.js';
 import { ServiceContractsController, ServiceContractsService } from './services/contracts.js';
@@ -251,6 +256,9 @@ class AppModule {
         StorefrontSettingsController,
         StoreController,
         MyOrdersController,
+        MyStoresController,
+        WholesaleBuyersController,
+        BuyerInvitationsController,
         PayMongoWebhookController,
         OrdersController,
         TillOrdersController,
@@ -368,6 +376,7 @@ class AppModule {
         OrderPayments,
         StorefrontSettingsService,
         StoreService,
+        WholesaleBuyersService,
         PayMongoWebhookService,
         OrdersService,
         TillOrdersService,

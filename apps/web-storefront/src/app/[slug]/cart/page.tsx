@@ -16,7 +16,7 @@ import { useStore } from '@/lib/store';
 export default function CartPage() {
   const router = useRouter();
   const store = useStore();
-  const { slug, info, cart } = store;
+  const { slug, info, cart, trade, business } = store;
   const s = useSession();
   const branch = info.branches.find((b) => b.id === cart.branchId) ?? null;
   const money = (v: number) => formatMoney(v, info.currency);
@@ -38,11 +38,13 @@ export default function CartPage() {
     else if (!zoneChoices.some((z) => z.id === zoneId)) setZoneId(zoneChoices[0]?.id ?? '');
   }, [fulfilment, zoneChoices, zoneId]);
   const [postalCode, setPostalCode] = useState('');
+  // A wholesale buyer with credit may order on the business's account (ADR-040).
   const payOptions: PaymentMode[] = [
+    ...(trade && business?.creditAvailable != null ? (['account'] as const) : []),
     ...(info.onlinePayment ? (['online'] as const) : []),
     ...(info.payAtPickup && fulfilment === 'pickup' ? (['at_pickup'] as const) : []),
   ];
-  const [paymentMode, setPaymentMode] = useState<PaymentMode>('online');
+  const [paymentMode, setPaymentMode] = useState<PaymentMode>(payOptions[0] ?? 'online');
   useEffect(() => {
     if (payOptions.length > 0 && !payOptions.includes(paymentMode)) setPaymentMode(payOptions[0]!);
   }, [payOptions, paymentMode]);
@@ -55,9 +57,10 @@ export default function CartPage() {
       zoneId: fulfilment === 'pickup' ? null : zoneId || null,
       postalCode: fulfilment === 'pickup' ? null : postal,
       paymentMode,
+      wholesale: trade,
       lines: cartLines(cart),
     }),
-    [cart, fulfilment, zoneId, postal, paymentMode],
+    [cart, fulfilment, zoneId, postal, paymentMode, trade],
   );
   const quote = useQuery({
     queryKey: ['quote', slug, body],
@@ -94,7 +97,12 @@ export default function CartPage() {
     <div className="grid gap-8 lg:grid-cols-[1fr_380px]">
       <div className="space-y-4">
         <h1 className="text-2xl font-semibold tracking-tight">Your cart</h1>
-        <p className="text-sm text-ink-muted">From {branch.name}.</p>
+        <p className="text-sm text-ink-muted">
+          From {branch.name}.
+          {trade &&
+            business &&
+            ` Ordering for ${business.business}, at its prices; the shop confirms the order.`}
+        </p>
         <ul className="divide-y divide-line rounded-lg border border-line bg-surface">
           {cart.items.map((item, i) => {
             const line = q?.lines[i];
@@ -213,11 +221,20 @@ export default function CartPage() {
                 <Select value={paymentMode} onChange={(e) => setPaymentMode(e.target.value as PaymentMode)}>
                   {payOptions.map((p) => (
                     <option key={p} value={p}>
-                      {p === 'online' ? 'Pay online now' : 'Pay at pickup'}
+                      {p === 'account'
+                        ? `Charge to ${business?.business ?? 'the'} account`
+                        : p === 'online'
+                          ? trade
+                            ? 'Pay online once confirmed'
+                            : 'Pay online now'
+                          : 'Pay at pickup'}
                     </option>
                   ))}
                 </Select>
               </Field>
+            )}
+            {paymentMode === 'account' && business?.creditAvailable != null && (
+              <p className="text-xs text-ink-muted">Credit left: {money(business.creditAvailable)}.</p>
             )}
             {paymentMode === 'online' && info.onlineMethods.length > 0 && (
               <p className="text-xs text-ink-muted">
@@ -284,6 +301,7 @@ export default function CartPage() {
         ) : (
           <Checkout
             body={body}
+            trade={trade}
             ready={!!q && problems.length === 0 && !quote.isFetching && options.length > 0}
             needsAddress={fulfilment !== 'pickup'}
             onPlaced={(res) => {
@@ -330,11 +348,13 @@ function VerifyFirst() {
 
 function Checkout({
   body,
+  trade,
   ready,
   needsAddress,
   onPlaced,
 }: {
   body: Record<string, unknown>;
+  trade: boolean;
   ready: boolean;
   needsAddress: boolean;
   onPlaced: (res: PlaceOrderResponse) => void;
@@ -445,12 +465,20 @@ function Checkout({
         </Field>
         {place.isError && <Alert>{errorMessage(place.error)}</Alert>}
         <Button type="submit" className="w-full" busy={place.isPending} disabled={!ready}>
-          {body.paymentMode === 'online' ? 'Place order and pay' : 'Place order'}
+          {trade ? 'Send the order' : body.paymentMode === 'online' ? 'Place order and pay' : 'Place order'}
         </Button>
         <p className="text-xs text-ink-muted">
-          {body.paymentMode === 'online'
-            ? 'You pay on PayMongo’s secure page. The shop holds your items while you pay.'
-            : 'You pay when you pick up your order at the shop.'}
+          {trade
+            ? `The shop checks what it can supply and confirms the order; we email you then${
+                body.paymentMode === 'account'
+                  ? '. It is charged to the account when you collect it.'
+                  : body.paymentMode === 'online'
+                    ? ', with a link to pay.'
+                    : '.'
+              }`
+            : body.paymentMode === 'online'
+              ? 'You pay on PayMongo’s secure page. The shop holds your items while you pay.'
+              : 'You pay when you pick up your order at the shop.'}
         </p>
       </form>
     </Card>

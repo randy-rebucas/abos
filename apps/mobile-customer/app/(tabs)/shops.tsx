@@ -1,3 +1,5 @@
+import type { MyStore } from '@abos/contracts';
+import { useQuery } from '@tanstack/react-query';
 import { useRouter } from 'expo-router';
 import { Alert } from 'react-native';
 import { useShops } from '../../src/components/ai-shop';
@@ -14,11 +16,23 @@ export default function Shops() {
     (id: string) => api(`/me/shops/${id}`, { method: 'DELETE' }),
     [keys.shops, keys.aquariums],
   );
+  // Linked shops with an online store (Milestone 11c).
+  const stores = useQuery({
+    queryKey: ['my-stores'],
+    queryFn: () => api<{ items: MyStore[] }>('/me/stores'),
+  });
+  const storeOf = (linkId: string) => stores.data?.items.find((s) => s.linkId === linkId) ?? null;
   const active = q.data?.items.filter((l) => l.status === 'active') ?? [];
   const ended = q.data?.items.filter((l) => l.status === 'ended') ?? [];
 
   return (
-    <Screen refreshing={q.isRefetching} onRefresh={() => void q.refetch()}>
+    <Screen
+      refreshing={q.isRefetching}
+      onRefresh={() => {
+        void q.refetch();
+        void stores.refetch();
+      }}
+    >
       {q.isPending ? <Loading /> : null}
       {q.error ? <Notice text={errorText(q.error)} /> : null}
       {unlink.error ? <Notice text={unlink.error} /> : null}
@@ -49,6 +63,14 @@ export default function Shops() {
           {l.crm?.status === 'proposed' ? (
             <Muted>The shop asks to link your customer record. Open the shop to approve or decline.</Muted>
           ) : null}
+          {storeOf(l.id) ? (
+            <Button
+              title={
+                storeOf(l.id)!.wholesale ? 'Order online (you can order for your business)' : 'Order online'
+              }
+              onPress={() => router.push(`/store/${storeOf(l.id)!.slug}`)}
+            />
+          ) : null}
           <Button
             title={l.crm?.status === 'linked' ? 'Purchases, points and member card' : 'Open'}
             variant="secondary"
@@ -70,6 +92,9 @@ export default function Shops() {
           />
         </Card>
       ))}
+      {stores.data && stores.data.items.length > 0 ? (
+        <Button title="My online orders" variant="secondary" onPress={() => router.push('/shop-orders')} />
+      ) : null}
       <Button title="Link a shop" onPress={() => router.push('/shops/link')} />
       <Button title="Access log" variant="secondary" onPress={() => router.push('/shops/access')} />
       {ended.length > 0 ? (

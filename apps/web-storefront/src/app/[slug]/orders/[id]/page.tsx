@@ -111,6 +111,17 @@ function Order() {
         <Alert kind="success">Thank you, your payment was received.</Alert>
       )}
       {error && <Alert>{error}</Alert>}
+      {o.status === 'submitted' && (
+        <Alert kind="info">
+          {o.shop.name} checks what it can supply and confirms this order; we email you then.
+          {o.holdUntil && ` Your items are held until ${formatDateTime(o.holdUntil)}.`}
+        </Alert>
+      )}
+      {o.lines.some((l) => l.orderedQuantity !== l.quantity) && (
+        <Alert kind="info">
+          The shop confirmed less than you ordered of some items; the total is for what it confirmed.
+        </Alert>
+      )}
 
       {waiting && (
         <Card>
@@ -149,6 +160,8 @@ function Order() {
           {o.paymentMode === 'at_pickup' &&
             o.paymentStatus !== 'paid' &&
             ` · pay ${money(o.total)} at pickup`}
+          {o.paymentMode === 'account' && ` · charged to ${o.business ?? 'the business'}'s account`}
+          {o.business && o.paymentMode !== 'account' && ` · for ${o.business}`}
         </p>
         {o.address && (
           <p className="mt-1 text-sm">
@@ -169,6 +182,9 @@ function Order() {
             <li key={l.id} className="flex justify-between gap-3 py-2">
               <span>
                 {l.description} <span className="text-ink-muted">× {l.quantity}</span>
+                {l.orderedQuantity !== l.quantity && (
+                  <span className="text-ink-muted"> (ordered {l.orderedQuantity})</span>
+                )}
               </span>
               <span className="tabular-nums">{money(l.lineTotal)}</span>
             </li>

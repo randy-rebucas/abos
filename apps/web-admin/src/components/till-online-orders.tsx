@@ -13,7 +13,8 @@ import { Button, Input } from './ui';
 /**
  * Online orders waiting at this till's warehouse (Milestone 11b, ADR-039). Choosing one hands it to
  * the register, which puts its lines in the cart at the ordered prices and, when it was paid online,
- * its "Paid online" payment. Online only.
+ * its "Paid online" payment, or for a wholesale order on account, its customer and an account payment
+ * for the whole total (ADR-040). Online only.
  */
 export function TillOnlineOrders({
   terminalId,
@@ -82,7 +83,9 @@ export function TillOnlineOrders({
                   className="flex w-full items-center gap-3 px-3 py-2.5 text-left text-sm hover:bg-canvas disabled:cursor-not-allowed disabled:text-ink-faint"
                 >
                   <span className="min-w-0 flex-1">
-                    <span className="block font-medium">{o.contactName}</span>
+                    <span className="block font-medium">
+                      {o.customer ? `${o.customer.name} · ${o.contactName}` : o.contactName}
+                    </span>
                     <span className="font-mono text-xs text-ink-muted">
                       {o.number} · {FULFILMENTS[o.fulfilment]} · {o.status === 'ready' ? 'ready' : o.status}
                     </span>
@@ -91,8 +94,10 @@ export function TillOnlineOrders({
                     <span className="block font-medium tabular-nums">
                       {loaded ? 'On this sale' : formatMoney(o.total)}
                     </span>
-                    <span className={`text-xs ${o.paidOnline > 0 ? 'text-success' : 'text-warn'}`}>
-                      {o.paidOnline > 0 ? 'Paid online' : 'Pay now'}
+                    <span
+                      className={`text-xs ${o.paidOnline > 0 || o.onAccount > 0 ? 'text-success' : 'text-warn'}`}
+                    >
+                      {o.paidOnline > 0 ? 'Paid online' : o.onAccount > 0 ? 'On account' : 'Pay now'}
                     </span>
                   </span>
                 </button>

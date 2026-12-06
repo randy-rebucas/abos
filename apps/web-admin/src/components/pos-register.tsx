@@ -765,7 +765,8 @@ export function PosRegister({
     }
   };
 
-  // Online orders (Milestone 11b): one per sale, online only; a paid order brings its payment.
+  // Online orders (Milestone 11b): one per sale, online only; a paid order brings its payment, and a
+  // wholesale order on account its account payment (11c). Neither can be removed from the sale.
   const [ordersOpen, setOrdersOpen] = useState(false);
   const canOrders = auth.has('ecommerce') && access.sell;
   const loadedOrder = lines.find((l) => l.order)?.order ?? null;
@@ -815,6 +816,12 @@ export function PosRegister({
         setTenders((cur) => [
           ...cur,
           { key: `order:${o.id}`, method: 'online', amount: o.paidOnline, reference: o.paymentReference },
+        ]);
+      // A wholesale order on account (ADR-040): the whole total goes to the customer's account.
+      if (o.onAccount > 0)
+        setTenders((cur) => [
+          ...cur.filter((t) => t.method !== 'account'),
+          { key: `order:${o.id}`, method: 'account', amount: o.onAccount, reference: null },
         ]);
       setOrdersOpen(false);
       searchRef.current?.focus();
@@ -1741,7 +1748,7 @@ export function PosRegister({
                     )}
                   </span>
                   <span className="tabular-nums">{money(t.amount)}</span>
-                  {t.method !== 'online' && (
+                  {!t.key.startsWith('order:') && (
                     <Button
                       variant="ghost"
                       className="px-1.5 py-1"

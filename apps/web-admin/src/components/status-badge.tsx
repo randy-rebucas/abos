@@ -36,12 +36,16 @@ const TONES: Record<string, Tone> = {
   withdrawn: 'neutral',
   expired: 'warn',
   charged: 'success',
+  // Wholesale buyers (Milestone 11c)
+  invited: 'brand',
+  revoked: 'neutral',
   paused: 'warn',
   ended: 'neutral',
   shortfall: 'warn',
   written_off: 'neutral',
   resolved: 'success',
   // Online orders (Milestone 11b)
+  submitted: 'warn',
   awaiting_payment: 'warn',
   placed: 'brand',
   preparing: 'warn',

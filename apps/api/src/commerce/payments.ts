@@ -20,6 +20,7 @@ const checkoutContext = z.object({
   number: z.string(),
   total: z.number().int(),
   currency: z.string(),
+  channel: z.enum(['web', 'app']),
   contactName: z.string(),
   contactEmail: z.string(),
   contactPhone: z.string(),
@@ -83,7 +84,9 @@ export class OrderPayments {
   /** Opens a PayMongo checkout for the order (no transaction open while it runs). */
   async open(c: CheckoutContext, secretKey: string, methods: string[]): Promise<CheckoutState> {
     const site = this.config.STOREFRONT_URL.replace(/\/$/, '');
-    const back = `${site}/${c.slug}/orders/${c.orderId}`;
+    // The customer app opens PayMongo in its browser; the storefront's return page sends it back to the app.
+    const back =
+      c.channel === 'app' ? `${site}/app-return/${c.orderId}` : `${site}/${c.slug}/orders/${c.orderId}`;
     try {
       return await this.gateway.createCheckout(secretKey, {
         lines: checkoutLines(c.lines),

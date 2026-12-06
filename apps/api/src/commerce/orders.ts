@@ -1,6 +1,8 @@
 import { Body, Controller, Get, HttpCode, Inject, Injectable, Param, Post, Query, Req } from '@nestjs/common';
 import {
   cancelOrderRequest,
+  confirmableQuantities,
+  confirmOrderRequest,
   formatDocNo,
   canMoveOrder,
   type DeliveryAddress,
@@ -34,7 +36,7 @@ import { OrderPayments } from './payments.js';
 type OrderQuery = z.infer<typeof orderQuery>;
 type MoveInput = z.infer<typeof moveOrderRequest>;
 
-const OPEN = ['awaiting_payment', 'placed', 'preparing', 'ready'];
+const OPEN = ['submitted', 'awaiting_payment', 'placed', 'preparing', 'ready'];
 
 type OrderRow = {
   id: string;
@@ -68,6 +70,8 @@ type OrderRow = {
   invoice_no: string | number | null;
   cancelled_reason: string | null;
   refund_due: boolean;
+  wholesale: boolean;
+  channel: 'web' | 'app';
 };
 
 /**
@@ -90,7 +94,8 @@ export class OrdersService {
              o.currency, o.items_total, o.fee, o.total, o.hold_until, o.created_at, o.sale_id,
              s.invoice_no,
              o.cancelled_reason,
-             exists (select 1 from order_payments op where op.order_id = o.id and op.refund_due) as refund_due
+             exists (select 1 from order_payments op where op.order_id = o.id and op.refund_due) as refund_due,
+             o.wholesale_buyer_id is not null as wholesale, o.channel
       from orders o
       join branches b on b.id = o.branch_id
       join warehouses w on w.id = o.warehouse_id
@@ -114,9 +119,11 @@ export class OrdersService {
       sku: string;
       description: string;
       quantity: string;
+      ordered_quantity: string | null;
       unit_price: string;
       line_total: string;
-    }>(sql`select id, line_no, kind, variant_id, listing_id, sku, description, quantity, unit_price, line_total
+    }>(sql`select id, line_no, kind, variant_id, listing_id, sku, description, quantity, ordered_quantity, unit_price,
+                  line_total
            from order_items where order_id = ${id}::uuid order by line_no`);
     const events = await tx.execute<{
       status: OrderStatus;
@@ -159,6 +166,8 @@ export class OrdersService {
       total: Number(r.total),
       holdUntil: isoOrNull(r.hold_until),
       createdAt: iso(r.created_at),
+      wholesale: r.wholesale,
+      channel: r.channel,
       lines: lines.map((l) => ({
         id: l.id,
         lineNo: l.line_no,
@@ -168,6 +177,7 @@ export class OrdersService {
         sku: l.sku,
         description: l.description,
         quantity: Number(l.quantity),
+        orderedQuantity: Number(l.ordered_quantity ?? l.quantity),
         unitPrice: Number(l.unit_price),
         lineTotal: Number(l.line_total),
       })),
@@ -210,6 +220,7 @@ export class OrdersService {
             ${q.status && q.status !== 'open' ? sql`and o.status = ${q.status}` : sql``}
             ${q.branchId ? sql`and o.branch_id = ${q.branchId}::uuid` : sql``}
             ${q.fulfilment ? sql`and o.fulfilment = ${q.fulfilment}` : sql``}
+            ${q.wholesale ? sql`and (o.wholesale_buyer_id is not null) = ${q.wholesale === 'true'}` : sql``}
             ${term ? sql`and (o.number ilike ${term} or o.contact_name ilike ${term} or o.contact_phone ilike ${term})` : sql``}
             ${before ? sql`and o.id < ${before}::uuid` : sql``}`,
           q.limit + 1,
@@ -230,6 +241,10 @@ export class OrdersService {
             holdUntil: isoOrNull(r.hold_until),
             createdAt: iso(r.created_at),
             refundDue: r.refund_due,
+            wholesale: r.wholesale,
+            customer: r.customer_id
+              ? { id: r.customer_id, code: r.customer_code!, name: r.customer_name! }
+              : null,
           })),
           nextCursor: rows.length > q.limit ? page[page.length - 1]!.id : null,
         };
@@ -259,6 +274,29 @@ export class OrdersService {
           from: cur[0].status,
           note: input.note,
         });
+        return this.view(tx, ctx, id);
+      },
+      COMMERCE,
+    );
+  }
+
+  /**
+   * Confirms a submitted wholesale order (ADR-040): the lines the shop can supply, at most what was
+   * asked. The database recomputes the fee and totals, checks the credit for orders on account, and
+   * moves the order to awaiting payment (online) or placed.
+   */
+  confirm(req: AppRequest, id: string, input: z.infer<typeof confirmOrderRequest>): Promise<Order> {
+    return this.scope.run(
+      req,
+      'orders.manage',
+      async (tx, ctx) => {
+        const cur = await this.view(tx, ctx, id);
+        if (cur.status !== 'submitted')
+          throw new AppError('invalid_status', 'Only submitted orders are confirmed.');
+        const problem = confirmableQuantities(cur.lines, input.lines);
+        if (problem) throw new AppError('validation_failed', problem);
+        await tx.execute(sql`select app_order_confirm(${id}::uuid, ${JSON.stringify(input.lines)}::jsonb,
+          ${input.note})`);
         return this.view(tx, ctx, id);
       },
       COMMERCE,
@@ -427,6 +465,17 @@ export class OrdersController {
     @Req() req: AppRequest,
   ) {
     return this.svc.move(req, id, body);
+  }
+
+  @Post(':id/confirm')
+  @HttpCode(200)
+  @RequireIdempotency()
+  confirm(
+    @Param('id', new ZodPipe(uuid)) id: string,
+    @Body(new ZodPipe(confirmOrderRequest)) body: z.infer<typeof confirmOrderRequest>,
+    @Req() req: AppRequest,
+  ) {
+    return this.svc.confirm(req, id, body);
   }
 
   @Post(':id/tracking')

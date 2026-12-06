@@ -4,7 +4,7 @@ Where the build stands, so work can resume in any session. Update this file at t
 
 - **Spec:** [spec/abos-spec.md](spec/abos-spec.md) (verbatim from the owner). Interpretations and gaps: [spec/spec-notes.md](spec/spec-notes.md).
 - **Plan:** [architecture/roadmap.md](architecture/roadmap.md), milestone by milestone.
-- **Last updated:** 2026-12-06, Milestone 11b (commerce) done. Next: Milestone 11c (wholesale ordering and ordering from the customer app); confirm its decisions first.
+- **Last updated:** 2026-12-06, Milestone 11c (wholesale and app ordering) done. Next: Milestone 12 (see the roadmap); confirm its open decisions first.
 
 ## Milestone status
 
@@ -31,7 +31,7 @@ Where the build stands, so work can resume in any session. Update this file at t
 | 10b | Customer ecosystem: AI in the customer app, purchase history and loyalty, shop view of shared aquariums | Done (2026-12-06) |
 | 11a | Aquarium services: requests, quotations, technicians, appointments, service reports, contracts, staff app for technicians, billing through the till | Done (2026-12-06) |
 | 11b | Commerce: public storefront, cart, checkout, PayMongo payments, pickup and delivery zones, order handling and tracking | Done (2026-12-06) |
-| 11c | Commerce: wholesale ordering with price lists, ordering from the customer app | Not started |
+| 11c | Commerce: wholesale ordering with price lists, ordering from the customer app | Done (2026-12-06) |
 | 12–13 | See roadmap | Not started |
 
 ## Decisions confirmed
@@ -65,6 +65,7 @@ Where the build stands, so work can resume in any session. Update this file at t
 | 2026-12-06 | Milestone 10b: the shop proposes the link between a linked app customer and its CRM customer record and the customer approves or declines it in the app (either side can end it); once linked, the app shows every past sale of that record at that shop (receipts with lines, returns, points), hidden again if the link ends; loyalty in the app is the balance and history per shop plus a member QR the cashier scans at the POS to attach the customer; customer AI (identification, care assistant, worded compatibility) is off until the shop turns it on in Settings → Customer app with a per-customer monthly cap (suggested 50 credits), and with several linked shops the customer picks the shop per question. |
 | 2026-12-06 | Milestone 11 is split: 11a aquarium services, 11b commerce (storefront, orders, delivery, online payments; D-3 is decided at the start of 11b). Services are a new `services` plan feature in Professional and up. Technicians work in a new Expo staff app (`apps/mobile-staff`, technician jobs only for now) that records work, readings, photos and products used offline and syncs when back online, with conflicts flagged. A finished job or a contract period is billed through the till: it becomes a bill waiting at the POS, and the cashier charges it (cash, card, e-wallet or the customer’s credit account), so the BIR invoice, VAT and journals are the POS’s. |
 | 2026-12-06 | D-3: online payments use **PayMongo** (hosted Checkout and webhooks) behind the existing gateway interface, so another provider can be added later. Each shop connects its **own** PayMongo account in Settings (keys stored encrypted); money goes straight to the shop and ABOS never holds customer funds. ABOS subscriptions stay on manual invoicing. Milestone 11 commerce is split: 11b public web storefront (`apps/web-storefront`), cart, checkout, payments, pickup and delivery, order handling in web-admin, order tracking; 11c wholesale ordering with price lists and ordering from the customer app. Live animals are sold online for pickup or the shop’s own delivery within zones it sets (never by courier); courier shipping is for dry goods only; only saleable batches are listed, and a species’ legal notes can block a zone. |
+| 2026-12-06 | Milestone 11c: a shop invites a wholesale buyer by email from a wholesale customer's CRM record; the buyer signs in or signs up on the storefront and accepts, which ties the account to that record (several buyers per business); signed in, they see their price list's prices. A wholesale order arrives as submitted and holds stock; staff confirm it and may lower quantities before it is paid or charged, then it is prepared and handed over at the till. A buyer whose record has approved credit may order on account (the limit is checked at confirmation and the till charges the account tender at handover); otherwise wholesale orders are paid online or at pickup as retail. The customer app gets native shop screens (catalog, cart, checkout, orders with tracking and push) for linked shops with an online store; PayMongo opens in the in-app browser and returns by deep link. |
 
 ## Open decisions
 
@@ -875,6 +876,58 @@ Known limits:
 - The dev database got 0038's `app_my_loyalty` and `app_crm_record_label` by hand (`psql`) during the session; a fresh `pnpm db:reset --yes` applies the final file.
 - The Docker clock skew still makes two older tests fail.
 
+## Milestone 11c: wholesale and app ordering (2026-12-06)
+
+Built (ADR-040; migrations 0043 tables and 0044 security; permission `wholesale_buyers.manage` in the admin template; plan features `wholesale` and `ecommerce`):
+
+- **Contracts** (`commerce.ts`):
+  - Rules: `wholesaleUnitPrice` (the highest tier the quantity reaches, else the branch price), `creditAvailable` (limit less owed less held by open account orders), `confirmableQuantities` (at most what was ordered, whole heads, at least one item).
+  - Order status `submitted` (first; open; staff may cancel it), payment mode `account` (only with `wholesale`), order channel `web` or `app`, `orderedQuantity` on order lines, `wholesale` and `customer` on order summaries, `onAccount` on till orders.
+  - Wholesale buyers (statuses, `BUYER_INVITE_DAYS` = 14, invite, invitation), `storeViewer`, `myStore`, `confirmOrderRequest`; catalog `wholesaleFrom` and variant `tiers`.
+  - `RESERVED_SLUGS` (`common.ts`): storefront paths cannot be business slugs.
+  - New error codes: `invitation_invalid` (410), `wholesale_unavailable` (403), `buyer_exists` (409).
+- **Database:**
+  - New table `wholesale_buyers` with tenant RLS (read with `wholesale_buyers.manage` or `customers.read`) and the guard trigger `app_guard_wholesale_buyer` (staff may only re-send or remove).
+  - `orders`: `channel`, `wholesale_buyer_id`, `confirmed_at`, `confirmed_by`, status `submitted`, payment mode `account`; `order_items.ordered_quantity`; `user_notifications.pushed_at`.
+  - Functions: `app_wholesale_buyer_of`, `app_wholesale_price`, `app_order_credit_available`, `app_order_confirm`, `app_buyer_invitation`, `app_buyer_invitation_decide`, `app_store_viewer`, `app_my_stores`, `app_notifications_push_claim` (worker only). Replaced for wholesale: `app_store_catalog`, `app_store_item` (new `p_wholesale` argument), `app_store_check`, `app_order_checkout`, `app_order_changed`, `app_guard_order`, `app_my_order(s)`, `app_my_order_cancel`, `app_orders_due`, `app_order_expire`, `app_order_handover` (account orders need account payments equal to the total), `app_order_reopen`, `app_order_reserved` (submitted holds stock).
+- **API:**
+  - `apps/api/src/commerce/wholesale.ts`: `/wholesale-buyers` (list, invite, resend, revoke) and the public `/buyer-invitations/:token` (show, accept, decline; rate-limited).
+  - `StoreScope.viewer`: public store routes read a signed-in viewer when a token is sent. `GET /store/:slug/viewer`; `wholesale=true` on catalog and item; quotes and orders take `wholesale`, payment mode `account` and `channel`.
+  - `POST /orders/:id/confirm` (idempotent); orders list filter `wholesale`; `GET /me/stores`.
+  - Till: an order on account must be charged as one `account` payment equal to its total (`order_mismatch` otherwise).
+  - App payments: checkouts for `channel: 'app'` return to the storefront's `/app-return/:orderId`.
+- **Worker:** the invitation email (token re-derived, never in the outbox); order emails for sent, confirmed (to pay, or on account) and ready on account; `pushLoop` every 15 s (`PUSH_INTERVAL_MS`) pushes non-reminder notifications through Expo when `PUSH_PROVIDER=expo`.
+- **Web-admin:** customer page tab **Online buyers** (invite, send again, remove); orders list **Buyer** filter (retail or wholesale), wholesale badge and business name; order page **Confirm the order** card (quantities, note), "ordered N" on lowered lines; the till loads an order on account with its customer and a locked account payment.
+- **Storefront:** `/invite/[token]` (sign in or up with the invited email, accept or decline); a bar to order for the business or as oneself; trade prices in the catalog and item pages (tier table); cart with "Charge to the account" and the credit left, "Send the order"; orders show waiting for the shop, ordered quantities and the business; `/app-return/[orderId]` hands back to the app.
+- **Customer app:** Shops tab shows **Order online** for linked shops with a store and **My online orders**; screens `store/[slug]` (catalog, branch, search, trade toggle), `store/[slug]/[kind]/[id]` (item, tiers, add to cart), `store/[slug]/cart` (quote, fulfilment, address, payment, place with `channel: 'app'`), `shop-orders`, `shop-order/[id]` (tracking, pay through `expo-web-browser` auth session, check payment, cancel). Order notifications open the order. New dependency `expo-web-browser` ~58.1.0; the API client sends `Idempotency-Key`.
+
+Decisions taken in the milestone (defaults; the owner may change them):
+
+- A wholesale order holds stock for the pickup hold time while it waits for confirmation; the worker expires it after that.
+- Confirming keeps the unit price that was quoted, even when a lower quantity falls below a tier.
+- Credit is checked when the order is placed and again at confirmation; the limit counts open account orders.
+- Only items published online can be ordered wholesale; livestock sells at its listing price (no price list for livestock).
+- A buyer is tied to one business per shop at a time; removing them ends access but leaves past orders.
+- The app's carts live in memory while the app runs.
+- Push now covers every in-app notification except reminders (which push on their own).
+
+Checked:
+
+- `pnpm test`: all 586 pass (bridge 5, ai-sdk 11, contracts 48, payments 6, security 4, mobile-customer 39, mobile-staff 18, web-storefront 5, database 35, API 385, worker 30). The two clock-skew tests passed this run.
+- New tests: `apps/api/test/wholesale.test.ts` (15): invitations (permission, one open per email, token, wrong email, used once), viewer, wholesale catalog and tiers, quotes on account, submitted order holding stock, staff filter, no handover before confirmation, confirmation lowering a quantity, credit refusal, till handover on account with the customer balance, buyer and staff cancel, online payment after confirmation, `/me/stores`, the app return URL, removal. `packages/contracts/test/commerce.test.ts` (+4), `apps/worker/test/reminders.test.ts` (+1 push claim), `apps/worker/test/orders.test.ts` (+2 emails), `apps/mobile-customer/test/store.test.ts` (10).
+- Found and fixed while testing: `GET /store/:slug/items/...` answered 400 without `?wholesale` (ZodPipe turns a missing value into `{}`); it now takes one query schema.
+- `pnpm typecheck`, `pnpm depcheck` (no violations), `next build` for web-admin and the storefront, the customer app's Expo bundle check and Prettier pass; `docs/api/openapi.json` was regenerated.
+- Nothing was run on a phone or emulator, no real PayMongo account was used, and the web pages were not driven in a browser.
+
+Known limits:
+
+- The deep link back from PayMongo needs a development or store build; Expo Go may not open `abos-customer://`. The app then shows the order when the browser is closed, and "I have paid" checks it.
+- The app's cart is lost when the app closes.
+- A buyer sees trade prices only for items with a price-list entry; there is no per-business catalog.
+- Staff cannot add items or raise quantities when confirming; the buyer places another order.
+- Walk-in till sales still do not see what open orders hold.
+- The invitation and order emails are in English only.
+
 ## Milestone 11b: commerce (2026-12-06)
 
 Built (ADR-039; migrations 0041 tables and 0042 security; plan feature `ecommerce` in Business and Enterprise; permissions `storefront.manage`, `orders.read`, `orders.manage`; platform support can read orders):
@@ -1044,3 +1097,4 @@ Known limits:
 | 2026-12-06 | Milestone 10b customer AI and history (shop proposes CRM link, customer approves; all past sales of the record; balance, history and member QR; customer AI off until the shop enables it, 50-credit default cap, shop picked per question) | Code above, 459 of 461 tests pass (2 clock-skew flakes, see known limits); commit "Milestone 10b: customer AI and history" |
 | 2026-12-06 | Milestone 11a aquarium services (Milestone 11 split 11a services / 11b commerce; `services` plan feature in Professional and up; offline Expo staff app for technicians; bills charged at the till) | Code above, 511 of 513 tests pass (2 clock-skew flakes, see known limits); commit "Milestone 11a: aquarium services" |
 | 2026-12-06 | Milestone 11b commerce (D-3: PayMongo on each shop’s own account; livestock by pickup or the shop’s delivery zones, never courier; commerce split 11b/11c) | Code above, 554 tests pass; commit "Milestone 11b: commerce" |
+| 2026-12-06 | Milestone 11c wholesale and app ordering (buyers invited by email; shop confirms first and may lower quantities; on account within credit, charged at the till; native shop screens in the customer app) | Code above, 586 tests pass; commit "Milestone 11c: wholesale and app ordering" |

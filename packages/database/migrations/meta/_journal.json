@@ -302,6 +302,20 @@
       "when": 1796538320632,
       "tag": "0042_commerce_security",
       "breakpoints": true
+    },
+    {
+      "idx": 43,
+      "version": "7",
+      "when": 1796542772108,
+      "tag": "0043_wholesale_orders",
+      "breakpoints": true
+    },
+    {
+      "idx": 44,
+      "version": "7",
+      "when": 1796542814162,
+      "tag": "0044_wholesale_orders_security",
+      "breakpoints": true
     }
   ]
 }

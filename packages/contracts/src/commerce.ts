@@ -10,6 +10,10 @@ import { lineValue } from './pos-pricing.js';
  * a branch, local delivery within the branch's zones, or courier shipping (dry goods only), paying
  * online through the shop's own PayMongo account or at pickup. The order reserves the stock; it is
  * handed over at the till, whose sale makes the invoice, moves the stock and posts the journals.
+ *
+ * Milestone 11c (ADR-040): a wholesale customer's invited buyers order at their price list's prices;
+ * their orders wait for the shop to confirm them (quantities may be lowered) and may be charged to
+ * the customer's account at the till. The customer app orders through the same routes.
  */
 
 const text = (max: number) => z.string().trim().min(1).max(max);
@@ -46,16 +50,26 @@ export const FULFILMENTS = {
 export const fulfilment = z.enum(['pickup', 'delivery', 'courier']);
 export type Fulfilment = z.infer<typeof fulfilment>;
 
-export const PAYMENT_MODES = { online: 'Pay online now', at_pickup: 'Pay at pickup' } as const;
-export const paymentMode = z.enum(['online', 'at_pickup']);
+export const PAYMENT_MODES = {
+  online: 'Pay online now',
+  at_pickup: 'Pay at pickup',
+  account: 'Charge to the account',
+} as const;
+export const paymentMode = z.enum(['online', 'at_pickup', 'account']);
 export type PaymentMode = z.infer<typeof paymentMode>;
 
+/** Where the order was placed: the web storefront or the customer app (PayMongo returns there). */
+export const orderChannel = z.enum(['web', 'app']);
+export type OrderChannel = z.infer<typeof orderChannel>;
+
 /**
+ * Wholesale orders start as submitted and wait for the shop to confirm them (ADR-040).
  * awaiting_payment → placed (paid online, or to pay at pickup) → preparing → ready → completed
  * (picked up at the till) or dispatched (handed to the rider or courier at the till) → delivered.
  * Unpaid orders past their hold expire; open orders may be cancelled.
  */
 export const ORDER_STATUSES = {
+  submitted: 'Waiting for the shop to confirm',
   awaiting_payment: 'Awaiting payment',
   placed: 'Placed',
   preparing: 'Preparing',
@@ -67,6 +81,7 @@ export const ORDER_STATUSES = {
   expired: 'Expired',
 } as const;
 export const orderStatus = z.enum([
+  'submitted',
   'awaiting_payment',
   'placed',
   'preparing',
@@ -80,6 +95,7 @@ export const orderStatus = z.enum([
 export type OrderStatus = z.infer<typeof orderStatus>;
 /** Orders that still hold their stock. */
 export const OPEN_ORDER_STATUSES: readonly OrderStatus[] = [
+  'submitted',
   'awaiting_payment',
   'placed',
   'preparing',
@@ -114,6 +130,8 @@ export type OnlineMethod = z.infer<typeof onlineMethod>;
 
 /** What staff may move an order to by hand; completed and dispatched happen at the till. */
 export const STAFF_TRANSITIONS: Readonly<Partial<Record<OrderStatus, readonly OrderStatus[]>>> = {
+  /** Confirming is its own step (it can lower quantities); cancelling needs no refund yet. */
+  submitted: ['cancelled'],
   placed: ['preparing', 'ready', 'cancelled'],
   preparing: ['ready', 'cancelled'],
   ready: ['preparing', 'cancelled'],
@@ -153,6 +171,63 @@ export function deliveryFee(zone: { fee: number; freeOver: number | null }, item
 /** A line's total at the shelf price (prices include VAT; no discounts online). */
 export function orderLineTotal(qty: number, unitPrice: number): number {
   return lineValue(Math.round(qty * 1000), unitPrice);
+}
+
+/** A price list tier: from this quantity up, this unit price. */
+export interface PriceTier {
+  minQuantity: number;
+  price: number;
+}
+
+/**
+ * The wholesale unit price for a quantity: the highest tier the quantity reaches, else the branch
+ * price (the till's rule, ADR-024; same as app_wholesale_price in SQL).
+ */
+export function wholesaleUnitPrice(
+  tiers: readonly PriceTier[],
+  quantity: number,
+  branchPrice: number,
+): number {
+  const milli = Math.round(quantity * 1000);
+  let best: PriceTier | null = null;
+  for (const t of tiers)
+    if (Math.round(t.minQuantity * 1000) <= milli && (!best || t.minQuantity > best.minQuantity)) best = t;
+  return best ? best.price : branchPrice;
+}
+
+/**
+ * Credit left for a new order on account: the limit less what the customer owes and what open
+ * orders on account already hold. Null when the customer has no credit (no limit, or on hold).
+ */
+export function creditAvailable(c: {
+  creditLimit: number | null;
+  creditHold: boolean;
+  owed: number;
+  heldByOrders: number;
+}): number | null {
+  if (c.creditLimit === null || c.creditLimit <= 0 || c.creditHold) return null;
+  return Math.max(c.creditLimit - c.owed - c.heldByOrders, 0);
+}
+
+/**
+ * Whether confirming may set these quantities: each at most what was asked (never more), whole
+ * heads for livestock, and at least one item left. A quantity of 0 drops the line.
+ */
+export function confirmableQuantities(
+  lines: readonly { id: string; kind: 'product' | 'livestock' | 'fee'; quantity: number }[],
+  changes: readonly { id: string; quantity: number }[],
+): string | null {
+  const byId = new Map(lines.map((l) => [l.id, l]));
+  for (const c of changes) {
+    const l = byId.get(c.id);
+    if (!l || l.kind === 'fee') return 'A line is not on this order.';
+    if (c.quantity > l.quantity) return 'Confirm at most what was ordered.';
+    if (l.kind === 'livestock' && !Number.isInteger(c.quantity)) return 'Livestock is sold in whole heads.';
+  }
+  const after = lines
+    .filter((l) => l.kind !== 'fee')
+    .map((l) => changes.find((c) => c.id === l.id)?.quantity ?? l.quantity);
+  return after.some((q) => q > 0) ? null : 'Leave at least one item, or cancel the order.';
 }
 
 // Settings --------------------------------------------------------------------------------------------
@@ -359,6 +434,8 @@ export type StoreInfo = z.infer<typeof storeInfo>;
 
 export const catalogQuery = z.object({
   branchId: uuid,
+  /** Wholesale prices for a signed-in wholesale buyer (ADR-040). */
+  wholesale: z.enum(['true', 'false']).optional(),
   kind: storefrontItemKind.optional(),
   categoryId: uuid.optional(),
   q: z.string().trim().max(100).optional(),
@@ -374,6 +451,8 @@ export const storeCatalogEntry = z.object({
   category: z.string().nullable(),
   /** The lowest price among its variants, at the branch. */
   priceFrom: z.number().int(),
+  /** For a wholesale buyer ordering for the business: the lowest price list price, if any. */
+  wholesaleFrom: z.number().int().nullable(),
   available: z.boolean(),
   imageUrl: z.string().nullable(),
   featured: z.boolean(),
@@ -389,6 +468,8 @@ export const storeVariant = z.object({
   price: z.number().int(),
   /** Units that can be ordered now: on hand less what open orders hold. */
   available: z.number(),
+  /** The buyer's price list tiers (wholesale only; empty otherwise). */
+  tiers: z.array(z.object({ minQuantity: z.number(), price: z.number().int() })),
 });
 
 export const storeProduct = z.object({
@@ -457,14 +538,21 @@ export const deliveryAddress = z.object({
 });
 export type DeliveryAddress = z.infer<typeof deliveryAddress>;
 
-export const quoteCartRequest = z.object({
-  branchId: uuid,
-  fulfilment: fulfilment.default('pickup'),
-  zoneId: uuid.nullable().default(null),
-  postalCode: postalCode.nullable().default(null),
-  paymentMode: paymentMode.default('online'),
-  lines: z.array(cartLine).min(1).max(CART_LINES_MAX),
-});
+export const quoteCartRequest = z
+  .object({
+    branchId: uuid,
+    fulfilment: fulfilment.default('pickup'),
+    zoneId: uuid.nullable().default(null),
+    postalCode: postalCode.nullable().default(null),
+    paymentMode: paymentMode.default('online'),
+    /** Order for the business the buyer was invited for, at its prices (ADR-040). */
+    wholesale: z.boolean().default(false),
+    lines: z.array(cartLine).min(1).max(CART_LINES_MAX),
+  })
+  .refine((q) => q.wholesale || q.paymentMode !== 'account', {
+    message: 'Only wholesale orders are charged to an account.',
+    path: ['paymentMode'],
+  });
 
 export const cartProblem = z.object({
   /** The cart line it is about (index), or null for the whole cart. */
@@ -483,6 +571,8 @@ export const cartProblem = z.object({
     'payment_unavailable',
     'online_payment_required',
     'below_online_minimum',
+    'wholesale_unavailable',
+    'credit_unavailable',
   ]),
   message: z.string(),
 });
@@ -506,18 +596,28 @@ export const cartQuote = z.object({
   fee: z.number().int(),
   total: z.number().int(),
   currency: z.string(),
+  /** Priced for the business at its price list (a wholesale quote). */
+  wholesale: z.boolean(),
   problems: z.array(cartProblem),
 });
 export type CartQuote = z.infer<typeof cartQuote>;
 
-export const placeOrderRequest = quoteCartRequest.extend({
-  contactName: text(120),
-  contactPhone: z.string().trim().min(7).max(40),
-  address: deliveryAddress.nullable().default(null),
-  note: optText(500),
-  /** The client's id for this checkout; a repeat answers with the same order. */
-  clientUuid: uuid,
-});
+export const placeOrderRequest = z
+  .object({
+    ...quoteCartRequest.shape,
+    contactName: text(120),
+    contactPhone: z.string().trim().min(7).max(40),
+    address: deliveryAddress.nullable().default(null),
+    note: optText(500),
+    /** The client's id for this checkout; a repeat answers with the same order. */
+    clientUuid: uuid,
+    /** The customer app gets PayMongo's return through a deep link. */
+    channel: orderChannel.default('web'),
+  })
+  .refine((q) => q.wholesale || q.paymentMode !== 'account', {
+    message: 'Only wholesale orders are charged to an account.',
+    path: ['paymentMode'],
+  });
 
 // Orders ----------------------------------------------------------------------------------------------
 
@@ -530,6 +630,8 @@ export const orderLine = z.object({
   sku: z.string(),
   description: z.string(),
   quantity: z.number(),
+  /** What the buyer asked for; the shop may confirm less (wholesale). */
+  orderedQuantity: z.number(),
   unitPrice: z.number().int(),
   lineTotal: z.number().int(),
 });
@@ -574,6 +676,9 @@ const orderBase = z.object({
   total: z.number().int(),
   holdUntil: isoDateTime.nullable(),
   createdAt: isoDateTime,
+  /** Ordered for a wholesale customer at its prices (ADR-040). */
+  wholesale: z.boolean(),
+  channel: orderChannel,
   lines: z.array(orderLine),
   events: z.array(orderEvent),
 });
@@ -581,6 +686,8 @@ const orderBase = z.object({
 /** What the buyer sees. */
 export const myOrder = orderBase.extend({
   shop: z.object({ slug: z.string(), name: z.string() }),
+  /** The business a wholesale order is for. */
+  business: z.string().nullable(),
   /** When the order is awaiting payment and a checkout is open. */
   checkoutUrl: z.string().nullable(),
   cancellable: z.boolean(),
@@ -593,6 +700,7 @@ export const myOrderSummary = z.object({
   shop: z.object({ slug: z.string(), name: z.string() }),
   status: orderStatus,
   fulfilment,
+  wholesale: z.boolean(),
   total: z.number().int(),
   currency: z.string(),
   createdAt: isoDateTime,
@@ -624,6 +732,8 @@ export const orderSummary = z.object({
   holdUntil: isoDateTime.nullable(),
   createdAt: isoDateTime,
   refundDue: z.boolean(),
+  wholesale: z.boolean(),
+  customer: z.object({ id: uuid, code: z.string(), name: z.string() }).nullable(),
 });
 export type OrderSummary = z.infer<typeof orderSummary>;
 
@@ -631,6 +741,7 @@ export const orderQuery = cursorQuery.extend({
   status: z.union([orderStatus, z.literal('open')]).optional(),
   branchId: uuid.optional(),
   fulfilment: fulfilment.optional(),
+  wholesale: z.enum(['true', 'false']).optional(),
   q: z.string().trim().max(100).optional(),
 });
 
@@ -642,6 +753,18 @@ export const moveOrderRequest = z.object({
 export const cancelOrderRequest = z.object({ reason: text(300) });
 
 export const trackingRequest = z.object({ note: text(300) });
+
+/**
+ * The shop confirms a submitted wholesale order (ADR-040): the lines it can supply, at most what was
+ * asked (0 drops a line). Lines not listed stay as ordered.
+ */
+export const confirmOrderRequest = z.object({
+  lines: z
+    .array(z.object({ id: uuid, quantity: z.number().min(0).max(ORDER_LINE_MAX_QTY) }))
+    .max(CART_LINES_MAX)
+    .default([]),
+  note: optText(300),
+});
 
 // The till ------------------------------------------------------------------------------------------
 
@@ -658,6 +781,8 @@ export const tillOrder = z.object({
   total: z.number().int(),
   /** Paid online: charged at the till as an "online" payment of exactly this amount. */
   paidOnline: z.number().int(),
+  /** A wholesale order on account: charged at the till as an "account" payment of exactly this. */
+  onAccount: z.number().int(),
   paymentReference: z.string().nullable(),
   lines: z.array(orderLine),
 });
@@ -682,3 +807,74 @@ export const myOrdersQuery = z.object({
 });
 
 export const checkoutLinkResponse = z.object({ checkoutUrl: z.string() });
+
+// Wholesale buyers (Milestone 11c, ADR-040) ------------------------------------------------------------
+
+export const wholesaleBuyerStatus = z.enum(['invited', 'active', 'declined', 'revoked', 'expired']);
+export type WholesaleBuyerStatus = z.infer<typeof wholesaleBuyerStatus>;
+export const WHOLESALE_BUYER_STATUSES: Record<WholesaleBuyerStatus, string> = {
+  invited: 'Invited',
+  active: 'Active',
+  declined: 'Declined',
+  revoked: 'Removed',
+  expired: 'Invitation expired',
+};
+/** Days an invitation stays open. */
+export const BUYER_INVITE_DAYS = 14;
+
+export const wholesaleBuyer = z.object({
+  id: uuid,
+  customer: z.object({ id: uuid, code: z.string(), name: z.string() }),
+  email: z.string(),
+  /** The person who accepted. */
+  user: z.object({ id: uuid, name: z.string() }).nullable(),
+  status: wholesaleBuyerStatus,
+  invitedAt: isoDateTime,
+  invitedBy: z.string().nullable(),
+  expiresAt: isoDateTime.nullable(),
+  acceptedAt: isoDateTime.nullable(),
+});
+export type WholesaleBuyer = z.infer<typeof wholesaleBuyer>;
+
+export const wholesaleBuyerQuery = cursorQuery.extend({
+  customerId: uuid.optional(),
+  status: wholesaleBuyerStatus.optional(),
+});
+
+export const inviteBuyerRequest = z.object({ customerId: uuid, email });
+
+/** An invitation as its link shows it (the token is the secret; no sign-in needed to see it). */
+export const buyerInvitation = z.object({
+  shop: z.object({ slug: z.string().nullable(), name: z.string() }),
+  business: z.string(),
+  email: z.string(),
+  status: wholesaleBuyerStatus,
+  expiresAt: isoDateTime.nullable(),
+});
+export type BuyerInvitation = z.infer<typeof buyerInvitation>;
+
+export const invitationToken = z.string().regex(/^[A-Za-z0-9_-]{32,64}$/);
+
+/** The signed-in person at a storefront: whether they may order for a business, and its credit. */
+export const storeViewer = z.object({
+  wholesale: z
+    .object({
+      buyerId: uuid,
+      business: z.string(),
+      hasPriceList: z.boolean(),
+      /** Credit left for orders on account; null when the business has no credit. */
+      creditAvailable: z.number().int().nullable(),
+    })
+    .nullable(),
+});
+export type StoreViewer = z.infer<typeof storeViewer>;
+
+/** The customer app's shops that sell online (linked shops with an open storefront). */
+export const myStore = z.object({
+  linkId: uuid,
+  slug: z.string(),
+  name: z.string(),
+  wholesale: z.boolean(),
+});
+export type MyStore = z.infer<typeof myStore>;
+export const myStoreList = z.object({ items: z.array(myStore) });

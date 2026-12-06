@@ -120,6 +120,10 @@ export const PERMISSIONS = {
     description:
       'Run the online storefront: what is published, branches, delivery zones and fees, and the PayMongo account',
   },
+  'wholesale_buyers.manage': {
+    module: 'commerce',
+    description: 'Invite people to order online for a wholesale customer, and remove them',
+  },
   'price_lists.manage': {
     module: 'crm',
     description: 'Create and edit wholesale price lists and assign them to customers',
@@ -285,6 +289,7 @@ export const SYSTEM_ROLES = {
       'orders.read',
       'orders.manage',
       'storefront.manage',
+      'wholesale_buyers.manage',
       'finance.read',
       'accounts.manage',
       'journals.post',

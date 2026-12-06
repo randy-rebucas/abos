@@ -29,6 +29,7 @@ export default function StoreLayout({ children }: { children: ReactNode }) {
   return (
     <StoreProvider slug={slug} info={info.data!}>
       <Header />
+      <TradeBar />
       <main className="mx-auto max-w-6xl px-4 py-6">{children}</main>
       <Footer />
     </StoreProvider>
@@ -70,6 +71,35 @@ function Header() {
         </Link>
       </div>
     </header>
+  );
+}
+
+/** For a wholesale buyer (ADR-040): ordering for the business at its prices, or shopping as themselves. */
+function TradeBar() {
+  const { business, trade, setTrade } = useStore();
+  if (!business) return null;
+  return (
+    <div className="border-b border-line bg-brand-50">
+      <div className="mx-auto flex max-w-6xl flex-wrap items-center gap-3 px-4 py-2 text-sm">
+        <p className="min-w-0 flex-1">
+          {trade ? (
+            <>
+              Ordering for <span className="font-medium">{business.business}</span>
+              {business.hasPriceList ? ', at its prices.' : '.'}
+            </>
+          ) : (
+            'Shopping for yourself, at shop prices.'
+          )}
+        </p>
+        <button
+          type="button"
+          className="min-h-11 font-medium text-brand-700 hover:underline"
+          onClick={() => setTrade(!trade)}
+        >
+          {trade ? 'Shop for myself instead' : `Order for ${business.business}`}
+        </button>
+      </div>
+    </div>
   );
 }
 

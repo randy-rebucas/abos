@@ -8,7 +8,12 @@ import { loadWorkerConfig } from './config.js';
 import { emailFor } from './emails.js';
 import { embedOnce } from './embeddings.js';
 import { purgeConversationsOnce } from './conversations.js';
-import { ExpoPushSender, fireRemindersOnce, purgeNotificationsOnce } from './reminders.js';
+import {
+  ExpoPushSender,
+  fireRemindersOnce,
+  purgeNotificationsOnce,
+  pushNotificationsOnce,
+} from './reminders.js';
 import { expireOrdersOnce } from './orders.js';
 import { runServiceContractsOnce } from './services.js';
 import { photoStoreFromConfig, purgePhotosOnce } from './photos.js';
@@ -106,6 +111,20 @@ async function reminderLoop() {
   }
 }
 
+/** Order and other notifications to devices (Milestone 11c); only with a push provider. */
+async function pushLoop() {
+  if (!push) return;
+  while (!stopping) {
+    try {
+      const n = await pushNotificationsOnce(db, push);
+      if (n === 0) await new Promise((r) => setTimeout(r, config.PUSH_INTERVAL_MS));
+    } catch (err) {
+      console.error('Push error:', err instanceof Error ? err.message : err);
+      await new Promise((r) => setTimeout(r, config.PUSH_INTERVAL_MS));
+    }
+  }
+}
+
 async function contractLoop() {
   while (!stopping) {
     try {
@@ -158,5 +177,6 @@ void embedLoop();
 void purgeLoop();
 void conversationLoop();
 void reminderLoop();
+void pushLoop();
 void contractLoop();
 void orderLoop();

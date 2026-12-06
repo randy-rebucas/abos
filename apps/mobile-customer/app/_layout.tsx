@@ -7,7 +7,9 @@ import { View } from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { Button, Heading, Loading, Muted, Screen } from '../src/components/ui';
 import { AuthProvider, useAuth } from '../src/lib/auth';
+import { CartsProvider } from '../src/lib/cart';
 import { serviceRoute } from '../src/lib/services';
+import { orderRoute } from '../src/lib/store';
 import { colors } from '../src/theme';
 
 const PUBLIC = new Set(['sign-in', 'register']);
@@ -32,6 +34,7 @@ function Gate() {
       const linkId = typeof data?.linkId === 'string' ? data.linkId : null;
       router.push(
         serviceRoute(null, data) ??
+          orderRoute(null, data) ??
           (linkId ? `/shops/${linkId}` : aquariumId ? `/aquarium/${aquariumId}` : '/inbox'),
       );
     });
@@ -87,6 +90,11 @@ function Gate() {
       <Stack.Screen name="ai/care/index" options={{ title: 'Your questions' }} />
       <Stack.Screen name="ai/care/new" options={{ title: 'Ask about care' }} />
       <Stack.Screen name="ai/care/[id]" options={{ title: 'Question' }} />
+      <Stack.Screen name="store/[slug]/index" options={{ title: 'Online store' }} />
+      <Stack.Screen name="store/[slug]/[kind]/[id]" options={{ title: 'Item' }} />
+      <Stack.Screen name="store/[slug]/cart" options={{ title: 'Cart' }} />
+      <Stack.Screen name="shop-orders" options={{ title: 'Online orders' }} />
+      <Stack.Screen name="shop-order/[id]" options={{ title: 'Order' }} />
     </Stack>
   );
 }
@@ -99,10 +107,12 @@ export default function RootLayout() {
     <SafeAreaProvider>
       <QueryClientProvider client={queryClient}>
         <AuthProvider>
-          <StatusBar style="dark" />
-          <View style={{ flex: 1, backgroundColor: colors.canvas }}>
-            <Gate />
-          </View>
+          <CartsProvider>
+            <StatusBar style="dark" />
+            <View style={{ flex: 1, backgroundColor: colors.canvas }}>
+              <Gate />
+            </View>
+          </CartsProvider>
         </AuthProvider>
       </QueryClientProvider>
     </SafeAreaProvider>

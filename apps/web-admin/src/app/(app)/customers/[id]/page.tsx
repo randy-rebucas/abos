@@ -5,6 +5,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useParams } from 'next/navigation';
 import { type ReactNode, useState } from 'react';
 import { AccountSection } from '@/components/customer-account';
+import { BuyersSection } from '@/components/customer-buyers';
 import { AddressesSection, ProfileSection, PurchasesSection } from '@/components/customer-sections';
 import { LoyaltySection } from '@/components/customer-loyalty';
 import { StatusBadge } from '@/components/status-badge';
@@ -14,7 +15,7 @@ import { useAuth } from '@/lib/auth';
 import { CLASSIFICATION_LABELS, formatPoints, useCrmAccess } from '@/lib/crm';
 import { formatDate, formatMoney } from '@/lib/format';
 
-type Section = 'profile' | 'addresses' | 'loyalty' | 'account' | 'purchases';
+type Section = 'profile' | 'addresses' | 'loyalty' | 'account' | 'buyers' | 'purchases';
 
 export default function CustomerPage() {
   const { id } = useParams<{ id: string }>();
@@ -44,6 +45,11 @@ export default function CustomerPage() {
     { id: 'addresses', label: `Addresses (${c.addresses.length})`, show: true },
     { id: 'loyalty', label: 'Loyalty', show: true },
     { id: 'account', label: 'Account', show: access.wholesale },
+    {
+      id: 'buyers',
+      label: 'Online buyers',
+      show: access.wholesale && auth.has('ecommerce') && c.classification === 'wholesale',
+    },
     { id: 'purchases', label: 'Purchases', show: access.sales },
   ];
 
@@ -119,6 +125,7 @@ export default function CustomerPage() {
         {section === 'addresses' && <AddressesSection customer={c} onSaved={updated} />}
         {section === 'loyalty' && <LoyaltySection customer={c} onChanged={() => updated()} />}
         {section === 'account' && access.wholesale && <AccountSection customer={c} onChanged={updated} />}
+        {section === 'buyers' && access.wholesale && <BuyersSection customer={c} />}
         {section === 'purchases' && access.sales && <PurchasesSection customer={c} />}
       </div>
     </>

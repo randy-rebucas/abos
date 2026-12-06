@@ -113,6 +113,14 @@ export class StoreScope {
     return withAnonymous(this.db, fn);
   }
 
+  /**
+   * The public storefront as the person browsing sees it: signed in (a wholesale buyer sees their
+   * business's prices), or anonymous. Public routes still read a valid access token when one is sent.
+   */
+  viewer<T>(req: AppRequest, fn: (tx: Tx) => Promise<T>): Promise<T> {
+    return req.auth ? withUser(this.db, req.auth.userId, fn) : withAnonymous(this.db, fn);
+  }
+
   buyer<T>(
     req: AppRequest,
     fn: (tx: Tx, buyer: { userId: string; ip: string | null }) => Promise<T>,

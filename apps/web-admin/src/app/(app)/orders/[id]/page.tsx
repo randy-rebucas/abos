@@ -1,7 +1,7 @@
 'use client';
 
 import type { Order, OrderStatus } from '@abos/contracts';
-import { FULFILMENTS, ORDER_STATUSES, STAFF_TRANSITIONS } from '@abos/contracts';
+import { confirmableQuantities, FULFILMENTS, ORDER_STATUSES, STAFF_TRANSITIONS } from '@abos/contracts';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import Link from 'next/link';
 import { useParams } from 'next/navigation';
@@ -45,6 +45,10 @@ export default function OrderPage() {
   const [note, setNote] = useState('');
   const [cancelKey, renewCancelKey] = useIdempotencyKey();
   const [refundKey, renewRefundKey] = useIdempotencyKey();
+  const [confirmKey, renewConfirmKey] = useIdempotencyKey();
+  /** Quantities the shop confirms, by line (wholesale orders, ADR-040); a line not here keeps its quantity. */
+  const [qty, setQty] = useState<Record<string, string>>({});
+  const [confirmNote, setConfirmNote] = useState('');
   const saved = (o: Order) => {
     setError(null);
     qc.setQueryData(key, o);
@@ -74,6 +78,21 @@ export default function OrderPage() {
     },
     onError: fail,
   });
+  const confirmOrder = useMutation({
+    mutationFn: (lines: { id: string; quantity: number }[]) =>
+      api<Order>(`/orders/${id}/confirm`, {
+        method: 'POST',
+        body: { lines, note: confirmNote.trim() || null },
+        idempotencyKey: confirmKey,
+      }),
+    onSuccess: (o) => {
+      renewConfirmKey();
+      setQty({});
+      setConfirmNote('');
+      saved(o);
+    },
+    onError: fail,
+  });
   const refund = useMutation({
     mutationFn: (paymentId: string) =>
       api<Order>(`/orders/${id}/payments/${paymentId}/refund`, { method: 'POST', idempotencyKey: refundKey }),
@@ -92,13 +111,31 @@ export default function OrderPage() {
   const cancellable = (STAFF_TRANSITIONS[o.status] ?? []).includes('cancelled');
   const open = ['placed', 'preparing', 'ready'].includes(o.status);
   const money = (v: number) => formatMoney(v, o.currency);
+  const items = o.lines.filter((l) => l.kind !== 'fee');
+  const changes = items
+    .filter((l) => qty[l.id] !== undefined && qty[l.id]!.trim() !== '')
+    .map((l) => ({ id: l.id, quantity: Number(qty[l.id]) }))
+    .filter((c) => c.quantity !== items.find((l) => l.id === c.id)!.quantity);
+  const badQty = changes.some((c) => !Number.isFinite(c.quantity) || c.quantity < 0);
+  const confirmProblem = badQty ? 'Enter a quantity of 0 or more.' : confirmableQuantities(o.lines, changes);
+  const onConfirm = () => {
+    if (confirmProblem) return setError(confirmProblem);
+    confirmOrder.mutate(changes);
+  };
 
   return (
     <>
       <BackLink href="/orders">Online orders</BackLink>
       <PageHeader
         title={`Order ${o.number}`}
-        description={`${FULFILMENTS[o.fulfilment]} · ${o.branch.name}`}
+        description={[
+          o.wholesale ? 'Wholesale' : null,
+          FULFILMENTS[o.fulfilment],
+          o.branch.name,
+          o.channel === 'app' ? 'from the customer app' : null,
+        ]
+          .filter(Boolean)
+          .join(' · ')}
         actions={
           <div className="flex flex-wrap items-center gap-2">
             <StatusBadge status={o.status} label={ORDER_STATUSES[o.status]} />
@@ -147,11 +184,72 @@ export default function OrderPage() {
               : 'When the rider or courier collects it, hand the order over at the till: choose "Online order" there. It then shows as out for delivery.'}{' '}
             {o.paymentStatus === 'paid'
               ? 'It is paid online; the till records that payment.'
-              : `The buyer pays ${money(o.total)} at the till.`}
+              : o.paymentMode === 'account'
+                ? `The till charges ${money(o.total)} to ${o.customer?.name ?? 'the customer'}'s account.`
+                : `The buyer pays ${money(o.total)} at the till.`}
           </Alert>
         </div>
       )}
       <div className="space-y-6">
+        {o.status === 'submitted' && (
+          <Card
+            title="Confirm the order"
+            description={`Set what you can supply: at most what was ordered, 0 to drop a line. Confirming recomputes the total${
+              o.paymentMode === 'account'
+                ? ", checks the customer's credit, and puts the order on account"
+                : o.paymentMode === 'online'
+                  ? ' and asks the buyer to pay online'
+                  : ''
+            }. Stock stays held for the order.`}
+          >
+            {!access.manage ? (
+              <p className="text-sm text-ink-muted">Your role cannot confirm orders.</p>
+            ) : (
+              <>
+                <Table head={['Item', 'Ordered', 'Confirm', 'Unit price']}>
+                  {items.map((l) => (
+                    <tr key={l.id}>
+                      <Td>{l.description}</Td>
+                      <Td className="tabular-nums">{formatQty(l.quantity)}</Td>
+                      <Td>
+                        <Input
+                          className="w-28"
+                          inputMode="decimal"
+                          aria-label={`Quantity to confirm for ${l.description}`}
+                          value={qty[l.id] ?? String(l.quantity)}
+                          onChange={(e) => setQty({ ...qty, [l.id]: e.target.value })}
+                        />
+                      </Td>
+                      <Td className="tabular-nums">{money(l.unitPrice)}</Td>
+                    </tr>
+                  ))}
+                </Table>
+                <form
+                  className="mt-4 flex flex-wrap items-end gap-2"
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    onConfirm();
+                  }}
+                >
+                  <div className="min-w-64 flex-1">
+                    <Field label="Note for the buyer (optional)">
+                      <Input
+                        value={confirmNote}
+                        maxLength={300}
+                        placeholder="For example: only 8 in stock this week"
+                        onChange={(e) => setConfirmNote(e.target.value)}
+                      />
+                    </Field>
+                  </div>
+                  <Button type="submit" busy={confirmOrder.isPending} disabled={!!confirmProblem}>
+                    Confirm order
+                  </Button>
+                </form>
+                {confirmProblem && <p className="mt-2 text-sm text-danger">{confirmProblem}</p>}
+              </>
+            )}
+          </Card>
+        )}
         <Card>
           <Facts
             items={[
@@ -207,13 +305,27 @@ export default function OrderPage() {
           />
         </Card>
 
-        <Card title="Lines" description="Prices include VAT. Online orders carry no discounts.">
+        <Card
+          title="Lines"
+          description={
+            o.wholesale
+              ? "Prices include VAT, at the customer's price list."
+              : 'Prices include VAT. Online orders carry no discounts.'
+          }
+        >
           <Table head={['SKU', 'Item', 'Quantity', 'Unit price', 'Total']}>
             {o.lines.map((l) => (
               <tr key={l.id}>
                 <Td className="font-mono text-xs">{l.sku}</Td>
                 <Td>{l.description}</Td>
-                <Td className="tabular-nums">{formatQty(l.quantity)}</Td>
+                <Td className="tabular-nums">
+                  {formatQty(l.quantity)}
+                  {l.orderedQuantity !== l.quantity && (
+                    <span className="block text-xs text-ink-muted">
+                      ordered {formatQty(l.orderedQuantity)}
+                    </span>
+                  )}
+                </Td>
                 <Td className="tabular-nums">{money(l.unitPrice)}</Td>
                 <Td className="tabular-nums">{money(l.lineTotal)}</Td>
               </tr>
@@ -238,7 +350,11 @@ export default function OrderPage() {
         <Card title="Payments" description="Online payments go to the shop's own PayMongo account.">
           {o.payments.length === 0 ? (
             <p className="text-sm text-ink-muted">
-              {o.paymentMode === 'at_pickup' ? 'Paid at the till on pickup.' : 'No checkout opened yet.'}
+              {o.paymentMode === 'at_pickup'
+                ? 'Paid at the till on pickup.'
+                : o.paymentMode === 'account'
+                  ? 'Charged to the customer account at the till.'
+                  : 'No checkout opened yet.'}
             </p>
           ) : (
             <Table head={['Status', 'Amount', 'Method', 'Reference', 'Paid', '']}>

@@ -370,3 +370,18 @@ Decisions confirmed with the owner on 2026-12-06: D-3 is PayMongo (hosted Checko
 - Listings sold one named animal at a time are not sold online.
 - Wholesale ordering and ordering from the customer app move to 11c.
 
+
+## Milestone 11c: wholesale and app ordering (done 2026-12-06)
+
+Built as planned; see ADR-040 and the Milestone 11c section of [../STATE.md](../STATE.md).
+
+Decisions confirmed with the owner on 2026-12-06: buyers are invited by email from a wholesale customer's record (several per business); wholesale orders wait for the shop to confirm, which may lower quantities; buyers with credit may order on account (checked at confirmation, charged at the till), others pay online or at pickup; native shop screens in the customer app with PayMongo in the in-app browser and a deep link back.
+
+1. **Buyers:** invitations by email, accepting on the storefront with the invited email, removal by staff.
+2. **Wholesale prices and orders:** price-list prices and tiers for buyers, orders that wait for the shop, confirmation with lower quantities, orders on account within the credit left, handover with the account tender.
+3. **Customer app:** linked shops' stores, catalog, item, cart and checkout, PayMongo and the return link, orders and tracking, push for order notifications.
+
+### What changed from this plan
+
+- Push now covers every in-app notification, not only reminders.
+- Store slugs that the storefront uses for its own pages are reserved.

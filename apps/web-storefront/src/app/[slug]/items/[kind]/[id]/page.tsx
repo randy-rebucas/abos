@@ -1,6 +1,6 @@
 'use client';
 
-import type { StoreItemDetail } from '@abos/contracts';
+import { type StoreItemDetail, wholesaleUnitPrice } from '@abos/contracts';
 import { useQuery } from '@tanstack/react-query';
 import Link from 'next/link';
 import { useParams } from 'next/navigation';
@@ -13,10 +13,13 @@ import { useStore } from '@/lib/store';
 export default function ItemPage() {
   const { kind, id } = useParams<{ kind: 'product' | 'livestock'; id: string }>();
   const store = useStore();
-  const { slug, info, branchId } = store;
+  const { slug, info, branchId, trade } = store;
   const item = useQuery({
-    queryKey: ['store-item', slug, branchId, kind, id],
-    queryFn: () => api<StoreItemDetail>(`/store/${slug}/items/${kind}/${id}`, { query: { branchId } }),
+    queryKey: ['store-item', slug, branchId, kind, id, trade],
+    queryFn: () =>
+      api<StoreItemDetail>(`/store/${slug}/items/${kind}/${id}`, {
+        query: { branchId, wholesale: trade ? 'true' : undefined },
+      }),
     enabled: !!branchId && (kind === 'product' || kind === 'livestock'),
   });
   const [variantId, setVariantId] = useState<string | null>(null);
@@ -31,7 +34,11 @@ export default function ItemPage() {
   const variant =
     d.kind === 'product' ? (d.variants.find((v) => v.variantId === variantId) ?? d.variants[0]) : null;
   const available = d.kind === 'product' ? (variant?.available ?? 0) : d.available;
-  const price = d.kind === 'product' ? (variant?.price ?? 0) : d.price;
+  const retail = d.kind === 'product' ? (variant?.price ?? 0) : d.price;
+  // A wholesale buyer's price list (ADR-040): the tier the quantity reaches. Livestock has no tiers.
+  const tiers = trade && variant ? variant.tiers : [];
+  const qtyNow = Number(qty) > 0 ? Number(qty) : 1;
+  const price = tiers.length > 0 ? wholesaleUnitPrice(tiers, qtyNow, retail) : retail;
 
   const add = () => {
     setError(null);
@@ -85,8 +92,31 @@ export default function ItemPage() {
           <p className="mt-2 text-xl tabular-nums">
             {money(price)}
             {d.kind === 'livestock' && <span className="text-base text-ink-muted"> each</span>}
+            {price < retail && (
+              <span className="ml-2 text-sm text-ink-muted line-through">{money(retail)}</span>
+            )}
           </p>
+          {trade && store.business && (
+            <p className="mt-1 text-sm text-ink-muted">
+              {tiers.length > 0
+                ? `${store.business.business}'s price.`
+                : `No trade price for ${store.business.business}; the shop price applies.`}
+            </p>
+          )}
         </div>
+        {tiers.length > 1 && (
+          <table className="text-sm">
+            <caption className="mb-1 text-left font-medium">Trade prices</caption>
+            <tbody>
+              {tiers.map((t) => (
+                <tr key={t.minQuantity}>
+                  <td className="pr-6 text-ink-muted">From {t.minQuantity}</td>
+                  <td className="tabular-nums">{money(t.price)} each</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        )}
         {d.kind === 'product' && d.description && (
           <p className="whitespace-pre-line text-ink-muted">{d.description}</p>
         )}

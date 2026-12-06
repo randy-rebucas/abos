@@ -14,7 +14,7 @@ import {
  * hash is stored. A copy of the database alone cannot produce a working link, and the worker can
  * rebuild the token from the id in an outbox event without the token ever being written down.
  */
-export type TokenPurpose = 'email_verification' | 'password_reset' | 'invitation';
+export type TokenPurpose = 'email_verification' | 'password_reset' | 'invitation' | 'buyer_invitation';
 
 export function deriveToken(secret: string, purpose: TokenPurpose, id: string): string {
   return createHmac('sha256', secret).update(`${purpose}:${id}`).digest('base64url');

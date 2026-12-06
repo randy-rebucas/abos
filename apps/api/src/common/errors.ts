@@ -99,6 +99,9 @@ export const STATUS: Record<ErrorCode, number> = {
   payment_gateway_error: 502,
   order_mismatch: 422,
   order_not_payable: 409,
+  invitation_invalid: 410,
+  wholesale_unavailable: 403,
+  buyer_exists: 409,
   internal_error: 500,
 };
 
@@ -197,6 +200,8 @@ const DEFAULT_MESSAGES: Partial<Record<ErrorCode, string>> = {
   payment_gateway_error: 'The payment provider did not answer. Try again in a moment.',
   order_mismatch: 'The sale must carry the whole online order as it was placed.',
   order_not_payable: 'This order cannot be paid now.',
+  invitation_invalid: 'This invitation is no longer open. Ask the shop for a new one.',
+  wholesale_unavailable: 'You are not set up to order for a business at this shop.',
   not_found: 'Not found.',
   internal_error: 'Something went wrong.',
 };

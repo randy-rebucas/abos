@@ -5350,10 +5350,15 @@ export const userNotifications = pgTable(
     data: jsonb('data').notNull().default({}),
     createdAt: createdAt(),
     readAt: timestamp('read_at', { withTimezone: true }),
+    /** When the worker sent it to the person's devices (Milestone 11c; reminders push on their own). */
+    pushedAt: timestamp('pushed_at', { withTimezone: true }),
   },
   (t) => [
     index('user_notifications_user_idx').on(t.userId, t.id),
     index('user_notifications_created_idx').on(t.createdAt),
+    index('user_notifications_push_idx')
+      .on(t.createdAt)
+      .where(sql`${t.pushedAt} is null and ${t.kind} <> 'reminder'`),
     check(
       'user_notifications_kind_check',
       sql`${t.kind} in ('reminder','shop_link','crm_link','service_quotation','service_report','order','system')`,
@@ -6475,6 +6480,12 @@ export const orders = pgTable(
     holdUntil: timestamp('hold_until', { withTimezone: true }),
     saleId: uuid('sale_id'),
     cancelledReason: text('cancelled_reason'),
+    /** Where it was placed: the web storefront or the customer app (Milestone 11c). */
+    channel: text('channel').notNull().default('web'),
+    /** The wholesale buyer who ordered for the business in customer_id (ADR-040). */
+    wholesaleBuyerId: uuid('wholesale_buyer_id'),
+    confirmedAt: timestamp('confirmed_at', { withTimezone: true }),
+    confirmedBy: uuid('confirmed_by').references(() => users.id),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },
@@ -6486,7 +6497,7 @@ export const orders = pgTable(
     index('orders_buyer_idx').on(t.buyerUserId, t.createdAt),
     index('orders_hold_idx')
       .on(t.holdUntil)
-      .where(sql`${t.status} in ('awaiting_payment','placed','preparing','ready')`),
+      .where(sql`${t.status} in ('submitted','awaiting_payment','placed','preparing','ready')`),
     tenantFk('orders_branch_fk', [t.tenantId, t.branchId], branches),
     tenantFk('orders_warehouse_fk', [t.tenantId, t.warehouseId], warehouses),
     tenantFk('orders_customer_fk', [t.tenantId, t.customerId], customers),
@@ -6494,15 +6505,23 @@ export const orders = pgTable(
     tenantFk('orders_sale_fk', [t.tenantId, t.saleId], sales),
     check(
       'orders_status_check',
-      sql`${t.status} in ('awaiting_payment','placed','preparing','ready','completed','dispatched','delivered','cancelled','expired')`,
+      sql`${t.status} in ('submitted','awaiting_payment','placed','preparing','ready','completed','dispatched','delivered','cancelled','expired')`,
     ),
     check('orders_fulfilment_check', sql`${t.fulfilment} in ('pickup','delivery','courier')`),
-    check('orders_payment_mode_check', sql`${t.paymentMode} in ('online','at_pickup')`),
+    check('orders_payment_mode_check', sql`${t.paymentMode} in ('online','at_pickup','account')`),
+    check('orders_channel_check', sql`${t.channel} in ('web','app')`),
+    check(
+      'orders_wholesale_check',
+      sql`(${t.wholesaleBuyerId} is null or ${t.customerId} is not null)
+        and (${t.paymentMode} <> 'account' or ${t.wholesaleBuyerId} is not null)
+        and ((${t.status} = 'submitted') <= (${t.wholesaleBuyerId} is not null))
+        and ((${t.confirmedAt} is null) = (${t.confirmedBy} is null))`,
+    ),
     check('orders_payment_status_check', sql`${t.paymentStatus} in ('unpaid','paid','refunded')`),
     check(
       'orders_shape_check',
       sql`(${t.fulfilment} = 'pickup') = (${t.zoneId} is null and ${t.address} is null)
-        and (${t.paymentMode} = 'online' or ${t.fulfilment} = 'pickup')
+        and (${t.paymentMode} in ('online','account') or ${t.fulfilment} = 'pickup')
         and ${t.total} = ${t.itemsTotal} + ${t.fee} and ${t.itemsTotal} >= 0 and ${t.fee} >= 0
         and (${t.status} in ('completed','dispatched','delivered')) = (${t.saleId} is not null)
         and (${t.status} = 'cancelled') = (${t.cancelledReason} is not null)`,
@@ -6523,11 +6542,17 @@ export const orderItems = pgTable(
     sku: text('sku').notNull(),
     description: text('description').notNull(),
     quantity: qty('quantity').notNull(),
+    /** What the buyer asked for, when the shop confirmed less (Milestone 11c); null means quantity. */
+    orderedQuantity: qty('ordered_quantity'),
     unitPrice: money('unit_price').notNull(),
     lineTotal: money('line_total').notNull(),
   },
   (t) => [
     unique('order_items_tenant_id_key').on(t.tenantId, t.id),
+    check(
+      'order_items_ordered_check',
+      sql`${t.orderedQuantity} is null or ${t.orderedQuantity} >= ${t.quantity}`,
+    ),
     unique('order_items_line_key').on(t.orderId, t.lineNo),
     index('order_items_variant_idx').on(t.tenantId, t.variantId),
     index('order_items_listing_idx').on(t.tenantId, t.listingId),
@@ -6547,6 +6572,53 @@ export const orderItems = pgTable(
     check(
       'order_items_amount_check',
       sql`${t.quantity} > 0 and ${t.unitPrice} >= 0 and ${t.lineTotal} = round(${t.quantity} * ${t.unitPrice})`,
+    ),
+  ],
+);
+
+/**
+ * A person invited to order online for a wholesale customer (Milestone 11c, ADR-040). The invitation
+ * is a link with a random token (only its hash is kept); accepting ties the signed-in person to the
+ * customer record. Several buyers per customer; one active business per person and shop.
+ */
+export const wholesaleBuyers = pgTable(
+  'wholesale_buyers',
+  {
+    id: id(),
+    tenantId: tenantRef(),
+    customerId: uuid('customer_id').notNull(),
+    email: text('email').notNull(),
+    userId: uuid('user_id').references(() => users.id),
+    status: text('status').notNull().default('invited'),
+    tokenHash: text('token_hash'),
+    invitedBy: uuid('invited_by').references(() => users.id),
+    invitedAt: timestamp('invited_at', { withTimezone: true }).notNull().defaultNow(),
+    expiresAt: timestamp('expires_at', { withTimezone: true }),
+    acceptedAt: timestamp('accepted_at', { withTimezone: true }),
+    endedAt: timestamp('ended_at', { withTimezone: true }),
+    updatedAt: updatedAt(),
+  },
+  (t) => [
+    unique('wholesale_buyers_tenant_id_key').on(t.tenantId, t.id),
+    unique('wholesale_buyers_token_key').on(t.tokenHash),
+    index('wholesale_buyers_customer_idx').on(t.tenantId, t.customerId),
+    index('wholesale_buyers_user_idx').on(t.userId),
+    uniqueIndex('wholesale_buyers_open_email_key')
+      .on(t.tenantId, t.customerId, sql`lower(${t.email})`)
+      .where(sql`${t.status} in ('invited','active')`),
+    uniqueIndex('wholesale_buyers_active_user_key')
+      .on(t.tenantId, t.userId)
+      .where(sql`${t.status} = 'active'`),
+    tenantFk('wholesale_buyers_customer_fk', [t.tenantId, t.customerId], customers),
+    check(
+      'wholesale_buyers_status_check',
+      sql`${t.status} in ('invited','active','declined','revoked','expired')`,
+    ),
+    check(
+      'wholesale_buyers_state_check',
+      sql`(${t.status} = 'invited') = (${t.tokenHash} is not null and ${t.expiresAt} is not null)
+        and (${t.status} = 'active') <= (${t.userId} is not null and ${t.acceptedAt} is not null)
+        and (${t.status} in ('declined','revoked','expired')) = (${t.endedAt} is not null)`,
     ),
   ],
 );

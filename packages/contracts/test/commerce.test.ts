@@ -2,12 +2,18 @@ import { describe, expect, it } from 'vitest';
 import {
   canMoveOrder,
   cartLine,
+  confirmableQuantities,
+  confirmOrderRequest,
   connectGatewayRequest,
+  creditAvailable,
+  placeOrderRequest,
+  quoteCartRequest,
   createZoneRequest,
   deliveryFee,
   orderLineTotal,
   saleLineInput,
   updateStorefrontSettingsRequest,
+  wholesaleUnitPrice,
   zoneCovers,
 } from '../src/index.js';
 
@@ -73,5 +79,72 @@ describe('commerce rules (ADR-039)', () => {
     const line = { variantId: ID, quantity: 1 };
     expect(saleLineInput.safeParse({ ...line, orderItemId: ID }).success).toBe(true);
     expect(saleLineInput.safeParse({ ...line, orderItemId: ID, serviceBillLineId: ID }).success).toBe(false);
+  });
+});
+
+describe('wholesale rules (ADR-040)', () => {
+  const tiers = [
+    { minQuantity: 1, price: 20000 },
+    { minQuantity: 10, price: 18000 },
+    { minQuantity: 2.5, price: 19000 },
+  ];
+
+  it('takes the highest tier the quantity reaches, else the branch price', () => {
+    expect(wholesaleUnitPrice(tiers, 1, 25000)).toBe(20000);
+    expect(wholesaleUnitPrice(tiers, 2.5, 25000)).toBe(19000);
+    expect(wholesaleUnitPrice(tiers, 9.999, 25000)).toBe(19000);
+    expect(wholesaleUnitPrice(tiers, 10, 25000)).toBe(18000);
+    expect(wholesaleUnitPrice([{ minQuantity: 5, price: 1 }], 4, 25000)).toBe(25000);
+    expect(wholesaleUnitPrice([], 4, 25000)).toBe(25000);
+  });
+
+  it('leaves credit as the limit less what is owed and held, never below zero', () => {
+    expect(
+      creditAvailable({ creditLimit: 300000, creditHold: false, owed: 100000, heldByOrders: 50000 }),
+    ).toBe(150000);
+    expect(creditAvailable({ creditLimit: 300000, creditHold: false, owed: 400000, heldByOrders: 0 })).toBe(
+      0,
+    );
+    expect(creditAvailable({ creditLimit: 300000, creditHold: true, owed: 0, heldByOrders: 0 })).toBeNull();
+    expect(creditAvailable({ creditLimit: null, creditHold: false, owed: 0, heldByOrders: 0 })).toBeNull();
+    expect(creditAvailable({ creditLimit: 0, creditHold: false, owed: 0, heldByOrders: 0 })).toBeNull();
+  });
+
+  it('confirms at most what was ordered, whole heads, and at least one item', () => {
+    const lines = [
+      { id: 'a', kind: 'product' as const, quantity: 12 },
+      { id: 'b', kind: 'livestock' as const, quantity: 6 },
+      { id: 'f', kind: 'fee' as const, quantity: 1 },
+    ];
+    expect(confirmableQuantities(lines, [])).toBeNull();
+    expect(
+      confirmableQuantities(lines, [
+        { id: 'a', quantity: 8 },
+        { id: 'b', quantity: 0 },
+      ]),
+    ).toBeNull();
+    expect(confirmableQuantities(lines, [{ id: 'a', quantity: 13 }])).toMatch(/at most/);
+    expect(confirmableQuantities(lines, [{ id: 'b', quantity: 2.5 }])).toMatch(/whole heads/);
+    expect(confirmableQuantities(lines, [{ id: 'f', quantity: 0 }])).toMatch(/not on this order/);
+    expect(confirmableQuantities(lines, [{ id: 'x', quantity: 1 }])).toMatch(/not on this order/);
+    expect(
+      confirmableQuantities(lines, [
+        { id: 'a', quantity: 0 },
+        { id: 'b', quantity: 0 },
+      ]),
+    ).toMatch(/at least one/);
+    expect(confirmOrderRequest.parse({})).toEqual({ lines: [], note: null });
+  });
+
+  it('allows paying on account only for wholesale orders, and records the channel', () => {
+    const base = { branchId: ID, lines: [{ variantId: ID, quantity: 1 }] };
+    expect(quoteCartRequest.safeParse({ ...base, paymentMode: 'account' }).success).toBe(false);
+    expect(quoteCartRequest.safeParse({ ...base, paymentMode: 'account', wholesale: true }).success).toBe(
+      true,
+    );
+    const order = { ...base, contactName: 'Ben', contactPhone: '+63 917 555 0100', clientUuid: ID };
+    expect(placeOrderRequest.parse(order).channel).toBe('web');
+    expect(placeOrderRequest.parse({ ...order, channel: 'app' }).channel).toBe('app');
+    expect(placeOrderRequest.safeParse({ ...order, paymentMode: 'account' }).success).toBe(false);
   });
 });

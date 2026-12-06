@@ -101,6 +101,9 @@ export const ERROR_CODES = [
   'payment_gateway_error',
   'order_mismatch',
   'order_not_payable',
+  'invitation_invalid',
+  'wholesale_unavailable',
+  'buyer_exists',
   'internal_error',
 ] as const;
 

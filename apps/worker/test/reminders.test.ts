@@ -6,6 +6,7 @@ import {
   ExpoPushSender,
   fireRemindersOnce,
   purgeNotificationsOnce,
+  pushNotificationsOnce,
   type PushMessage,
   type PushResult,
   type PushSender,
@@ -144,6 +145,43 @@ describe('customer reminders', () => {
       sql`select title from user_notifications where user_id = ${user} and kind = 'system'`,
     );
     expect(left.map((r) => r.title)).toEqual(['New']);
+  });
+});
+
+describe('other notifications', () => {
+  it('pushes order and shop notifications once, never reminders, and marks those with no device', async () => {
+    while ((await pushNotificationsOnce(app.db, new FakePush())) > 0);
+    await owner.db.execute(sql`delete from push_devices where user_id = ${user}`);
+    const token = `ExponentPushToken[${randomUUID().replace(/-/g, '').slice(0, 22)}]`;
+    await owner.db.execute(
+      sql`insert into push_devices (user_id, token, platform) values (${user}, ${token}, 'ios')`,
+    );
+    const ids = await owner.db.execute<{ id: string }>(sql`
+      insert into user_notifications (user_id, kind, title, body, data) values
+        (${user}, 'order', 'Order confirmed', 'Reef Shop confirmed WEB-000001.', '{"orderId":"o1","n":1}'),
+        (${user}, 'reminder', 'Feeding', 'Feeding is due', '{}')
+      returning id`);
+    const push = new FakePush();
+    expect(await pushNotificationsOnce(app.db, push)).toBe(1);
+    expect(push.sent).toEqual([
+      {
+        to: token,
+        title: 'Order confirmed',
+        body: 'Reef Shop confirmed WEB-000001.',
+        data: { notificationId: ids[0]!.id, orderId: 'o1' },
+      },
+    ]);
+    expect(await pushNotificationsOnce(app.db, push)).toBe(0);
+
+    await owner.db.execute(sql`delete from push_devices where user_id = ${user}`);
+    await owner.db.execute(sql`
+      insert into user_notifications (user_id, kind, title, body) values (${user}, 'order', 'Ready', 'Ready for pickup')`);
+    const none = new FakePush();
+    expect(await pushNotificationsOnce(app.db, none)).toBe(1);
+    expect(none.sent).toEqual([]);
+    await expect(
+      withUser(app.db, user, (tx) => tx.execute(sql`select * from app_notifications_push_claim(10)`)),
+    ).rejects.toThrow();
   });
 });
 

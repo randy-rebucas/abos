@@ -64,6 +64,7 @@ export default function MyOrdersPage() {
                   </span>
                 </span>
                 <Badge>{ORDER_STATUSES[o.status]}</Badge>
+                {o.wholesale && <Badge tone="brand">Wholesale</Badge>}
                 <span className="w-28 text-right tabular-nums">{formatMoney(o.total, o.currency)}</span>
               </Link>
             </li>

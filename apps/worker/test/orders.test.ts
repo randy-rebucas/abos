@@ -1,7 +1,7 @@
 import { randomBytes, randomUUID } from 'node:crypto';
 import { createDatabase, type DatabaseHandle, withUser } from '@abos/database';
 import { type CheckoutState, GatewayError, type PaymentGateway } from '@abos/payments';
-import { encryptSecret } from '@abos/security';
+import { deriveToken, encryptSecret } from '@abos/security';
 import { sql } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { loadWorkerConfig } from '../src/config.js';
@@ -214,5 +214,56 @@ describe('order emails', () => {
     )!;
     expect(cancelled.text).toContain('cancelled: Sold out');
     expect(cancelled.text).toContain('is being refunded');
+  });
+
+  it('tells a wholesale buyer when the order is sent and when the shop confirms it (ADR-040)', () => {
+    const sent = emailFor(
+      event({ status: 'submitted', paymentMode: 'account', paymentStatus: 'unpaid' }),
+      config,
+    )!;
+    expect(sent.subject).toBe('Web Shop: order WEB-000001 sent');
+    expect(sent.text).toContain('confirms the order');
+    const confirmed = emailFor(
+      event({ status: 'placed', paymentMode: 'account', paymentStatus: 'unpaid', confirmed: true }),
+      config,
+    )!;
+    expect(confirmed.subject).toBe('Web Shop: order WEB-000001 confirmed');
+    expect(confirmed.text).toContain('to be charged to your account');
+    const pay = emailFor(
+      event({ status: 'awaiting_payment', paymentMode: 'online', confirmed: true }),
+      config,
+    )!;
+    expect(pay.subject).toContain('ready to pay');
+    // A retail order awaiting payment has its checkout open already: no email.
+    expect(emailFor(event({ status: 'awaiting_payment', paymentMode: 'online' }), config)).toBeNull();
+    const ready = emailFor(
+      event({ status: 'ready', paymentMode: 'account', paymentStatus: 'unpaid' }),
+      config,
+    )!;
+    expect(ready.text).toContain('charged to your account');
+  });
+
+  it('invites a wholesale buyer with a link that carries a re-derived token', () => {
+    const expiresAt = '2026-12-20T00:00:00.000Z';
+    const mail = emailFor(
+      {
+        id: '2',
+        tenantId: tenant,
+        type: 'wholesale_buyer.invited',
+        payload: {
+          buyerId: 'b1',
+          email: 'ben@example.test',
+          shopName: 'Web Shop',
+          business: 'Fishy Business Co.',
+          inviterName: 'Ana',
+          expiresAt,
+        },
+      },
+      config,
+    )!;
+    expect(mail.to).toBe('ben@example.test');
+    expect(mail.subject).toBe('Web Shop: order online for Fishy Business Co.');
+    const token = deriveToken(config.TOKEN_SECRET, 'buyer_invitation', `b1:${expiresAt}`);
+    expect(mail.text).toContain(`https://shop.example.test/invite/${token}`);
   });
 });

@@ -31,22 +31,29 @@ export default function OrdersPage() {
   const [status, setStatus] = useState('open');
   const [branchId, setBranchId] = useState('');
   const [fulfilment, setFulfilment] = useState('');
+  const [wholesale, setWholesale] = useState('');
   const [text, setText] = useState('');
   const [q, setQ] = useState('');
   useEffect(() => {
     const t = setTimeout(() => setQ(text.trim()), 250);
     return () => clearTimeout(t);
   }, [text]);
-  const list = usePagedList<OrderSummary>('orders', '/orders', { status, branchId, fulfilment, q });
+  const list = usePagedList<OrderSummary>('orders', '/orders', {
+    status,
+    branchId,
+    fulfilment,
+    wholesale,
+    q,
+  });
 
   return (
     <>
       <PageHeader
         title="Online orders"
-        description="Orders from the online store. Prepare them, mark them ready, and hand them over at the till: the sale there prints the invoice and takes the stock."
+        description="Orders from the online store and the customer app. Confirm wholesale orders, prepare them, mark them ready, and hand them over at the till: the sale there prints the invoice and takes the stock."
       />
       <Card>
-        <div className="mb-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+        <div className="mb-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
           <Field label="Status">
             <Select value={status} onChange={(e) => setStatus(e.target.value)}>
               <option value="open">Open (not yet handed over)</option>
@@ -76,6 +83,13 @@ export default function OrdersPage() {
                   {v}
                 </option>
               ))}
+            </Select>
+          </Field>
+          <Field label="Buyer">
+            <Select value={wholesale} onChange={(e) => setWholesale(e.target.value)}>
+              <option value="">All</option>
+              <option value="false">Retail</option>
+              <option value="true">Wholesale</option>
             </Select>
           </Field>
           <Field label="Search">
@@ -113,7 +127,17 @@ export default function OrdersPage() {
                     </Link>
                   </Td>
                   <Td className="whitespace-nowrap">{formatDateTime(o.createdAt)}</Td>
-                  <Td>{o.contactName}</Td>
+                  <Td>
+                    {o.customer ? (
+                      <>
+                        <span className="block">{o.customer.name}</span>
+                        <span className="text-xs text-ink-muted">{o.contactName}</span>
+                      </>
+                    ) : (
+                      o.contactName
+                    )}
+                    {o.wholesale && <Badge tone="brand">Wholesale</Badge>}
+                  </Td>
                   <Td>{o.branch.name}</Td>
                   <Td>{FULFILMENTS[o.fulfilment]}</Td>
                   <Td className="tabular-nums">{formatMoney(o.total, o.currency)}</Td>
@@ -128,7 +152,9 @@ export default function OrdersPage() {
                               ? 'Refunded'
                               : o.paymentMode === 'at_pickup'
                                 ? 'Pay at pickup'
-                                : 'Not paid'
+                                : o.paymentMode === 'account'
+                                  ? 'On account'
+                                  : 'Not paid'
                         }
                       />
                       {o.refundDue && <Badge tone="danger">Refund due</Badge>}

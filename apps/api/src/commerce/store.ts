@@ -7,6 +7,8 @@ import {
   myOrder,
   myOrderSummary,
   myOrdersQuery,
+  myStoreList,
+  type MyStore,
   placeOrderRequest,
   type PlaceOrderResponse,
   quoteCartRequest,
@@ -16,6 +18,8 @@ import {
   type StoreItemDetail,
   storefrontItemKind,
   storeCatalogEntry,
+  storeViewer,
+  type StoreViewer,
   uuid,
 } from '@abos/contracts';
 import type { Tx } from '@abos/database';
@@ -54,9 +58,15 @@ function problemError(quote: CartQuote): AppError {
     ? 'insufficient_stock'
     : codes.includes('not_sold_online')
       ? 'not_sold_online'
-      : codes.some((c) => c.startsWith('zone') || c.startsWith('livestock') || c === 'delivery_unavailable')
-        ? 'delivery_unavailable'
-        : 'validation_failed';
+      : codes.includes('wholesale_unavailable')
+        ? 'wholesale_unavailable'
+        : codes.includes('credit_unavailable')
+          ? 'credit_unavailable'
+          : codes.some(
+                (c) => c.startsWith('zone') || c.startsWith('livestock') || c === 'delivery_unavailable',
+              )
+            ? 'delivery_unavailable'
+            : 'validation_failed';
   return new AppError(code, quote.problems[0]!.message, { problems: quote.problems });
 }
 
@@ -79,14 +89,22 @@ export class StoreService {
     });
   }
 
-  async catalog(slug: string, q: CatalogQuery) {
+  /** Whether the signed-in person may order for a business here, with its credit (ADR-040). */
+  viewerOf(req: AppRequest, slug: string): Promise<StoreViewer> {
+    return this.scope.viewer(req, async (tx) => {
+      const rows = await tx.execute<{ v: unknown }>(sql`select app_store_viewer(${slug}) as v`);
+      return storeViewer.parse(rows[0]!.v);
+    });
+  }
+
+  async catalog(req: AppRequest, slug: string, q: CatalogQuery) {
     const after = q.cursor ? decodeCursor(q.cursor) : null;
-    const rows = await this.scope.anonymous(async (tx) => {
+    const rows = await this.scope.viewer(req, async (tx) => {
       const r = await tx.execute<{ v: unknown }>(sql`
         select app_store_catalog(${slug}, ${q.branchId}::uuid, ${q.kind ?? null}, ${q.categoryId ?? null}::uuid,
           ${q.q ? q.q.replace(/[%_\\]/g, (c) => `\\${c}`) : null},
           ${q.featured === undefined ? null : q.featured === 'true'}, ${after?.n ?? null}, ${after?.i ?? null}::uuid,
-          ${q.limit + 1}) as v`);
+          ${q.limit + 1}, ${q.wholesale === 'true'}) as v`);
       return z.array(catalogRow).parse(r[0]!.v);
     });
     const page = rows.slice(0, q.limit);
@@ -103,14 +121,16 @@ export class StoreService {
   }
 
   async item(
+    req: AppRequest,
     slug: string,
     branchId: string,
     kind: 'product' | 'livestock',
     id: string,
+    wholesale: boolean,
   ): Promise<StoreItemDetail> {
-    const row = await this.scope.anonymous(async (tx) => {
+    const row = await this.scope.viewer(req, async (tx) => {
       const r = await tx.execute<{ v: unknown }>(
-        sql`select app_store_item(${slug}, ${branchId}::uuid, ${kind}, ${id}::uuid) as v`,
+        sql`select app_store_item(${slug}, ${branchId}::uuid, ${kind}, ${id}::uuid, ${wholesale}) as v`,
       );
       return itemRow.parse(r[0]!.v);
     });
@@ -121,8 +141,8 @@ export class StoreService {
     return storeItemDetail.parse({ ...rest, imageUrls: urls });
   }
 
-  quote(slug: string, input: QuoteInput): Promise<CartQuote> {
-    return this.scope.anonymous(async (tx) => {
+  quote(req: AppRequest, slug: string, input: QuoteInput): Promise<CartQuote> {
+    return this.scope.viewer(req, async (tx) => {
       const rows = await tx.execute<{ v: unknown }>(
         sql`select app_store_check(${slug}, ${JSON.stringify(input)}::jsonb, false) as v`,
       );
@@ -269,7 +289,17 @@ export class StoreService {
   one(req: AppRequest, orderId: string): Promise<MyOrder> {
     return this.scope.buyer(req, (tx) => this.myOrder(tx, orderId));
   }
+
+  /** The customer app's linked shops that sell online. */
+  stores(req: AppRequest): Promise<{ items: MyStore[] }> {
+    return this.scope.buyer(req, async (tx) => {
+      const rows = await tx.execute<{ v: unknown }>(sql`select app_my_stores() as v`);
+      return myStoreList.parse({ items: rows[0]!.v });
+    });
+  }
 }
+
+const itemQuery = z.object({ branchId: uuid, wholesale: z.enum(['true', 'false']).optional() });
 
 @Controller('store')
 export class StoreController {
@@ -288,8 +318,16 @@ export class StoreController {
   catalog(
     @Param('slug', new ZodPipe(slugParam)) slug: string,
     @Query(new ZodPipe(catalogQuery)) q: CatalogQuery,
+    @Req() req: AppRequest,
   ) {
-    return this.svc.catalog(slug, q);
+    return this.svc.catalog(req, slug, q);
+  }
+
+  @Public()
+  @RateLimit({ name: 'store-read', limit: 600, windowSeconds: 60, by: 'ip' })
+  @Get(':slug/viewer')
+  viewer(@Param('slug', new ZodPipe(slugParam)) slug: string, @Req() req: AppRequest) {
+    return this.svc.viewerOf(req, slug);
   }
 
   @Public()
@@ -299,9 +337,10 @@ export class StoreController {
     @Param('slug', new ZodPipe(slugParam)) slug: string,
     @Param('kind', new ZodPipe(storefrontItemKind)) kind: 'product' | 'livestock',
     @Param('id', new ZodPipe(uuid)) id: string,
-    @Query('branchId', new ZodPipe(uuid)) branchId: string,
+    @Query(new ZodPipe(itemQuery)) q: z.infer<typeof itemQuery>,
+    @Req() req: AppRequest,
   ) {
-    return this.svc.item(slug, branchId, kind, id);
+    return this.svc.item(req, slug, q.branchId, kind, id, q.wholesale === 'true');
   }
 
   @Public()
@@ -311,8 +350,9 @@ export class StoreController {
   quote(
     @Param('slug', new ZodPipe(slugParam)) slug: string,
     @Body(new ZodPipe(quoteCartRequest)) body: QuoteInput,
+    @Req() req: AppRequest,
   ) {
-    return this.svc.quote(slug, body);
+    return this.svc.quote(req, slug, body);
   }
 
   @RateLimit({ name: 'store-order', limit: 20, windowSeconds: 600, by: 'user' })
@@ -323,6 +363,16 @@ export class StoreController {
     @Req() req: AppRequest,
   ) {
     return this.svc.place(req, slug, body);
+  }
+}
+
+@Controller('me/stores')
+export class MyStoresController {
+  constructor(@Inject(StoreService) private readonly svc: StoreService) {}
+
+  @Get()
+  list(@Req() req: AppRequest) {
+    return this.svc.stores(req);
   }
 }
 

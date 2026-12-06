@@ -3104,6 +3104,7 @@ ROUTES.push(
 
 // Milestone 11b: online store, orders and payments (ADR-039) ------------------------------------------
 const shop = route('commerce', 'ecommerce');
+const wholesaleShop = route('commerce', 'wholesale');
 const SF_READ = ['storefront.manage', 'orders.read', 'orders.manage'] as const;
 const O_READ = ['orders.read', 'orders.manage'] as const;
 const store = (
@@ -3187,9 +3188,16 @@ ROUTES.push(
     response: c.catalogPage,
   }),
   store('get', '/store/{slug}/items/{kind}/{id}', 'One product or livestock listing at a branch', 'public', {
-    query: z.object({ branchId: c.uuid }),
+    query: z.object({ branchId: c.uuid, wholesale: z.enum(['true', 'false']).optional() }),
     response: c.storeItemDetail,
   }),
+  store(
+    'get',
+    '/store/{slug}/viewer',
+    'Whether the signed-in person may order for a business here, and its credit left',
+    'public',
+    { response: c.storeViewer },
+  ),
   store('post', '/store/{slug}/quote', 'Price a cart: lines, fee, total and any problems', 'public', {
     body: c.quoteCartRequest,
     response: c.cartQuote,
@@ -3244,6 +3252,13 @@ ROUTES.push(
     body: c.moveOrderRequest,
     response: c.order,
   }),
+  shop('post', '/orders/{id}/confirm', 'Confirm a submitted wholesale order (quantities may be lowered)', {
+    status: 200,
+    permission: 'orders.manage',
+    idempotent: true,
+    body: c.confirmOrderRequest,
+    response: c.order,
+  }),
   shop('post', '/orders/{id}/tracking', 'Add a tracking note the buyer sees', {
     status: 200,
     permission: 'orders.manage',
@@ -3268,6 +3283,41 @@ ROUTES.push(
       response: c.order,
     },
   ),
+  wholesaleShop('get', '/wholesale-buyers', 'People invited to order online for wholesale customers', {
+    permission: ['wholesale_buyers.manage', 'customers.read'],
+    query: c.wholesaleBuyerQuery,
+    response: page(c.wholesaleBuyer),
+  }),
+  wholesaleShop('post', '/wholesale-buyers', 'Invite someone by email to order for a wholesale customer', {
+    status: 201,
+    permission: 'wholesale_buyers.manage',
+    body: c.inviteBuyerRequest,
+    response: c.wholesaleBuyer,
+  }),
+  wholesaleShop('post', '/wholesale-buyers/{id}/resend', 'Send an open invitation again with a new link', {
+    status: 200,
+    permission: 'wholesale_buyers.manage',
+    response: c.wholesaleBuyer,
+  }),
+  wholesaleShop('post', '/wholesale-buyers/{id}/revoke', 'Remove a buyer or withdraw an invitation', {
+    status: 200,
+    permission: 'wholesale_buyers.manage',
+    response: c.wholesaleBuyer,
+  }),
+  store('get', '/buyer-invitations/{token}', 'What a wholesale buyer invitation link is for', 'public', {
+    response: c.buyerInvitation,
+  }),
+  store(
+    'post',
+    '/buyer-invitations/{token}/accept',
+    'Accept an invitation sent to your confirmed email',
+    'user',
+    { response: z.object({ status: z.string(), slug: z.string().nullable() }) },
+  ),
+  store('post', '/buyer-invitations/{token}/decline', 'Decline an invitation', 'user', {
+    response: z.object({ status: z.string(), slug: z.string().nullable() }),
+  }),
+  store('get', '/me/stores', 'Your linked shops that sell online', 'user', { response: c.myStoreList }),
   shop('get', '/pos/orders', "Online orders waiting at this till's warehouse", {
     permission: 'pos.sell',
     query: c.tillOrderQuery,
@@ -3294,7 +3344,7 @@ export function buildOpenApiDocument() {
       parameters.push(
         name === 'id'
           ? idParam[0]
-          : name === 'slug'
+          : name === 'slug' || name === 'token'
             ? { name, in: 'path', required: true, schema: { type: 'string' } }
             : name === 'kind' && r.path.startsWith('/store')
               ? {

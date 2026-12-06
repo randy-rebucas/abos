@@ -10,12 +10,16 @@ export const password = z.string().min(12, 'Use at least 12 characters').max(128
 
 export const personName = z.string().trim().min(1).max(120);
 
+/** Paths of the storefront site that a business slug (its store address, /{slug}) may not take. */
+export const RESERVED_SLUGS: readonly string[] = ['sign-in', 'sign-up', 'invite', 'app-return', 'api'];
+
 /** Lowercase letters, digits and single hyphens, 3–48 characters. */
 export const slug = z
   .string()
   .trim()
   .toLowerCase()
-  .regex(/^[a-z0-9](?:[a-z0-9]|-(?=[a-z0-9])){2,47}$/, 'Use 3–48 lowercase letters, digits or hyphens');
+  .regex(/^[a-z0-9](?:[a-z0-9]|-(?=[a-z0-9])){2,47}$/, 'Use 3–48 lowercase letters, digits or hyphens')
+  .refine((s) => !RESERVED_SLUGS.includes(s), 'This address is reserved; choose another');
 
 /** Short codes for branches and warehouses, such as MAIN or QC-01. */
 export const code = z
