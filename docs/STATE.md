@@ -4,7 +4,7 @@ Where the build stands, so work can resume in any session. Update this file at t
 
 - **Spec:** [spec/abos-spec.md](spec/abos-spec.md) (verbatim from the owner). Interpretations and gaps: [spec/spec-notes.md](spec/spec-notes.md).
 - **Plan:** [architecture/roadmap.md](architecture/roadmap.md), milestone by milestone.
-- **Last updated:** 2026-12-05, Milestone 9a (care and health assistants) done. Next: Milestone 9b (aquarium consultant and business assistant).
+- **Last updated:** 2026-12-06, Milestone 9b (aquarium consultant and business assistant) done. Next: Milestone 10 (customer ecosystem: mobile app, owned aquariums and share grants).
 
 ## Milestone status
 
@@ -26,7 +26,7 @@ Where the build stands, so work can resume in any session. Update this file at t
 | 8a | AI foundation: gateway, credits, proposals, retrieval, evaluation, compatibility engine | Done (2026-12-05) |
 | 8b | AI identification: photos, identification, batch photo history, worded compatibility explanations, recorded and live evaluation | Done (2026-12-05) |
 | 9a | AI assistants: care and health (chat threads, cited answers, health observation proposals) | Done (2026-12-05) |
-| 9b | AI assistants: aquarium consultant and business assistant | Not started |
+| 9b | AI assistants: aquarium consultant and business assistant | Done (2026-12-06) |
 | 10–13 | See roadmap | Not started |
 
 ## Decisions confirmed
@@ -55,6 +55,7 @@ Where the build stands, so work can resume in any session. Update this file at t
 | 2026-12-05 | D-7: Claude (Anthropic SDK) for language and vision, default model `claude-opus-5-5`, chosen per feature in the control plane; Voyage AI for embeddings (pgvector). AI usage is capped by monthly AI credits per plan (1 credit = US$0.01 of provider cost); add-on credits are a control-plane override. Milestone 8 is split: 8a foundation (gateway, credits, request log, proposals, knowledge retrieval, evaluation runner, rule-based compatibility engine); 8b fish identification and compatibility explanations worded by the model. |
 | 2026-12-05 | Milestone 8b: identification takes up to four photos and no video; photos are kept 90 days (24 hours if unused) and copied into a batch's photo history only on request; species the model names but nobody has published are shown, marked "no published knowledge"; evaluation in two tiers, recorded answers in `pnpm test` and licensed photos against the real model on request (ADR-033). |
 | 2026-12-05 | Milestone 9 is split: 9a chat threads, the care assistant and the health assistant (answers only from published knowledge and the business's documents, with citations); 9b the aquarium consultant (the business's catalog and prices) and the business assistant (read-only report tools). Assistants are for shop staff in web-admin only; customers get them with the mobile app in Milestone 10. Chat threads are deleted 180 days after their last message (the request log keeps cost and tokens, not the text). The health assistant may propose a health observation that a person with `health.record` confirms; it never proposes a treatment, medication or dose. |
+| 2026-12-06 | Milestone 9b: the aquarium consultant suggests only species the business lists (out-of-stock ones marked, not hidden), prices everything from the catalog in code, and checks the stocking with the compatibility rules; its shopping list prints, downloads as CSV and loads into a POS cart that the cashier reviews (the AI writes nothing). The business assistant uses the same plan feature as the other assistants (`ai.assistants`), and each of its read-only tools also needs the permission and plan feature of the report it reads. "Money available after operating expenses" shows both the period's operating profit and the cash position (cash, bank and e-wallet less supplier and expense bills due within 30 days). |
 
 ## Open decisions
 
@@ -709,6 +710,57 @@ Known limits:
 - No customer access (Milestone 10), no aquarium consultant or business assistant (9b), no `/ai/fish-health-assessment` alias, no streaming of answers.
 - The development database had the `ai_proposals_kind_check` constraint patched by hand during development; `pnpm db:reset --yes` gives a clean copy from the migrations.
 
+## Milestone 9b: AI aquarium consultant and business assistant (2026-12-06)
+
+Built (ADR-035; migration 0034 adds `ai_conversations.branch_id` and allows the two new kinds, with a CHECK that only consultant threads name a branch and only care and health threads name a tank or batch):
+
+- **Contracts:**
+  - `consultant.ts`: the model plan schema, `finalizeConsultantPlan` (real C/L lines only, merged, sections forced, no medication, every price, total, stock status and budget difference computed), `withCompatibility`, `consultantCsv`.
+  - `business-assistant.ts`: `BUSINESS_TOOLS` (six tools with permissions, plan features and report links), `validateToolCalls`, result schemas, `formatFigure`, `unsupportedFigures` and `finalizeBusinessAnswer`.
+  - `assistant-threads.ts`: the request and view schemas moved out of `assistants.ts`, now with `branchId`.
+  - New AI features `aquarium_consultant` and `business_assistant` (language, plan feature `ai.assistants`); source kinds `catalog` and `result`.
+- **API** (`apps/api/src/assistants/`):
+  - `threads.ts`: shared thread helpers (`saveTurn`, history, loading, embedding).
+  - `catalog.ts`: catalog sources (60 products, 40 listings, by words in the question; branch price and stock).
+  - `consultant.ts`: `ConsultantService` (prompt `consultant-v1`).
+  - `analytics.ts`: the six tools as SQL under the person's RLS context.
+  - `business.ts`: `BusinessAssistantService` (prompts `business-plan-v1` and `business-v1`).
+  - `assistants.ts` dispatches by kind; consultant and business threads refuse photos, tanks and batches.
+  - `livestock/compatibility.ts` exports `compatibilityIn`, which takes a planned tank.
+  - No new routes: the same `/assistant/conversations` endpoints take `assistant: consultant | business` and `branchId`.
+- **Evaluation:** `evals/consultant-recorded.json` (10) and `evals/business-assistant-recorded.json` (11).
+- **Web-admin:**
+  - `/ai/assistant` offers all four assistants: a branch picker for the consultant, and example questions for the business assistant.
+  - The thread page shows the plan view: compatibility verdict, shopping list by section with stock badges, totals and budget, setup and maintenance. It also shows the business view: statements with result tables and report links.
+  - `/ai/plan/[id]/[messageId]` prints the plan on A4.
+  - "Download CSV" and "Load into POS" (with `pos.sell`) use `lib/pos-draft.ts`. The till loads the draft once, looks every item up and prices it again, and shows a notice to review it.
+
+Checked:
+
+- `pnpm test`: 394 of 396 pass (bridge 5, ai-sdk 11, contracts 12, security 4, database 32, API 318 of 320, worker 12). Neither failure comes from this milestone's code:
+  - `pos-offline` "keeps the electronic journal…" fails because the Docker Postgres clock runs about 1.6 s behind Windows. The test stamps offline sales with the host time, so a sale sorts after the Z reading. It is sensitive to clock skew.
+  - `care` "counts deaths since the start…" failed once and passed when rerun alone.
+  - The identification ordering test also flaked once earlier in the session.
+- New `apps/api/test/consultant-business.test.ts` (7):
+  - Consultant: a plan priced from the catalog (total, budget over, stock statuses) with a not-recommended compatibility verdict; a follow-up.
+  - Consultant refusals: batch 400, invisible branch 404, cashier 403, photos 400.
+  - Business assistant: profitability with an unsupported figure removed; cash, restock and supplier tools.
+  - A technician is offered only the tools it may use.
+  - Another business sees no rows; the cashier gets 403.
+- `pnpm typecheck`, `pnpm depcheck` (no violations), `pnpm ai:evaluate` (all seven suites at 1.000, the new ones 10/10 and 11/11) and `pnpm --filter @abos/web-admin build` pass. `docs/api/openapi.json` regenerated.
+- The web pages were not driven in a browser this session.
+
+Known limits:
+
+- No real model call has been made; the three new prompts are tested only with recorded answers.
+- The consultant's summary, setup and maintenance statements are not checked for figures. Only the business assistant's statements are.
+- Catalog ranking is by words in the question, not by meaning. An item described differently may not be offered.
+- Supplier price comparison uses received unit costs without landed cost.
+- Batch mortality is deaths over heads received in the period.
+- Each business question costs up to two model calls (planner and answer), plus the embedding.
+- The POS draft lives in the browser tab's session storage only.
+- The Docker clock skew makes the e-journal test flaky. Restarting Docker Desktop resyncs the VM clock.
+
 ## Environment facts (checked 2026-12-04)
 
 - To run: see "Commands" in [../CLAUDE.md](../CLAUDE.md). Docker Desktop must be running.
@@ -735,3 +787,4 @@ Known limits:
 | 2026-12-05 | Milestone 8a AI foundation (D-7: Claude with `claude-opus-5-5` by default, Voyage embeddings; monthly AI credits per plan; Milestone 8 split 8a/8b) | Code above, 352 tests pass; commit "Milestone 8a: AI foundation" |
 | 2026-12-05 | Milestone 8b AI identification (up to 4 photos, no video; 90-day photo retention, copy into batch on request; unpublished species marked; recorded plus live evaluation tiers) | Code above, 374 tests pass; commit "Milestone 8b: AI identification" |
 | 2026-12-05 | Milestone 9a care and health assistants (Milestone 9 split 9a/9b; staff only in web-admin; threads deleted after 180 days; health may propose an observation, never a treatment) | Code above, 387 tests pass; commit "Milestone 9a: care and health assistants" |
+| 2026-12-06 | Milestone 9b aquarium consultant and business assistant (shopping list to print, CSV and POS draft; carried species only; ai.assistants plus per-tool permissions; operating profit and cash after bills side by side) | Code above, 394 of 396 tests pass (2 timing flakes, see known limits); commit "Milestone 9b: aquarium consultant and business assistant" |

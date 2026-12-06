@@ -36,6 +36,7 @@ import {
 } from '@/lib/offline-pricing';
 import { claimNumber, enqueue, isOfflineError, refreshTill, releaseNumber } from '@/lib/offline-till';
 import { loadPrinterPrefs, PAYMENT_LABELS, parsePercent, posErrorMessage, usePosAccess } from '@/lib/pos';
+import { takePosDraft } from '@/lib/pos-draft';
 import { useIdempotencyKey } from '@/lib/queries';
 
 interface CartLine {
@@ -321,6 +322,53 @@ export function PosRegister({
     setHighlight(-1);
     searchRef.current?.focus();
   };
+
+  // A cart drafted elsewhere (the aquarium consultant's shopping list, Milestone 9b): each item is
+  // looked up and priced at this till like a search, and the cashier reviews the cart as usual.
+  const [draftNote, setDraftNote] = useState<string | null>(null);
+  const draftLoaded = useRef(false);
+  useEffect(() => {
+    if (!tenantId || offlineMode || draftLoaded.current) return;
+    draftLoaded.current = true;
+    const draft = takePosDraft(tenantId);
+    if (!draft) return;
+    void (async () => {
+      const added: CartLine[] = [];
+      const missing: string[] = [];
+      for (const d of draft.lines) {
+        const item = await fetchItems(d.code)
+          .then((r) =>
+            r.items.find((i) => (d.variantId ? i.variantId === d.variantId : i.listingId === d.listingId)),
+          )
+          .catch(() => undefined);
+        if (!item) {
+          missing.push(d.name);
+          continue;
+        }
+        // Each tracked animal is its own line, as when it is scanned.
+        const copies = item.individualTracking ? Math.min(d.quantity, 50) : 1;
+        for (let n = 0; n < copies; n++)
+          added.push({
+            key: crypto.randomUUID(),
+            item,
+            quantity: item.individualTracking ? '1' : String(d.quantity),
+            discount: null,
+            scPwd: false,
+            batchId: null,
+            tankId: null,
+            itemId: null,
+          });
+      }
+      setLines((cur) => [...cur, ...added]);
+      setDraftNote(
+        `${added.length} ${added.length === 1 ? 'line' : 'lines'} from ${draft.label} added to the cart at this till's prices. Check quantities and stock before taking payment.${
+          missing.length > 0 ? ` Not sold at this till or not found: ${missing.join(', ')}.` : ''
+        }`,
+      );
+    })();
+    // fetchItems is stable for the terminal; the draft loads once per till screen.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [tenantId, offlineMode]);
 
   const onSearchEnter = async () => {
     const term = text.trim();
@@ -916,6 +964,14 @@ export function PosRegister({
           )}
         </div>
 
+        {draftNote && (
+          <Alert kind="info">
+            {draftNote}{' '}
+            <button type="button" className="font-medium underline" onClick={() => setDraftNote(null)}>
+              Dismiss
+            </button>
+          </Alert>
+        )}
         {error && <Alert>{error}</Alert>}
 
         <div className="rounded-lg border border-line bg-surface">

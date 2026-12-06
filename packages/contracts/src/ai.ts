@@ -67,8 +67,22 @@ export const AI_FEATURES = {
   },
   health_assistant: {
     name: 'Health assistant',
-    description: 'Examines signs, photos and water results for possible causes and next observations; never medication',
+    description:
+      'Examines signs, photos and water results for possible causes and next observations; never medication',
     kind: 'vision',
+    entitlement: 'ai.assistants',
+  },
+  aquarium_consultant: {
+    name: 'Aquarium consultant',
+    description:
+      "Plans an aquarium from the business's catalog, prices and stock; prices and the budget are worked out by ABOS",
+    kind: 'language',
+    entitlement: 'ai.assistants',
+  },
+  business_assistant: {
+    name: 'Business assistant',
+    description: 'Chooses fixed read-only reports for a question and words the answer from their figures',
+    kind: 'language',
     entitlement: 'ai.assistants',
   },
 } as const satisfies Record<string, AiFeatureDef>;

@@ -61,6 +61,7 @@ export default function ThreadPage() {
     c.context.batch ? `batch ${c.context.batch.number} (${c.context.batch.listingName})` : null,
     c.context.tank ? `tank ${c.context.tank.code}` : null,
     c.context.species ? c.context.species.scientificName : null,
+    c.context.branch ? `prices at branch ${c.context.branch.code}` : null,
   ].filter(Boolean);
   const photosOf = (i: number) => (c.messages[i - 1]?.role === 'user' ? c.messages[i - 1]!.photos : []);
 
@@ -83,8 +84,11 @@ export default function ThreadPage() {
         }
       />
       <div className="space-y-4">
-        {!c.businessDocuments && (
-          <Alert kind="info">Your own knowledge documents are not part of this plan, so only published ABOS knowledge and your records are used.</Alert>
+        {!c.businessDocuments && c.assistant !== 'business' && (
+          <Alert kind="info">
+            Your own knowledge documents are not part of this plan, so only published ABOS knowledge and your
+            records are used.
+          </Alert>
         )}
         {c.messages.map((m, i) =>
           m.role === 'user' ? (
@@ -94,7 +98,12 @@ export default function ThreadPage() {
                 <div className="mt-2 flex flex-wrap gap-2">
                   {m.photos.map((p, n) =>
                     p.url ? (
-                      <img key={p.id} src={p.url} alt={`Photo ${n + 1}`} className="size-20 rounded-md border border-line object-cover" />
+                      <img
+                        key={p.id}
+                        src={p.url}
+                        alt={`Photo ${n + 1}`}
+                        className="size-20 rounded-md border border-line object-cover"
+                      />
                     ) : (
                       <span key={p.id} className="text-xs text-ink-muted">
                         Photo {n + 1} deleted
@@ -107,16 +116,23 @@ export default function ThreadPage() {
             </div>
           ) : (
             <Card key={m.id}>
-              <AssistantAnswer message={m} photos={photosOf(i)} />
+              <AssistantAnswer message={m} photos={photosOf(i)} conversationId={c.id} />
               {m.proposal && (
                 <div className="mt-3 flex flex-wrap items-center gap-2 rounded-md border border-line p-2 text-sm">
                   <span>A health observation was proposed:</span>
-                  <Link href={`/ai/proposals/${m.proposal.id}`} className="font-medium text-brand-700 hover:underline">
+                  <Link
+                    href={`/ai/proposals/${m.proposal.id}`}
+                    className="font-medium text-brand-700 hover:underline"
+                  >
                     {m.proposal.number}
                   </Link>
-                  <Badge tone={PROPOSAL_STATUS[m.proposal.status].tone}>{PROPOSAL_STATUS[m.proposal.status].label}</Badge>
+                  <Badge tone={PROPOSAL_STATUS[m.proposal.status].tone}>
+                    {PROPOSAL_STATUS[m.proposal.status].label}
+                  </Badge>
                   {m.proposal.status === 'pending' && (
-                    <span className="text-xs text-ink-muted">A person with permission to record health observations confirms it.</span>
+                    <span className="text-xs text-ink-muted">
+                      A person with permission to record health observations confirms it.
+                    </span>
                   )}
                 </div>
               )}
@@ -136,9 +152,15 @@ export default function ThreadPage() {
                   rows={3}
                 />
               </Field>
-              {c.assistant === 'health' && <AssistantPhotos photos={photos} onChange={setPhotos} onError={setError} />}
+              {c.assistant === 'health' && (
+                <AssistantPhotos photos={photos} onChange={setPhotos} onError={setError} />
+              )}
               {error && <Alert>{error}</Alert>}
-              <Button busy={send.isPending} disabled={message.trim().length === 0} onClick={() => send.mutate()}>
+              <Button
+                busy={send.isPending}
+                disabled={message.trim().length === 0}
+                onClick={() => send.mutate()}
+              >
                 Send
               </Button>
             </div>
@@ -162,7 +184,10 @@ function Feedback({ message, queryKey }: { message: AssistantMessage; queryKey: 
   const [error, setError] = useState<string | null>(null);
   const rate = useMutation({
     mutationFn: (rating: 'helpful' | 'not_helpful') =>
-      api(`/ai/requests/${message.aiRequestId}/feedback`, { method: 'POST', body: { rating, comment: null } }),
+      api(`/ai/requests/${message.aiRequestId}/feedback`, {
+        method: 'POST',
+        body: { rating, comment: null },
+      }),
     onSuccess: () => void qc.invalidateQueries({ queryKey }),
     onError: (e) => setError(errorMessage(e)),
   });

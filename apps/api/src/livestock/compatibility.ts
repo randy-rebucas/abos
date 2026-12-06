@@ -135,129 +135,137 @@ export class CompatibilityService {
     );
   }
 
-  async checkIn(
-    tx: Tx,
-    ctx: TenantCtx,
-    input: z.infer<typeof compatibilityRequest>,
-  ): Promise<CompatibilityResult> {
-    const subjects = new Map<string, Built>();
-    const add = async (
-      ref: { speciesId: string | null; listingId: string | null; name?: string },
-      quantity: number | null,
-      inTank: boolean,
-    ) => {
-      let speciesId = ref.speciesId;
-      let name = ref.name ?? null;
-      let listingId: string | null = null;
-      if (!speciesId && ref.listingId) {
-        const l = (
-          await tx.execute<{ id: string; name: string; species_id: string | null }>(sql`
-            select id, name, species_id from species_listings
-            where tenant_id = ${ctx.tenantId}::uuid and id = ${ref.listingId}::uuid`)
-        )[0];
-        if (!l) throw new AppError('not_found', 'Species listing not found.');
-        speciesId = l.species_id;
-        name = name ?? l.name;
-        listingId = l.id;
-      }
-      const key = speciesId ? `species:${speciesId}` : `listing:${listingId}`;
-      const existing = subjects.get(key);
-      if (existing) {
-        const q =
-          existing.subject.quantity === null && quantity === null
-            ? null
-            : (existing.subject.quantity ?? 0) + (quantity ?? 0);
-        existing.subject.quantity = q;
-        existing.view.quantity = q;
-        existing.view.inTank ||= inTank;
-        return;
-      }
-      const sp = speciesId ? await publishedSpecies(tx, speciesId) : null;
-      if (speciesId && !sp) throw new AppError('not_found', 'Species not found.');
-      const label = sp ? (sp.commonNames[0] ?? sp.scientificName) : (name ?? 'Unknown');
-      subjects.set(key, {
-        species: sp,
-        subject: {
-          key,
-          name: label,
-          quantity,
-          facts: sp
-            ? {
-                group: sp.group,
-                waterType: sp.waterType,
-                temperature: sp.temperature,
-                ph: sp.ph,
-                hardness: sp.hardness,
-                salinity: sp.salinity,
-                diet: sp.diet,
-                temperament: sp.temperament,
-                adultSizeCm: sp.adultSizeCm,
-                minTankLiters: sp.minTankLiters,
-                minGroupSize: sp.minGroupSize,
-                reefSafe: sp.reefSafe,
-              }
-            : null,
-        },
-        view: {
-          key,
-          name: label,
-          speciesId: sp?.id ?? null,
-          listingId,
-          scientificName: sp?.scientificName ?? null,
-          version: sp?.version ?? null,
-          group: sp?.group ?? null,
-          waterType: sp?.waterType ?? null,
-          temperament: sp?.temperament ?? null,
-          diet: sp?.diet ?? null,
-          quantity,
-          inTank,
-        },
-      });
-    };
-
-    let tank: CompatibilityResult['tank'] = null;
-    if (input.tankId) {
-      tank = await loadTank(tx, ctx, input.tankId);
-      for (const r of await tankLivestock(tx, ctx, input.tankId)) {
-        await add({ speciesId: r.species_id, listingId: r.listing_id, name: r.name }, r.heads, true);
-      }
-    }
-    for (const item of input.items) {
-      await add(
-        { speciesId: item.speciesId ?? null, listingId: item.listingId ?? null },
-        item.quantity,
-        false,
-      );
-    }
-    const built = [...subjects.values()];
-    if (built.length === 0)
-      throw new AppError('validation_failed', 'The tank is empty: choose species to check.');
-
-    const result = evaluateCompatibility(
-      built.map((b) => b.subject),
-      tank ? { waterType: tank.waterType, volumeLiters: tank.volumeLiters } : null,
-    );
-
-    // Citations for exactly the facts the checks read.
-    const used = new Set<string>();
-    for (const c of [...result.pairs, ...result.subjects].flatMap((r) => r.checks)) {
-      for (const f of c.facts) used.add(`${f.subject}|${f.fact}`);
-    }
-    const citations = built.flatMap((b) =>
-      (b.species?.citations ?? [])
-        .filter((c) => used.has(`${b.subject.key}|${c.fact}`))
-        .map((c) => ({ ...c, subject: b.subject.key })),
-    );
-    return {
-      verdict: result.verdict,
-      subjects: built.map((b) => b.view),
-      tank,
-      pairs: result.pairs,
-      subjectChecks: result.subjects,
-      citations,
-      rules: { ...COMPATIBILITY_RULES },
-    };
+  checkIn(tx: Tx, ctx: TenantCtx, input: z.infer<typeof compatibilityRequest>): Promise<CompatibilityResult> {
+    return compatibilityIn(tx, ctx, input);
   }
+}
+
+/**
+ * The rules on published species knowledge, the business's listings and an existing tank, or a tank
+ * that is only planned (the aquarium consultant, Milestone 9b). Read-only; the caller checks access.
+ */
+export async function compatibilityIn(
+  tx: Tx,
+  ctx: TenantCtx,
+  input: {
+    items: { speciesId?: string; listingId?: string; quantity: number | null }[];
+    tankId: string | null;
+  },
+  planned: { waterType: 'freshwater' | 'brackish' | 'marine'; volumeLiters: number | null } | null = null,
+): Promise<CompatibilityResult> {
+  const subjects = new Map<string, Built>();
+  const add = async (
+    ref: { speciesId: string | null; listingId: string | null; name?: string },
+    quantity: number | null,
+    inTank: boolean,
+  ) => {
+    let speciesId = ref.speciesId;
+    let name = ref.name ?? null;
+    let listingId: string | null = null;
+    if (!speciesId && ref.listingId) {
+      const l = (
+        await tx.execute<{ id: string; name: string; species_id: string | null }>(sql`
+          select id, name, species_id from species_listings
+          where tenant_id = ${ctx.tenantId}::uuid and id = ${ref.listingId}::uuid`)
+      )[0];
+      if (!l) throw new AppError('not_found', 'Species listing not found.');
+      speciesId = l.species_id;
+      name = name ?? l.name;
+      listingId = l.id;
+    }
+    const key = speciesId ? `species:${speciesId}` : `listing:${listingId}`;
+    const existing = subjects.get(key);
+    if (existing) {
+      const q =
+        existing.subject.quantity === null && quantity === null
+          ? null
+          : (existing.subject.quantity ?? 0) + (quantity ?? 0);
+      existing.subject.quantity = q;
+      existing.view.quantity = q;
+      existing.view.inTank ||= inTank;
+      return;
+    }
+    const sp = speciesId ? await publishedSpecies(tx, speciesId) : null;
+    if (speciesId && !sp) throw new AppError('not_found', 'Species not found.');
+    const label = sp ? (sp.commonNames[0] ?? sp.scientificName) : (name ?? 'Unknown');
+    subjects.set(key, {
+      species: sp,
+      subject: {
+        key,
+        name: label,
+        quantity,
+        facts: sp
+          ? {
+              group: sp.group,
+              waterType: sp.waterType,
+              temperature: sp.temperature,
+              ph: sp.ph,
+              hardness: sp.hardness,
+              salinity: sp.salinity,
+              diet: sp.diet,
+              temperament: sp.temperament,
+              adultSizeCm: sp.adultSizeCm,
+              minTankLiters: sp.minTankLiters,
+              minGroupSize: sp.minGroupSize,
+              reefSafe: sp.reefSafe,
+            }
+          : null,
+      },
+      view: {
+        key,
+        name: label,
+        speciesId: sp?.id ?? null,
+        listingId,
+        scientificName: sp?.scientificName ?? null,
+        version: sp?.version ?? null,
+        group: sp?.group ?? null,
+        waterType: sp?.waterType ?? null,
+        temperament: sp?.temperament ?? null,
+        diet: sp?.diet ?? null,
+        quantity,
+        inTank,
+      },
+    });
+  };
+
+  let tank: CompatibilityResult['tank'] = null;
+  if (input.tankId) {
+    tank = await loadTank(tx, ctx, input.tankId);
+    for (const r of await tankLivestock(tx, ctx, input.tankId)) {
+      await add({ speciesId: r.species_id, listingId: r.listing_id, name: r.name }, r.heads, true);
+    }
+  }
+  for (const item of input.items) {
+    await add({ speciesId: item.speciesId ?? null, listingId: item.listingId ?? null }, item.quantity, false);
+  }
+  const built = [...subjects.values()];
+  if (built.length === 0)
+    throw new AppError('validation_failed', 'The tank is empty: choose species to check.');
+
+  const result = evaluateCompatibility(
+    built.map((b) => b.subject),
+    tank ? { waterType: tank.waterType, volumeLiters: tank.volumeLiters } : planned,
+  );
+
+  // Citations for exactly the facts the checks read.
+  const used = new Set<string>();
+  for (const c of [...result.pairs, ...result.subjects].flatMap((r) => r.checks)) {
+    for (const f of c.facts) used.add(`${f.subject}|${f.fact}`);
+  }
+  const citations = built.flatMap((b) =>
+    (b.species?.citations ?? [])
+      .filter((c) => used.has(`${b.subject.key}|${c.fact}`))
+      .map((c) => ({ ...c, subject: b.subject.key })),
+  );
+  return {
+    verdict: result.verdict,
+    subjects: built.map((b) => b.view),
+    tank,
+    pairs: result.pairs,
+    subjectChecks: result.subjects,
+    citations,
+    rules: { ...COMPATIBILITY_RULES },
+  };
 }
 
 const CHECK_PERMISSIONS = ['livestock.read', 'livestock.manage', 'tanks.read'] as const;

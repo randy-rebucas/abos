@@ -39,9 +39,10 @@ import { useLivestockAccess, useTanks } from '@/lib/livestock';
 type Page = { items: ConversationSummary[]; nextCursor: string | null };
 
 /**
- * The care and health assistants (spec §4.2, §4.5): ask a question, optionally about a tank, batch
- * or species. Answers come only from published knowledge, the business's documents and records,
- * with every statement citing its sources; ABOS never gives medication advice.
+ * The assistants (spec §4.2, §4.4, §4.5, §4.6): care and health questions, optionally about a tank,
+ * batch or species; the aquarium consultant, which plans from the business's catalog; and the
+ * business assistant, which reads fixed reports. Every statement cites its sources; prices, totals
+ * and report figures come from ABOS, not the model; ABOS never gives medication advice.
  */
 export default function AssistantPage() {
   return (
@@ -64,7 +65,7 @@ function Assistant() {
     <>
       <PageHeader
         title="AI assistant"
-        description="Care and health questions, answered from published knowledge and your own records, with the sources of every statement. It never recommends medication or doses."
+        description="Care and health questions, aquarium plans from your catalog, and questions about the business, answered from published knowledge, your records and fixed reports, with the sources of every statement. It never recommends medication or doses."
       />
       <div className="grid gap-6 lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
         <NewQuestion />
@@ -86,7 +87,14 @@ function Assistant() {
                     {c.title}
                   </Link>
                   <div className="mt-0.5 flex flex-wrap items-center gap-2 text-xs text-ink-muted">
-                    <Badge tone={c.assistant === 'health' ? 'warn' : 'brand'}>{ASSISTANTS[c.assistant].name}</Badge>
+                    <Badge
+                      tone={
+                        c.assistant === 'health' ? 'warn' : c.assistant === 'business' ? 'neutral' : 'brand'
+                      }
+                    >
+                      {ASSISTANTS[c.assistant].name}
+                    </Badge>
+                    {c.context.branch && <span>Branch {c.context.branch.code}</span>}
                     {c.context.batch && <span>Batch {c.context.batch.number}</span>}
                     {c.context.tank && <span>Tank {c.context.tank.code}</span>}
                     {c.context.species && <span className="italic">{c.context.species.scientificName}</span>}
@@ -98,7 +106,11 @@ function Assistant() {
           )}
           {list.hasNextPage && (
             <div className="mt-3">
-              <Button variant="secondary" busy={list.isFetchingNextPage} onClick={() => void list.fetchNextPage()}>
+              <Button
+                variant="secondary"
+                busy={list.isFetchingNextPage}
+                onClick={() => void list.fetchNextPage()}
+              >
                 Load more
               </Button>
             </div>
@@ -112,12 +124,17 @@ function Assistant() {
 function NewQuestion() {
   const params = useSearchParams();
   const router = useRouter();
-  const tenantId = useAuth().tenant?.tenant.id;
+  const auth = useAuth();
+  const tenantId = auth.tenant?.tenant.id;
+  const branches = auth.tenant?.branches ?? [];
   const access = useLivestockAccess();
   const tanks = useTanks(undefined, access.tanks);
+  const asked = params.get('assistant');
   const [assistant, setAssistant] = useState<AssistantKind>(
-    params.get('assistant') === 'health' ? 'health' : 'care',
+    asked === 'health' || asked === 'consultant' || asked === 'business' ? asked : 'care',
   );
+  const aquatic = assistant === 'care' || assistant === 'health';
+  const [branchId, setBranchId] = useState(auth.branchId ?? branches[0]?.id ?? '');
   const [tankId, setTankId] = useState(params.get('tank') ?? '');
   const [batch, setBatch] = useState<{ id: string; label: string } | null>(
     params.get('batch') ? { id: params.get('batch')!, label: 'the chosen batch' } : null,
@@ -138,8 +155,9 @@ function NewQuestion() {
         method: 'POST',
         body: {
           assistant,
-          tankId: tankId || null,
-          batchId: batch?.id ?? null,
+          tankId: aquatic ? tankId || null : null,
+          batchId: aquatic ? (batch?.id ?? null) : null,
+          branchId: assistant === 'consultant' ? branchId || null : null,
           speciesId: assistant === 'care' ? (species?.id ?? null) : null,
           message: message.trim(),
           photoIds: assistant === 'health' ? photos.map((p) => p.id) : [],
@@ -153,7 +171,7 @@ function NewQuestion() {
     <Card title="Ask a question">
       <div className="space-y-4">
         <div className="grid gap-2 sm:grid-cols-2" role="radiogroup" aria-label="Assistant">
-          {(['care', 'health'] as const).map((k) => (
+          {(['care', 'health', 'consultant', 'business'] as const).map((k) => (
             <button
               key={k}
               type="button"
@@ -170,7 +188,29 @@ function NewQuestion() {
           ))}
         </div>
 
-        <div className="grid gap-4 md:grid-cols-2">
+        {assistant === 'consultant' && branches.length > 0 && (
+          <Field
+            label="Branch for prices and stock"
+            hint="The plan uses this branch's prices and stock; items not in stock are marked, not hidden."
+          >
+            <Select value={branchId} onChange={(e) => setBranchId(e.target.value)}>
+              {branches.map((b) => (
+                <option key={b.id} value={b.id}>
+                  {b.code} · {b.name}
+                </option>
+              ))}
+            </Select>
+          </Field>
+        )}
+        {assistant === 'business' && (
+          <p className="text-xs text-ink-muted">
+            Answers come from fixed reports you are allowed to read (sales by species, mortality, restock,
+            supplier prices, receivables, cash after bills due). Every figure is shown with the report it came
+            from.
+          </p>
+        )}
+
+        <div className={`grid gap-4 md:grid-cols-2 ${aquatic ? '' : 'hidden'}`}>
           {access.tanks && (
             <Field label="Tank (optional)" hint="Its water readings and safe ranges are used.">
               <Select value={tankId} onChange={(e) => setTankId(e.target.value)}>
@@ -225,7 +265,7 @@ function NewQuestion() {
             </Field>
           )}
         </div>
-        {access.read && (
+        {access.read && aquatic && (
           <div className="space-y-1.5">
             <span className="text-sm font-medium">Batch (optional)</span>
             <p className="text-xs text-ink-muted">
@@ -242,11 +282,21 @@ function NewQuestion() {
         )}
 
         <Field
-          label={assistant === 'health' ? 'What do you see?' : 'Your question'}
+          label={
+            assistant === 'health'
+              ? 'What do you see?'
+              : assistant === 'consultant'
+                ? 'What would you like to set up?'
+                : 'Your question'
+          }
           hint={
             assistant === 'health'
               ? 'Signs, how many animals, since when, and any changes to the tank.'
-              : 'For example: what temperature and tank size does this species need?'
+              : assistant === 'consultant'
+                ? 'For example: a 120-litre community planted tank for a beginner, budget 8,000.'
+                : assistant === 'business'
+                  ? 'For example: which species made the most profit last month? Which suppliers sell this filter cheapest? How much money is left after bills due this month?'
+                  : 'For example: what temperature and tank size does this species need?'
           }
         >
           <Textarea
@@ -261,8 +311,8 @@ function NewQuestion() {
           <div className="space-y-1.5">
             <span className="text-sm font-medium">Photos (optional)</span>
             <p className="text-xs text-ink-muted">
-              Clear photos of the affected animals. Location and camera details are removed. Photos alone cannot confirm a
-              cause.
+              Clear photos of the affected animals. Location and camera details are removed. Photos alone
+              cannot confirm a cause.
             </p>
             <AssistantPhotos photos={photos} onChange={setPhotos} onError={setError} />
           </div>
@@ -275,7 +325,8 @@ function NewQuestion() {
           </Button>
           <p className="mt-2 text-xs text-ink-muted">
             Uses AI credits from this month’s allowance. Answers are suggestions to check, never a diagnosis
-            {` (thread kept until ${formatDate(new Date(Date.now() + CONVERSATION_RETENTION_DAYS * 86_400_000).toISOString())} unless you add to it)`}.
+            {` (thread kept until ${formatDate(new Date(Date.now() + CONVERSATION_RETENTION_DAYS * 86_400_000).toISOString())} unless you add to it)`}
+            .
           </p>
         </div>
       </div>

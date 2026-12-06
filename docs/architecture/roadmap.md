@@ -277,3 +277,20 @@ Decisions confirmed with the owner on 2026-12-05: Milestone 9 split into 9a (car
 - The assistants are their own module (`assistants`), not part of `ai`; `ai` may import the observations service only to confirm observation proposals.
 - The spec route `POST /ai/fish-health-assessment` is not built; the health assistant is a thread under `/assistant/conversations`.
 - Health possibilities use the model's general knowledge and must cite the evidence they rest on; no treatment information is shown at all.
+
+## Milestone 9b: AI aquarium consultant and business assistant (done 2026-12-06)
+
+Built as planned with the changes below; see ADR-035 and the Milestone 9b section of [../STATE.md](../STATE.md).
+
+Decisions confirmed with the owner on 2026-12-06: the shopping list prints, downloads as CSV and loads into a POS cart that the cashier reviews; only species the business lists, out-of-stock ones marked; both assistants under the `ai.assistants` plan feature, each business tool also needing its report's permission and plan feature; "money after operating expenses" shows operating profit and the cash position side by side.
+
+1. **Aquarium consultant:** a thread with an optional branch; plans from the business's catalog products and species listings, with prices, totals, stock status and budget worked out in code, and the compatibility rules run on the planned livestock and tank.
+2. **Shopping list:** print, CSV and "Load into POS" (a draft cart the till prices again; nothing is written by the AI).
+3. **Business assistant:** six fixed read-only tools chosen by a planner call, filtered by permission and plan feature, run under RLS; answers whose figures must appear in the results they cite, shown with the result tables and report links.
+4. **Evaluation:** recorded suites for both.
+5. **Web-admin:** the assistant page offers all four assistants; plan and result views; print page for plans; draft loading in the till.
+
+### What changed from this plan
+
+- The spec's tool names are grouped into six tools (`species_profitability`, `batch_mortality`, `restock_candidates`, `supplier_prices`, `receivables_aging`, `cash_after_expenses`); they query the ledgers directly, as the reports do, rather than separate read models.
+- The consultant uses the shared compatibility check (`livestock/compatibility.ts`), which now accepts a planned tank in place of a real one.

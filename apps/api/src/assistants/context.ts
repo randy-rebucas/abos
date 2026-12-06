@@ -18,6 +18,8 @@ export interface ThreadContext {
   tank: { id: string; code: string; name: string } | null;
   batch: { id: string; number: string; listingName: string } | null;
   species: { id: string; scientificName: string; commonName: string | null } | null;
+  /** The branch whose prices and stock the consultant uses (Milestone 9b). */
+  branch: { id: string; code: string; name: string } | null;
 }
 
 /** A source before it is numbered; `water` marks water records (environment statements cite one). */
@@ -45,8 +47,13 @@ async function feature(tx: Tx, key: string): Promise<boolean> {
 export async function resolveContext(
   tx: Tx,
   ctx: TenantCtx,
-  ids: { tankId: string | null; batchId: string | null; speciesId: string | null },
+  ids: { tankId: string | null; batchId: string | null; speciesId: string | null; branchId?: string | null },
 ): Promise<ThreadContext> {
+  let branch: ThreadContext['branch'] = null;
+  if (ids.branchId) {
+    branch = await loadBranch(tx, ctx, ids.branchId);
+    if (!branch) throw new AppError('not_found', 'Branch not found.');
+  }
   let tank: ThreadContext['tank'] = null;
   if (ids.tankId) {
     tank =
@@ -80,14 +87,30 @@ export async function resolveContext(
     if (!r) throw new AppError('not_found', 'Species not found in published knowledge.');
     species = { id: r.id, scientificName: r.scientific_name, commonName: r.common };
   }
-  return { tank, batch, species };
+  return { tank, batch, species, branch };
+}
+
+/** A branch the caller may see (RLS and branch access), or null. */
+async function loadBranch(tx: Tx, ctx: TenantCtx, id: string): Promise<ThreadContext['branch']> {
+  return (
+    (
+      await tx.execute<{ id: string; code: string; name: string }>(sql`
+        select id, code, name from branches
+        where tenant_id = ${ctx.tenantId}::uuid and id = ${id}::uuid and app_branch_visible(id)`)
+    )[0] ?? null
+  );
 }
 
 /** A saved thread's context, as it is now (a tank or batch is never deleted; a species may be unpublished). */
 export async function loadContext(
   tx: Tx,
   ctx: TenantCtx,
-  row: { tank_id: string | null; batch_id: string | null; species_id: string | null },
+  row: {
+    tank_id: string | null;
+    batch_id: string | null;
+    species_id: string | null;
+    branch_id?: string | null;
+  },
 ): Promise<ThreadContext> {
   const tank = row.tank_id
     ? ((
@@ -119,6 +142,7 @@ export async function loadContext(
     tank,
     batch: b ? { id: b.id, number: b.number, listingName: b.listing_name } : null,
     species,
+    branch: row.branch_id ? await loadBranch(tx, ctx, row.branch_id) : null,
   };
 }
 
@@ -180,7 +204,8 @@ export async function recordSources(
 ): Promise<DraftSource[]> {
   const out: DraftSource[] = [];
   const canLivestock = await has(tx, ['livestock.read', 'livestock.manage']);
-  const canTanks = (await feature(tx, 'tanks')) && (await has(tx, ['tanks.read', 'tanks.manage', 'tanks.maintain']));
+  const canTanks =
+    (await feature(tx, 'tanks')) && (await has(tx, ['tanks.read', 'tanks.manage', 'tanks.maintain']));
   const canHealth =
     (await feature(tx, 'health')) && (await has(tx, ['health.read', 'health.record', 'health.treat']));
 
@@ -252,7 +277,9 @@ export async function recordSources(
             `${t.water_type}`,
             t.volume_liters ? `${Number(t.volume_liters)} litres` : 'volume not recorded',
             `status ${t.status}`,
-            stock.length > 0 ? `livestock now: ${stock.map((s) => `${s.name} (${s.heads})`).join(', ')}` : 'no livestock now',
+            stock.length > 0
+              ? `livestock now: ${stock.map((s) => `${s.name} (${s.heads})`).join(', ')}`
+              : 'no livestock now',
           ].join('; '),
           { type: 'tank', id: c.tank.id },
         ),

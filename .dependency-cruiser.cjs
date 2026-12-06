@@ -62,7 +62,7 @@ module.exports = {
     {
       name: 'assistants-use-the-runner-and-proposals',
       comment:
-        'The care and health assistants (Milestone 9a, ADR-034) call models through the runner and propose through ai_proposals; nothing else in ai is theirs to use.',
+        'The assistants (Milestones 9a and 9b, ADR-034, ADR-035) call models through the runner and propose through ai_proposals; nothing else in ai is theirs to use.',
       severity: 'error',
       from: { path: '^apps/api/src/assistants' },
       to: { path: '^apps/api/src/ai', pathNot: '^apps/api/src/ai/(runner|proposals)\\.ts$' },
@@ -70,11 +70,12 @@ module.exports = {
     {
       name: 'assistants-only-read',
       comment:
-        'Assistants read records (knowledge retrieval, the tank water view, SQL under RLS) and never call services that change business data; their one change, a health observation, is a proposal a person confirms.',
+        'Assistants read records (knowledge retrieval, the tank water view, the compatibility rules, fixed analytics SQL under RLS) and never call services that change business data; their one change, a health observation, is a proposal a person confirms.',
       severity: 'error',
       from: { path: '^apps/api/src/assistants' },
       to: {
         path: '^apps/api/src/(identity|tenancy|access|billing|catalog|platform|inventory|procurement|imports|pos|crm|finance|livestock|aquatic-health|breeding)',
+        pathNot: '^apps/api/src/livestock/compatibility\\.ts$',
       },
     },
     {

@@ -54,6 +54,8 @@ import { KnowledgeDocumentsController, KnowledgeDocumentsService } from './knowl
 import { CompatibilityController, CompatibilityService } from './livestock/compatibility.js';
 import { IdentificationController, IdentificationService } from './livestock/identification.js';
 import { AssistantsController, AssistantsService } from './assistants/assistants.js';
+import { BusinessAssistantService } from './assistants/business.js';
+import { ConsultantService } from './assistants/consultant.js';
 import { LivestockPhotosController, LivestockPhotosService } from './livestock/photos.js';
 import { PlatformAiController, PlatformAiService } from './platform/ai.js';
 import { AdjustmentsController, AdjustmentsService } from './inventory/adjustments.js';
@@ -278,6 +280,8 @@ class AppModule {
         CompatibilityService,
         IdentificationService,
         AssistantsService,
+        ConsultantService,
+        BusinessAssistantService,
         LivestockPhotosService,
         PlatformAiService,
         // Order matters: authentication first, then rate limits (which key on the user).

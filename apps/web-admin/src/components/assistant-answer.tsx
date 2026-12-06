@@ -17,6 +17,7 @@ import Link from 'next/link';
 import { useState } from 'react';
 import { aiErrorMessage } from '@/lib/ai';
 import { upload } from '@/lib/api';
+import { BusinessView, ConsultantView } from './assistant-plans';
 import { Alert, Badge } from './ui';
 
 /** Where a source's record lives in the app, if anywhere. */
@@ -32,6 +33,10 @@ function sourceHref(s: AssistantSource): string | null {
       return `/species/${s.link.id}`;
     case 'observation':
       return '/care/observations';
+    case 'listing':
+      return `/livestock/listings/${s.link.id}`;
+    case 'product':
+      return null;
   }
 }
 
@@ -78,7 +83,9 @@ function CareView({ a, anchor }: { a: CareAnswer; anchor: string }) {
       )}
       {a.missingKnowledge.length > 0 && (
         <div>
-          <p className="text-xs font-medium uppercase tracking-wide text-ink-muted">Not in published knowledge</p>
+          <p className="text-xs font-medium uppercase tracking-wide text-ink-muted">
+            Not in published knowledge
+          </p>
           <ul className="mt-1 list-disc space-y-0.5 pl-5 text-sm">
             {a.missingKnowledge.map((m, i) => (
               <li key={i}>{m}</li>
@@ -142,7 +149,9 @@ function HealthView({ a, anchor }: { a: HealthAssessment; anchor: string }) {
       )}
       {a.nextObservations.length > 0 && (
         <div>
-          <p className="text-xs font-medium uppercase tracking-wide text-ink-muted">Next observations and tests</p>
+          <p className="text-xs font-medium uppercase tracking-wide text-ink-muted">
+            Next observations and tests
+          </p>
           <ul className="mt-1 list-disc space-y-0.5 pl-5 text-sm">
             {a.nextObservations.map((n, i) => (
               <li key={i}>{n}</li>
@@ -165,15 +174,26 @@ function HealthView({ a, anchor }: { a: HealthAssessment; anchor: string }) {
   );
 }
 
-function Sources({ sources, anchor, photos }: { sources: AssistantSource[]; anchor: string; photos: AiPhoto[] }) {
+function Sources({
+  sources,
+  anchor,
+  photos,
+}: {
+  sources: AssistantSource[];
+  anchor: string;
+  photos: AiPhoto[];
+}) {
   const [open, setOpen] = useState(false);
-  const shown = sources.filter((s) => s.kind !== 'question');
+  // Report results are shown as tables with the answer; the question is the person's own words.
+  const shown = sources.filter((s) => s.kind !== 'question' && s.kind !== 'result');
   if (shown.length === 0) return null;
   return (
-    <details className="mt-3 text-xs" open={open} onToggle={(e) => setOpen((e.target as HTMLDetailsElement).open)}>
-      <summary className="cursor-pointer text-ink-muted hover:text-ink">
-        Sources ({shown.length})
-      </summary>
+    <details
+      className="mt-3 text-xs"
+      open={open}
+      onToggle={(e) => setOpen((e.target as HTMLDetailsElement).open)}
+    >
+      <summary className="cursor-pointer text-ink-muted hover:text-ink">Sources ({shown.length})</summary>
       <ol className="mt-2 space-y-2">
         {shown.map((s) => {
           const href = sourceHref(s);
@@ -191,13 +211,20 @@ function Sources({ sources, anchor, photos }: { sources: AssistantSource[]; anch
                 )}
                 {s.kind === 'knowledge' && (
                   <Badge tone={s.scope === 'global' ? 'brand' : 'neutral'}>
-                    {s.scope === 'global' ? `Published knowledge v${s.version}` : `Your document v${s.version}`}
+                    {s.scope === 'global'
+                      ? `Published knowledge v${s.version}`
+                      : `Your document v${s.version}`}
                   </Badge>
                 )}
                 {s.kind === 'record' && <Badge>Your records</Badge>}
+                {s.kind === 'catalog' && <Badge>Your catalog</Badge>}
               </div>
               {photo?.url && (
-                <img src={photo.url} alt={s.title} className="mt-2 size-24 rounded-md border border-line object-cover" />
+                <img
+                  src={photo.url}
+                  alt={s.title}
+                  className="mt-2 size-24 rounded-md border border-line object-cover"
+                />
               )}
               {s.detail && <p className="mt-1 whitespace-pre-line text-ink-muted">{s.detail}</p>}
               {s.references.length > 0 && (
@@ -207,7 +234,12 @@ function Sources({ sources, anchor, photos }: { sources: AssistantSource[]; anch
                     <span key={i}>
                       {i > 0 && '; '}
                       {r.url ? (
-                        <a href={r.url} target="_blank" rel="noreferrer noopener" className="text-brand-700 hover:underline">
+                        <a
+                          href={r.url}
+                          target="_blank"
+                          rel="noreferrer noopener"
+                          className="text-brand-700 hover:underline"
+                        >
                           {r.title}
                         </a>
                       ) : (
@@ -226,15 +258,29 @@ function Sources({ sources, anchor, photos }: { sources: AssistantSource[]; anch
 }
 
 /** One answer with its notices, citations and sources. `photos` are the question's photos. */
-export function AssistantAnswer({ message, photos }: { message: AssistantMessage; photos: AiPhoto[] }) {
+export function AssistantAnswer({
+  message,
+  photos,
+  conversationId,
+}: {
+  message: AssistantMessage;
+  photos: AiPhoto[];
+  conversationId: string;
+}) {
   const anchor = `m-${message.id.slice(-8)}`;
-  if (!message.answer) return null;
+  const cite = (ids: string[]) => <Cite ids={ids} anchor={anchor} />;
+  const a = message.answer;
+  if (!a) return null;
   return (
     <div>
-      {message.answer.kind === 'care' ? (
-        <CareView a={message.answer} anchor={anchor} />
+      {a.kind === 'care' ? (
+        <CareView a={a} anchor={anchor} />
+      ) : a.kind === 'health' ? (
+        <HealthView a={a} anchor={anchor} />
+      ) : a.kind === 'consultant' ? (
+        <ConsultantView plan={a} cite={cite} conversationId={conversationId} messageId={message.id} />
       ) : (
-        <HealthView a={message.answer} anchor={anchor} />
+        <BusinessView a={a} cite={cite} anchor={anchor} />
       )}
       <Sources sources={message.sources} anchor={anchor} photos={photos} />
     </div>
@@ -256,7 +302,8 @@ export function AssistantPhotos({
   const add = async (files: File[]) => {
     onError(null);
     const room = IDENTIFY_MAX_PHOTOS - photos.length - uploading;
-    if (files.length > room) onError(`Up to ${IDENTIFY_MAX_PHOTOS} photos per question; the extra photos were left out.`);
+    if (files.length > room)
+      onError(`Up to ${IDENTIFY_MAX_PHOTOS} photos per question; the extra photos were left out.`);
     const chosen = files.slice(0, Math.max(0, room));
     setUploading((n) => n + chosen.length);
     const added: AiPhoto[] = [];
@@ -282,7 +329,11 @@ export function AssistantPhotos({
       {photos.map((p, i) => (
         <figure key={p.id} className="relative">
           {p.url ? (
-            <img src={p.url} alt={`Photo ${i + 1}`} className="size-20 rounded-md border border-line object-cover" />
+            <img
+              src={p.url}
+              alt={`Photo ${i + 1}`}
+              className="size-20 rounded-md border border-line object-cover"
+            />
           ) : (
             <div className="flex size-20 items-center justify-center rounded-md border border-line bg-canvas text-xs text-ink-muted">
               Photo {i + 1}

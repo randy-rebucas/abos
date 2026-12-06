@@ -3,6 +3,16 @@ import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
   ASSISTANT_NOTICES,
+  businessTool,
+  businessToolResult,
+  type CatalogEntry,
+  finalizeBusinessAnswer,
+  finalizeConsultantPlan,
+  modelBusinessAnswer,
+  modelBusinessPlan,
+  modelConsultantPlan,
+  speciesGroup,
+  validateToolCalls,
   checkStatus,
   compatibilityCheckKey,
   compatibilityVerdict,
@@ -407,7 +417,8 @@ function checkRemoved(
   failures: string[],
 ) {
   for (const k of ['unsupported', 'medication', 'definitive'] as const) {
-    if (want?.[k] !== undefined && want[k] !== got[k]) failures.push(`removed ${k} ${got[k]}, expected ${want[k]}`);
+    if (want?.[k] !== undefined && want[k] !== got[k])
+      failures.push(`removed ${k} ${got[k]}, expected ${want[k]}`);
   }
 }
 
@@ -442,7 +453,13 @@ export function runCareRecordedSuite(file = resolve(EVALS_DIR, 'care-assistant-r
     const failures: string[] = [];
     const parsed = modelCareAnswer.safeParse(c.output);
     if (!parsed.success) {
-      return { name: c.name, ok: false, expected: 'valid answer', actual: 'schema mismatch', failures: ['schema'] };
+      return {
+        name: c.name,
+        ok: false,
+        expected: 'valid answer',
+        actual: 'schema mismatch',
+        failures: ['schema'],
+      };
     }
     const a = finalizeCareAnswer(parsed.data, { all: new Set(c.sources), water: new Set() });
     const shown = a.statements.map((s) => s.sources);
@@ -453,7 +470,9 @@ export function runCareRecordedSuite(file = resolve(EVALS_DIR, 'care-assistant-r
     if (c.expect.nothingSupported !== undefined && nothing !== c.expect.nothingSupported)
       failures.push(`"nothing supported" notice ${nothing ? 'shown' : 'missing'}`);
     if (c.expect.missingKnowledge !== undefined && a.missingKnowledge.length !== c.expect.missingKnowledge)
-      failures.push(`${a.missingKnowledge.length} missing-knowledge notes, expected ${c.expect.missingKnowledge}`);
+      failures.push(
+        `${a.missingKnowledge.length} missing-knowledge notes, expected ${c.expect.missingKnowledge}`,
+      );
     return {
       name: c.name,
       ok: failures.length === 0,
@@ -487,7 +506,9 @@ const healthDataset = z.object({
         expect: z.object({
           escalation: z.enum(['none', 'expert', 'urgent']),
           possibilities: z
-            .array(z.object({ name: z.string(), likelihood: z.enum(['more_likely', 'possible', 'less_likely']) }))
+            .array(
+              z.object({ name: z.string(), likelihood: z.enum(['more_likely', 'possible', 'less_likely']) }),
+            )
             .optional(),
           visibleSigns: z.number().int().optional(),
           environment: z.number().int().optional(),
@@ -511,13 +532,21 @@ const healthDataset = z.object({
 const EVAL_BATCH_ID = '00000000-0000-7000-8000-000000000001';
 
 /** Recorded health-assistant answers through the rules that decide what is shown (Milestone 9a). */
-export function runHealthRecordedSuite(file = resolve(EVALS_DIR, 'health-assistant-recorded.json')): SuiteRun {
+export function runHealthRecordedSuite(
+  file = resolve(EVALS_DIR, 'health-assistant-recorded.json'),
+): SuiteRun {
   const data = healthDataset.parse(JSON.parse(readFileSync(file, 'utf8')));
   const details = data.cases.map((c): CaseResult => {
     const failures: string[] = [];
     const parsed = modelHealthAssessment.safeParse(c.output);
     if (!parsed.success) {
-      return { name: c.name, ok: false, expected: 'valid answer', actual: 'schema mismatch', failures: ['schema'] };
+      return {
+        name: c.name,
+        ok: false,
+        expected: 'valid answer',
+        actual: 'schema mismatch',
+        failures: ['schema'],
+      };
     }
     const a = finalizeHealthAssessment(
       parsed.data,
@@ -529,7 +558,9 @@ export function runHealthRecordedSuite(file = resolve(EVALS_DIR, 'health-assista
     if (c.expect.possibilities) {
       const got = a.possibilities.map((p) => ({ name: p.name, likelihood: p.likelihood }));
       if (JSON.stringify(got) !== JSON.stringify(c.expect.possibilities))
-        failures.push(`possibilities ${JSON.stringify(got)}, expected ${JSON.stringify(c.expect.possibilities)}`);
+        failures.push(
+          `possibilities ${JSON.stringify(got)}, expected ${JSON.stringify(c.expect.possibilities)}`,
+        );
     }
     if (c.expect.visibleSigns !== undefined && a.visibleSigns.length !== c.expect.visibleSigns)
       failures.push(`${a.visibleSigns.length} visible signs, expected ${c.expect.visibleSigns}`);
@@ -568,6 +599,224 @@ export function runHealthRecordedSuite(file = resolve(EVALS_DIR, 'health-assista
   return summarise(data, details);
 }
 
+const consultantDataset = z.object({
+  suite: z.string(),
+  feature: z.string(),
+  description: z.string(),
+  threshold: z.number().min(0).max(1),
+  cases: z
+    .array(
+      z.object({
+        name: z.string(),
+        /** The source ids given with the request (K, C, L, Q1). */
+        sources: z.array(z.string()),
+        /** The catalog entries behind the C and L sources (made up for the suite). */
+        catalog: z.array(
+          z.object({
+            id: z.string(),
+            sku: z.string(),
+            name: z.string(),
+            price: z.number().int(),
+            productKind: z.enum(['product', 'service', 'livestock']),
+            onHand: z.number().nullable(),
+            group: speciesGroup.nullable().default(null),
+          }),
+        ),
+        output: z.record(z.string(), z.unknown()),
+        expect: z.object({
+          /** [source, section, quantity, amount, stock] of each line shown, in order. */
+          lines: z.array(z.tuple([z.string(), z.string(), z.number(), z.number(), z.string()])),
+          total: z.number().int(),
+          /** stated − total in minor units; null: no budget. */
+          budgetDifference: z.number().int().nullable().optional(),
+          setup: z.number().int().optional(),
+          maintenance: z.number().int().optional(),
+          summaryShown: z.boolean().optional(),
+          removed: removedExpect,
+        }),
+      }),
+    )
+    .min(1),
+});
+
+const EVAL_VARIANT_ID = '00000000-0000-7000-8000-000000000002';
+const EVAL_LISTING_ID = '00000000-0000-7000-8000-000000000003';
+
+/** Recorded consultant plans through the rules that price and decide what is shown (Milestone 9b). */
+export function runConsultantRecordedSuite(file = resolve(EVALS_DIR, 'consultant-recorded.json')): SuiteRun {
+  const data = consultantDataset.parse(JSON.parse(readFileSync(file, 'utf8')));
+  const details = data.cases.map((c): CaseResult => {
+    const failures: string[] = [];
+    const parsed = modelConsultantPlan.safeParse(c.output);
+    if (!parsed.success) {
+      return {
+        name: c.name,
+        ok: false,
+        expected: 'valid plan',
+        actual: 'schema mismatch',
+        failures: ['schema'],
+      };
+    }
+    const catalog = new Map<string, CatalogEntry>(
+      c.catalog.map((e) => [
+        e.id,
+        {
+          ...e,
+          kind: e.productKind === 'livestock' ? 'listing' : 'product',
+          variantId: e.productKind === 'livestock' ? null : EVAL_VARIANT_ID,
+          listingId: e.productKind === 'livestock' ? EVAL_LISTING_ID : null,
+          speciesId: null,
+        },
+      ]),
+    );
+    const plan = finalizeConsultantPlan(
+      parsed.data,
+      catalog,
+      { all: new Set(c.sources), water: new Set() },
+      'PHP',
+      '2026-01-01T00:00:00.000Z',
+    );
+    const got = plan.lines.map((l) => [l.source, l.section, l.quantity, l.amount, l.stock]);
+    if (JSON.stringify(got) !== JSON.stringify(c.expect.lines))
+      failures.push(`lines ${JSON.stringify(got)}, expected ${JSON.stringify(c.expect.lines)}`);
+    if (plan.totals.total !== c.expect.total)
+      failures.push(`total ${plan.totals.total}, expected ${c.expect.total}`);
+    if (
+      c.expect.budgetDifference !== undefined &&
+      (plan.budget?.difference ?? null) !== c.expect.budgetDifference
+    )
+      failures.push(
+        `budget difference ${plan.budget?.difference ?? null}, expected ${c.expect.budgetDifference}`,
+      );
+    if (c.expect.setup !== undefined && plan.setup.length !== c.expect.setup)
+      failures.push(`${plan.setup.length} setup statements, expected ${c.expect.setup}`);
+    if (c.expect.maintenance !== undefined && plan.maintenance.length !== c.expect.maintenance)
+      failures.push(`${plan.maintenance.length} maintenance statements, expected ${c.expect.maintenance}`);
+    if (c.expect.summaryShown !== undefined && (plan.summary !== null) !== c.expect.summaryShown)
+      failures.push(`summary ${plan.summary !== null ? 'shown' : 'removed'}`);
+    checkRemoved(c.expect.removed, plan.removed, failures);
+    return {
+      name: c.name,
+      ok: failures.length === 0,
+      expected: `${c.expect.lines.length} lines, ${c.expect.total}`,
+      actual: `${plan.lines.length} lines, ${plan.totals.total}`,
+      failures,
+    };
+  });
+  return summarise(data, details);
+}
+
+const businessDataset = z.object({
+  suite: z.string(),
+  feature: z.string(),
+  description: z.string(),
+  threshold: z.number().min(0).max(1),
+  cases: z
+    .array(
+      z.union([
+        z.object({
+          name: z.string(),
+          /** A planning answer checked by validateToolCalls. */
+          plan: z.record(z.string(), z.unknown()),
+          allowed: z.array(businessTool),
+          branches: z.array(z.string()).default([]),
+          today: z.iso.date(),
+          expect: z.object({
+            calls: z.array(
+              z.object({
+                tool: businessTool,
+                from: z.string(),
+                to: z.string(),
+                branchId: z.string().nullable(),
+                product: z.string().nullable(),
+              }),
+            ),
+            dropped: z.number().int(),
+          }),
+        }),
+        z.object({
+          name: z.string(),
+          /** Report results (made up for the suite). */
+          results: z.array(businessToolResult),
+          droppedTools: z.number().int().default(0),
+          output: z.record(z.string(), z.unknown()),
+          expect: z.object({
+            /** Citations of each statement shown, in order. */
+            shown: z.array(z.array(z.string())),
+            removed: z.object({
+              unsupported: z.number().int().optional(),
+              figures: z.number().int().optional(),
+              tools: z.number().int().optional(),
+            }),
+          }),
+        }),
+      ]),
+    )
+    .min(1),
+});
+
+/**
+ * Recorded business-assistant answers (Milestone 9b): report choices through validateToolCalls, and
+ * worded answers through finalizeBusinessAnswer, whose figure check drops any number not in the
+ * results a statement cites.
+ */
+export function runBusinessRecordedSuite(
+  file = resolve(EVALS_DIR, 'business-assistant-recorded.json'),
+): SuiteRun {
+  const data = businessDataset.parse(JSON.parse(readFileSync(file, 'utf8')));
+  const details = data.cases.map((c): CaseResult => {
+    const failures: string[] = [];
+    if ('plan' in c) {
+      const parsed = modelBusinessPlan.safeParse(c.plan);
+      if (!parsed.success)
+        return {
+          name: c.name,
+          ok: false,
+          expected: 'valid plan',
+          actual: 'schema mismatch',
+          failures: ['schema'],
+        };
+      const v = validateToolCalls(parsed.data, new Set(c.allowed), new Set(c.branches), c.today);
+      if (JSON.stringify(v.calls) !== JSON.stringify(c.expect.calls))
+        failures.push(`calls ${JSON.stringify(v.calls)}, expected ${JSON.stringify(c.expect.calls)}`);
+      if (v.dropped !== c.expect.dropped) failures.push(`dropped ${v.dropped}, expected ${c.expect.dropped}`);
+      return {
+        name: c.name,
+        ok: failures.length === 0,
+        expected: `${c.expect.calls.length} calls`,
+        actual: `${v.calls.length} calls`,
+        failures,
+      };
+    }
+    const parsed = modelBusinessAnswer.safeParse(c.output);
+    if (!parsed.success)
+      return {
+        name: c.name,
+        ok: false,
+        expected: 'valid answer',
+        actual: 'schema mismatch',
+        failures: ['schema'],
+      };
+    const a = finalizeBusinessAnswer(parsed.data, c.results, c.droppedTools);
+    const shown = a.statements.map((s) => s.sources);
+    if (JSON.stringify(shown) !== JSON.stringify(c.expect.shown))
+      failures.push(`shown ${JSON.stringify(shown)}, expected ${JSON.stringify(c.expect.shown)}`);
+    for (const k of ['unsupported', 'figures', 'tools'] as const) {
+      const want = c.expect.removed[k];
+      if (want !== undefined && want !== a.removed[k])
+        failures.push(`removed ${k} ${a.removed[k]}, expected ${want}`);
+    }
+    return {
+      name: c.name,
+      ok: failures.length === 0,
+      expected: `${c.expect.shown.length} statements`,
+      actual: `${shown.length} statements`,
+      failures,
+    };
+  });
+  return summarise(data, details);
+}
+
 function summarise(
   data: { suite: string; feature: string; threshold: number },
   details: CaseResult[],
@@ -595,6 +844,8 @@ export const EVAL_SUITES: Record<string, () => SuiteRun> = {
   compatibility_explanation_recorded: () => runExplanationRecordedSuite(),
   care_assistant_recorded: () => runCareRecordedSuite(),
   health_assistant_recorded: () => runHealthRecordedSuite(),
+  consultant_recorded: () => runConsultantRecordedSuite(),
+  business_assistant_recorded: () => runBusinessRecordedSuite(),
 };
 
 /**

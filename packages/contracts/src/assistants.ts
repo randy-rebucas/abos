@@ -1,6 +1,5 @@
 import { z } from 'zod';
-import { isoDateTime, uuid } from './common.js';
-import { aiPhoto, IDENTIFY_MAX_PHOTOS } from './identification.js';
+import { uuid } from './common.js';
 import { observationSeverity, symptom, type Symptom } from './care.js';
 
 /**
@@ -15,19 +14,31 @@ import { observationSeverity, symptom, type Symptom } from './care.js';
  * but never lowered below what the records call for.
  */
 
-export const assistantKind = z.enum(['care', 'health']);
+export const assistantKind = z.enum(['care', 'health', 'consultant', 'business']);
 export type AssistantKind = z.infer<typeof assistantKind>;
 
 export const ASSISTANTS = {
   care: {
     name: 'Care assistant',
-    description: 'Care, feeding, tank size, water and maintenance questions, answered from published knowledge',
+    description:
+      'Care, feeding, tank size, water and maintenance questions, answered from published knowledge',
     feature: 'care_assistant',
   },
   health: {
     name: 'Health assistant',
     description: 'Signs, photos and water results examined for possible causes and next observations',
     feature: 'health_assistant',
+  },
+  consultant: {
+    name: 'Aquarium consultant',
+    description: "Plans an aquarium from the business's own catalog, prices and stock, with a shopping list",
+    feature: 'aquarium_consultant',
+  },
+  business: {
+    name: 'Business assistant',
+    description:
+      'Answers questions about the business from fixed, read-only reports, with the figures they came from',
+    feature: 'business_assistant',
   },
 } as const satisfies Record<AssistantKind, { name: string; description: string; feature: string }>;
 
@@ -45,12 +56,15 @@ export const ASSISTANT_MESSAGE_MAX_CHARS = 2000;
  * One numbered source the model may cite: K (knowledge passages), R (the business's records), P
  * (photos) and Q (what the person wrote).
  */
-export const assistantSourceKind = z.enum(['knowledge', 'record', 'photo', 'question']);
+export const assistantSourceKind = z.enum(['knowledge', 'record', 'photo', 'question', 'catalog', 'result']);
 export const assistantSource = z.object({
   id: z.string(),
   kind: assistantSourceKind,
   title: z.string(),
-  /** The passage or record as the model saw it (a photo has none). */
+  /**
+   * The passage, record, catalog entry (C, L) or report result (T) as the model saw it (a photo has
+   * none).
+   */
   detail: z.string().nullable(),
   /** Knowledge: published ABOS knowledge or the business's own document. */
   scope: z.enum(['global', 'business']).nullable(),
@@ -60,7 +74,10 @@ export const assistantSource = z.object({
   references: z.array(z.object({ title: z.string(), url: z.string().nullable() })),
   /** A record this source is about, for a link. */
   link: z
-    .object({ type: z.enum(['tank', 'batch', 'species', 'observation', 'water']), id: uuid })
+    .object({
+      type: z.enum(['tank', 'batch', 'species', 'observation', 'water', 'product', 'listing']),
+      id: uuid,
+    })
     .nullable(),
   photoId: uuid.nullable(),
 });
@@ -68,14 +85,15 @@ export type AssistantSource = z.infer<typeof assistantSource>;
 
 // What the model answers --------------------------------------------------------------------------
 
-const cited = z.object({
+/** A statement with the ids of the sources it rests on, as a model writes it. */
+export const modelCitedStatement = z.object({
   text: z.string().trim().min(1).max(800),
   /** Ids of the sources this statement rests on (K1, R2, P1, Q1). */
   sources: z.array(z.string().trim().max(10)).max(8),
 });
 
 export const modelCareAnswer = z.object({
-  answer: z.array(cited).min(1).max(8),
+  answer: z.array(modelCitedStatement).min(1).max(8),
   /** What the question needs that the sources do not hold. */
   missingKnowledge: z.array(z.string().trim().min(1).max(300)).max(6),
   suggestedQuestions: z.array(z.string().trim().min(1).max(200)).max(3),
@@ -101,9 +119,9 @@ export const ESCALATION_LEVELS: Record<EscalationLevel, string> = {
 export const modelHealthAssessment = z.object({
   summary: z.string().trim().min(1).max(600),
   /** Step 1: what is visible in the photos or described. */
-  visibleSigns: z.array(cited).max(8),
+  visibleSigns: z.array(modelCitedStatement).max(8),
   /** Steps 3–4: what the water results and records suggest about the environment. */
-  environment: z.array(cited).max(8),
+  environment: z.array(modelCitedStatement).max(8),
   /** Step 5: differential possibilities, never a diagnosis. */
   possibilities: z
     .array(
@@ -162,7 +180,8 @@ export const ASSISTANT_NOTICES = {
     'No answer could be given from the published knowledge and records available. See what is missing below.',
   health:
     'These are possibilities, not a diagnosis, and photos alone cannot confirm a cause. ABOS never recommends medication or doses.',
-  onePossibility: 'Only one possibility was given, so it is shown as possible: other causes are not ruled out.',
+  onePossibility:
+    'Only one possibility was given, so it is shown as possible: other causes are not ruled out.',
 } as const;
 
 export interface SourceSets {
@@ -173,7 +192,7 @@ export interface SourceSets {
 }
 
 /** The cited ids, deduplicated, when every one was given and there is at least one; otherwise null. */
-function validCitations(ids: readonly string[], allowed: ReadonlySet<string>): string[] | null {
+export function validCitations(ids: readonly string[], allowed: ReadonlySet<string>): string[] | null {
   const unique = [...new Set(ids.map((s) => s.trim().toUpperCase()))];
   if (unique.length === 0 || unique.some((s) => !allowed.has(s))) return null;
   return unique;
@@ -400,7 +419,10 @@ export function observationProposal(
   if (!proposed || !batch || batch.onHand <= 0) return null;
   const symptoms = [...new Set(proposed.symptoms)];
   const notes =
-    proposed.notes && proposed.notes.trim() && !mentionsMedication(proposed.notes) && !soundsDefinitive(proposed.notes)
+    proposed.notes &&
+    proposed.notes.trim() &&
+    !mentionsMedication(proposed.notes) &&
+    !soundsDefinitive(proposed.notes)
       ? proposed.notes.trim()
       : null;
   if (symptoms.length === 0 && notes === null) return null;
@@ -410,98 +432,9 @@ export function observationProposal(
     symptoms,
     severity: proposed.severity,
     affectedCount:
-      proposed.affectedCount !== null && proposed.affectedCount <= batch.onHand ? proposed.affectedCount : null,
+      proposed.affectedCount !== null && proposed.affectedCount <= batch.onHand
+        ? proposed.affectedCount
+        : null,
     notes,
   };
 }
-
-// Requests and views ------------------------------------------------------------------------------
-
-const message = z.string().trim().min(1).max(ASSISTANT_MESSAGE_MAX_CHARS);
-const photoIds = z
-  .array(uuid)
-  .max(IDENTIFY_MAX_PHOTOS)
-  .refine((ids) => new Set(ids).size === ids.length, 'A photo is listed twice')
-  .default([]);
-
-export const startConversationRequest = z
-  .object({
-    assistant: assistantKind,
-    /** What the thread is about; each is optional. */
-    tankId: uuid.nullable().default(null),
-    batchId: uuid.nullable().default(null),
-    /** A published species (care assistant only). */
-    speciesId: uuid.nullable().default(null),
-    message,
-    /** Photos uploaded to /assistant-photos (health assistant only). */
-    photoIds,
-  })
-  .refine((v) => v.assistant === 'health' || v.photoIds.length === 0, {
-    message: 'Only the health assistant takes photos',
-    path: ['photoIds'],
-  })
-  .refine((v) => v.assistant === 'care' || v.speciesId === null, {
-    message: 'The health assistant is about a batch or tank, not a species',
-    path: ['speciesId'],
-  });
-
-export const sendAssistantMessageRequest = z.object({ message, photoIds });
-
-export const conversationContext = z.object({
-  tank: z.object({ id: uuid, code: z.string(), name: z.string() }).nullable(),
-  batch: z.object({ id: uuid, number: z.string(), listingName: z.string() }).nullable(),
-  species: z.object({ id: uuid, scientificName: z.string(), commonName: z.string().nullable() }).nullable(),
-});
-
-export const conversationSummary = z.object({
-  id: uuid,
-  assistant: assistantKind,
-  title: z.string(),
-  context: conversationContext,
-  messageCount: z.number().int(),
-  lastMessageAt: isoDateTime,
-  /** When the worker deletes the thread, unless another message moves it on. */
-  expiresAt: isoDateTime,
-  createdAt: isoDateTime,
-});
-export type ConversationSummary = z.infer<typeof conversationSummary>;
-export const conversationPage = z.object({
-  items: z.array(conversationSummary),
-  nextCursor: z.string().nullable(),
-});
-export const conversationQuery = z.object({
-  assistant: assistantKind.optional(),
-  cursor: z.string().max(200).optional(),
-  limit: z.coerce.number().int().min(1).max(100).default(50),
-});
-
-export const assistantMessage = z.object({
-  id: uuid,
-  role: z.enum(['user', 'assistant']),
-  /** The person's words (user messages). */
-  text: z.string().nullable(),
-  /** The answer as people see it (assistant messages). */
-  answer: z.discriminatedUnion('kind', [careAnswer, healthAssessment]).nullable(),
-  /** The numbered sources the answer could cite. */
-  sources: z.array(assistantSource),
-  photos: z.array(aiPhoto),
-  aiRequestId: uuid.nullable(),
-  model: z.string().nullable(),
-  /** The caller's rating of this answer. */
-  feedback: z.enum(['helpful', 'not_helpful']).nullable(),
-  /** A health observation the assistant proposed, waiting for a person (ADR-010). */
-  proposal: z
-    .object({ id: uuid, number: z.string(), status: z.enum(['pending', 'confirmed', 'rejected', 'expired']) })
-    .nullable(),
-  createdAt: isoDateTime,
-});
-export type AssistantMessage = z.infer<typeof assistantMessage>;
-
-export const conversation = conversationSummary.extend({
-  messages: z.array(assistantMessage),
-  /** False once the thread has CONVERSATION_MAX_MESSAGES messages. */
-  canReply: z.boolean(),
-  /** Whether business documents are searched (plan feature ai.documents). */
-  businessDocuments: z.boolean(),
-});
-export type Conversation = z.infer<typeof conversation>;

@@ -29,4 +29,7 @@ export * from './ai.js';
 export * from './compatibility.js';
 export * from './identification.js';
 export * from './assistants.js';
+export * from './consultant.js';
+export * from './business-assistant.js';
+export * from './assistant-threads.js';
 export * as pricing from './pos-pricing.js';

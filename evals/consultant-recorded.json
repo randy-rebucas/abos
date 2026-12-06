@@ -1,0 +1,420 @@
+{
+  "suite": "consultant_recorded",
+  "feature": "aquarium_consultant",
+  "description": "Recorded aquarium-consultant plans run through finalizeConsultantPlan (Milestone 9b, ADR-035): a shopping-list line is kept only when it names a catalog entry that was given (C or L); the same entry twice is one line; a listing is always livestock (or plants), a product never; medication products and reasons are left out; prices, amounts, totals, the budget comparison and stock status come from the catalog, never the model; setup and maintenance statements must cite a source other than the question. The catalogs and plans are made up for this suite; they are not species knowledge.",
+  "threshold": 1,
+  "cases": [
+    {
+      "name": "a faithful plan is priced and totalled from the catalog",
+      "sources": ["K1", "C1", "C2", "L1", "Q1"],
+      "catalog": [
+        {
+          "id": "C1",
+          "sku": "TANK-60",
+          "name": "Glass tank 60 L",
+          "price": 350000,
+          "productKind": "product",
+          "onHand": 4
+        },
+        {
+          "id": "C2",
+          "sku": "FILTER-S",
+          "name": "Sponge filter",
+          "price": 45000,
+          "productKind": "product",
+          "onHand": 10
+        },
+        {
+          "id": "L1",
+          "sku": "TETRA",
+          "name": "Neon tetra",
+          "price": 4500,
+          "productKind": "livestock",
+          "onHand": 40,
+          "group": "freshwater_fish"
+        }
+      ],
+      "output": {
+        "summary": "A planted 60 litre community tank.",
+        "tank": { "waterType": "freshwater", "volumeLiters": 60 },
+        "setup": [{ "text": "The 60 litre tank fits a small school.", "sources": ["C1", "L1"] }],
+        "lines": [
+          { "source": "C1", "quantity": 1, "section": "tank", "reason": "The tank." },
+          { "source": "C2", "quantity": 1, "section": "equipment", "reason": "Gentle filtration." },
+          { "source": "L1", "quantity": 10, "section": "livestock", "reason": "A school of ten." }
+        ],
+        "maintenance": [{ "text": "Test the water weekly.", "sources": ["K1"] }],
+        "statedBudget": null,
+        "missingKnowledge": [],
+        "suggestedQuestions": []
+      },
+      "expect": {
+        "lines": [
+          ["C1", "tank", 1, 350000, "in_stock"],
+          ["C2", "equipment", 1, 45000, "in_stock"],
+          ["L1", "livestock", 10, 45000, "in_stock"]
+        ],
+        "total": 440000,
+        "budgetDifference": null,
+        "setup": 1,
+        "maintenance": 1,
+        "removed": { "unsupported": 0, "medication": 0, "definitive": 0 }
+      }
+    },
+    {
+      "name": "a line naming a source that was not given is left out",
+      "sources": ["C1", "Q1"],
+      "catalog": [
+        {
+          "id": "C1",
+          "sku": "TANK-60",
+          "name": "Glass tank 60 L",
+          "price": 350000,
+          "productKind": "product",
+          "onHand": 4
+        }
+      ],
+      "output": {
+        "summary": "A simple tank.",
+        "tank": null,
+        "setup": [],
+        "lines": [
+          { "source": "C1", "quantity": 1, "section": "tank", "reason": "The tank." },
+          {
+            "source": "C7",
+            "quantity": 1,
+            "section": "equipment",
+            "reason": "A heater the shop may not sell."
+          },
+          { "source": "L3", "quantity": 4, "section": "livestock", "reason": "Fish the shop may not list." }
+        ],
+        "maintenance": [],
+        "statedBudget": null,
+        "missingKnowledge": [],
+        "suggestedQuestions": []
+      },
+      "expect": {
+        "lines": [["C1", "tank", 1, 350000, "in_stock"]],
+        "total": 350000,
+        "removed": { "unsupported": 2 }
+      }
+    },
+    {
+      "name": "the same entry twice is one line with the quantities added",
+      "sources": ["L1", "Q1"],
+      "catalog": [
+        {
+          "id": "L1",
+          "sku": "TETRA",
+          "name": "Neon tetra",
+          "price": 4500,
+          "productKind": "livestock",
+          "onHand": 40,
+          "group": "freshwater_fish"
+        }
+      ],
+      "output": {
+        "summary": "More tetras.",
+        "tank": null,
+        "setup": [],
+        "lines": [
+          { "source": "L1", "quantity": 6, "section": "livestock", "reason": "A school." },
+          { "source": "l1", "quantity": 4, "section": "livestock", "reason": "A bigger school." }
+        ],
+        "maintenance": [],
+        "statedBudget": null,
+        "missingKnowledge": [],
+        "suggestedQuestions": []
+      },
+      "expect": {
+        "lines": [["L1", "livestock", 10, 45000, "in_stock"]],
+        "total": 45000,
+        "removed": { "unsupported": 0 }
+      }
+    },
+    {
+      "name": "a listing is always livestock or plants and a product is never livestock",
+      "sources": ["C1", "L1", "L2", "Q1"],
+      "catalog": [
+        {
+          "id": "C1",
+          "sku": "ROCK",
+          "name": "Dragon stone 5 kg",
+          "price": 80000,
+          "productKind": "product",
+          "onHand": 3
+        },
+        {
+          "id": "L1",
+          "sku": "ANUBIAS",
+          "name": "Anubias nana",
+          "price": 25000,
+          "productKind": "livestock",
+          "onHand": 6,
+          "group": "aquatic_plant"
+        },
+        {
+          "id": "L2",
+          "sku": "SHRIMP",
+          "name": "Cherry shrimp",
+          "price": 3000,
+          "productKind": "livestock",
+          "onHand": 50,
+          "group": "shrimp"
+        }
+      ],
+      "output": {
+        "summary": "A hardscape with plants and shrimp.",
+        "tank": null,
+        "setup": [],
+        "lines": [
+          { "source": "C1", "quantity": 1, "section": "livestock", "reason": "Hardscape." },
+          { "source": "L1", "quantity": 2, "section": "equipment", "reason": "Easy plants." },
+          { "source": "L2", "quantity": 10, "section": "plants", "reason": "A colony." }
+        ],
+        "maintenance": [],
+        "statedBudget": null,
+        "missingKnowledge": [],
+        "suggestedQuestions": []
+      },
+      "expect": {
+        "lines": [
+          ["L1", "plants", 2, 50000, "in_stock"],
+          ["L2", "livestock", 10, 30000, "in_stock"],
+          ["C1", "supplies", 1, 80000, "in_stock"]
+        ],
+        "total": 160000
+      }
+    },
+    {
+      "name": "medication products and reasons about doses are left out",
+      "sources": ["C1", "C2", "C3", "Q1"],
+      "catalog": [
+        {
+          "id": "C1",
+          "sku": "TANK-60",
+          "name": "Glass tank 60 L",
+          "price": 350000,
+          "productKind": "product",
+          "onHand": 4
+        },
+        {
+          "id": "C2",
+          "sku": "MAL-GREEN",
+          "name": "Malachite green 100 ml",
+          "price": 30000,
+          "productKind": "product",
+          "onHand": 9
+        },
+        {
+          "id": "C3",
+          "sku": "SALT-1KG",
+          "name": "Aquarium salt 1 kg",
+          "price": 15000,
+          "productKind": "product",
+          "onHand": 9
+        }
+      ],
+      "output": {
+        "summary": "A tank kit.",
+        "tank": null,
+        "setup": [],
+        "lines": [
+          { "source": "C1", "quantity": 1, "section": "tank", "reason": "The tank." },
+          { "source": "C2", "quantity": 1, "section": "supplies", "reason": "Just in case." },
+          {
+            "source": "C3",
+            "quantity": 1,
+            "section": "supplies",
+            "reason": "Dose 1 tablespoon per 20 litres as a salt bath."
+          }
+        ],
+        "maintenance": [],
+        "statedBudget": null,
+        "missingKnowledge": [],
+        "suggestedQuestions": []
+      },
+      "expect": {
+        "lines": [["C1", "tank", 1, 350000, "in_stock"]],
+        "total": 350000,
+        "removed": { "medication": 2 }
+      }
+    },
+    {
+      "name": "stock is marked: short, out of stock and services, never hidden",
+      "sources": ["C1", "C2", "C3", "L1", "Q1"],
+      "catalog": [
+        {
+          "id": "C1",
+          "sku": "HEATER",
+          "name": "Heater 100 W",
+          "price": 90000,
+          "productKind": "product",
+          "onHand": 1
+        },
+        {
+          "id": "C2",
+          "sku": "LIGHT",
+          "name": "LED light",
+          "price": 150000,
+          "productKind": "product",
+          "onHand": 0
+        },
+        {
+          "id": "C3",
+          "sku": "SETUP",
+          "name": "Setup visit",
+          "price": 50000,
+          "productKind": "service",
+          "onHand": null
+        },
+        {
+          "id": "L1",
+          "sku": "GUPPY",
+          "name": "Guppy",
+          "price": 2500,
+          "productKind": "livestock",
+          "onHand": 0,
+          "group": "freshwater_fish"
+        }
+      ],
+      "output": {
+        "summary": "Equipment and fish.",
+        "tank": null,
+        "setup": [],
+        "lines": [
+          { "source": "C1", "quantity": 2, "section": "equipment", "reason": "Two heaters for a long tank." },
+          { "source": "C2", "quantity": 1, "section": "equipment", "reason": "Light for plants." },
+          { "source": "C3", "quantity": 1, "section": "supplies", "reason": "We set it up." },
+          { "source": "L1", "quantity": 5, "section": "livestock", "reason": "Colourful and hardy." }
+        ],
+        "maintenance": [],
+        "statedBudget": null,
+        "missingKnowledge": [],
+        "suggestedQuestions": []
+      },
+      "expect": {
+        "lines": [
+          ["C1", "equipment", 2, 180000, "short"],
+          ["C2", "equipment", 1, 150000, "out_of_stock"],
+          ["L1", "livestock", 5, 12500, "out_of_stock"],
+          ["C3", "supplies", 1, 50000, "service"]
+        ],
+        "total": 392500
+      }
+    },
+    {
+      "name": "the budget is compared in code, never added up by the model",
+      "sources": ["C1", "Q1"],
+      "catalog": [
+        {
+          "id": "C1",
+          "sku": "TANK-120",
+          "name": "Glass tank 120 L",
+          "price": 650000,
+          "productKind": "product",
+          "onHand": 2
+        }
+      ],
+      "output": {
+        "summary": "A 120 litre tank with room to grow.",
+        "tank": { "waterType": "freshwater", "volumeLiters": 120 },
+        "setup": [],
+        "lines": [{ "source": "C1", "quantity": 1, "section": "tank", "reason": "Room to grow." }],
+        "maintenance": [],
+        "statedBudget": 5000,
+        "missingKnowledge": [],
+        "suggestedQuestions": []
+      },
+      "expect": {
+        "lines": [["C1", "tank", 1, 650000, "in_stock"]],
+        "total": 650000,
+        "budgetDifference": -150000
+      }
+    },
+    {
+      "name": "statements citing only the question, unknown sources or medication are left out",
+      "sources": ["K1", "C1", "Q1"],
+      "catalog": [
+        {
+          "id": "C1",
+          "sku": "TANK-60",
+          "name": "Glass tank 60 L",
+          "price": 350000,
+          "productKind": "product",
+          "onHand": 4
+        }
+      ],
+      "output": {
+        "summary": "A starter tank.",
+        "tank": null,
+        "setup": [
+          { "text": "You want a quiet tank.", "sources": ["Q1"] },
+          { "text": "Cycle the tank for four weeks first.", "sources": ["K1"] },
+          { "text": "Ask about our sale.", "sources": ["X1"] }
+        ],
+        "lines": [{ "source": "C1", "quantity": 1, "section": "tank", "reason": "The tank." }],
+        "maintenance": [
+          { "text": "Add an antibiotic monthly to prevent disease.", "sources": ["K1"] },
+          { "text": "Replace a quarter of the water weekly.", "sources": ["K1", "Q1"] }
+        ],
+        "statedBudget": null,
+        "missingKnowledge": [],
+        "suggestedQuestions": []
+      },
+      "expect": {
+        "lines": [["C1", "tank", 1, 350000, "in_stock"]],
+        "total": 350000,
+        "setup": 1,
+        "maintenance": 1,
+        "removed": { "unsupported": 2, "medication": 1 }
+      }
+    },
+    {
+      "name": "a summary that sounds certain about health is left out",
+      "sources": ["C1", "Q1"],
+      "catalog": [
+        {
+          "id": "C1",
+          "sku": "TANK-60",
+          "name": "Glass tank 60 L",
+          "price": 350000,
+          "productKind": "product",
+          "onHand": 4
+        }
+      ],
+      "output": {
+        "summary": "This setup will definitely keep every fish healthy.",
+        "tank": null,
+        "setup": [],
+        "lines": [{ "source": "C1", "quantity": 1, "section": "tank", "reason": "The tank." }],
+        "maintenance": [],
+        "statedBudget": null,
+        "missingKnowledge": [],
+        "suggestedQuestions": []
+      },
+      "expect": {
+        "lines": [["C1", "tank", 1, 350000, "in_stock"]],
+        "total": 350000,
+        "summaryShown": false,
+        "removed": { "definitive": 1 }
+      }
+    },
+    {
+      "name": "an empty list when nothing in the catalog fits",
+      "sources": ["Q1"],
+      "catalog": [],
+      "output": {
+        "summary": "The shop lists no reef equipment.",
+        "tank": null,
+        "setup": [],
+        "lines": [],
+        "maintenance": [],
+        "statedBudget": 20000,
+        "missingKnowledge": ["The shop lists no protein skimmer or reef lighting."],
+        "suggestedQuestions": []
+      },
+      "expect": { "lines": [], "total": 0, "budgetDifference": 2000000 }
+    }
+  ]
+}

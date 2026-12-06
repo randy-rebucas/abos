@@ -197,7 +197,7 @@ export const NAV: NavItem[] = [
     icon: Bot,
     feature: 'ai.assistants',
     anyPermission: ['ai.assist'],
-    summary: 'Care and health questions answered from published knowledge and your records, with sources.',
+    summary: 'Care and health questions, aquarium plans from your catalog, and business questions, with sources.',
   },
   {
     label: 'Devices',

@@ -127261,7 +127261,7 @@
         "tags": [
           "ai"
         ],
-        "summary": "Ask the care or health assistant a first question, optionally about a tank, batch or species (uses AI credits); answers cite numbered sources and never give medication advice",
+        "summary": "Ask an assistant a first question (uses AI credits): care or health, optionally about a tank, batch or species; the aquarium consultant, optionally for a branch, plans from the catalog with prices, totals, stock and compatibility worked out by ABOS; the business assistant runs fixed read-only reports your role and plan allow (two model calls). Answers cite numbered sources and never give medication advice",
         "description": "Requires any of: `ai.assist`. Needs the plan feature `ai.assistants`.",
         "x-permissions": [
           "ai.assist"
@@ -127304,7 +127304,9 @@
                     "type": "string",
                     "enum": [
                       "care",
-                      "health"
+                      "health",
+                      "consultant",
+                      "business"
                     ]
                   },
                   "tankId": {
@@ -127322,6 +127324,13 @@
                     "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
                   },
                   "speciesId": {
+                    "default": null,
+                    "nullable": true,
+                    "type": "string",
+                    "format": "uuid",
+                    "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                  },
+                  "branchId": {
                     "default": null,
                     "nullable": true,
                     "type": "string",
@@ -127369,7 +127378,9 @@
                       "type": "string",
                       "enum": [
                         "care",
-                        "health"
+                        "health",
+                        "consultant",
+                        "business"
                       ]
                     },
                     "title": {
@@ -127447,12 +127458,36 @@
                             "commonName"
                           ],
                           "additionalProperties": false
+                        },
+                        "branch": {
+                          "nullable": true,
+                          "type": "object",
+                          "properties": {
+                            "id": {
+                              "type": "string",
+                              "format": "uuid",
+                              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                            },
+                            "code": {
+                              "type": "string"
+                            },
+                            "name": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "id",
+                            "code",
+                            "name"
+                          ],
+                          "additionalProperties": false
                         }
                       },
                       "required": [
                         "tank",
                         "batch",
-                        "species"
+                        "species",
+                        "branch"
                       ],
                       "additionalProperties": false
                     },
@@ -127760,6 +127795,579 @@
                                   "notices"
                                 ],
                                 "additionalProperties": false
+                              },
+                              {
+                                "type": "object",
+                                "properties": {
+                                  "kind": {
+                                    "type": "string",
+                                    "enum": [
+                                      "consultant"
+                                    ]
+                                  },
+                                  "summary": {
+                                    "nullable": true,
+                                    "type": "string"
+                                  },
+                                  "tank": {
+                                    "nullable": true,
+                                    "type": "object",
+                                    "properties": {
+                                      "waterType": {
+                                        "type": "string",
+                                        "enum": [
+                                          "freshwater",
+                                          "brackish",
+                                          "marine"
+                                        ]
+                                      },
+                                      "volumeLiters": {
+                                        "nullable": true,
+                                        "type": "number"
+                                      }
+                                    },
+                                    "required": [
+                                      "waterType",
+                                      "volumeLiters"
+                                    ],
+                                    "additionalProperties": false
+                                  },
+                                  "setup": {
+                                    "type": "array",
+                                    "items": {
+                                      "type": "object",
+                                      "properties": {
+                                        "text": {
+                                          "type": "string"
+                                        },
+                                        "sources": {
+                                          "type": "array",
+                                          "items": {
+                                            "type": "string"
+                                          }
+                                        }
+                                      },
+                                      "required": [
+                                        "text",
+                                        "sources"
+                                      ],
+                                      "additionalProperties": false
+                                    }
+                                  },
+                                  "lines": {
+                                    "type": "array",
+                                    "items": {
+                                      "type": "object",
+                                      "properties": {
+                                        "source": {
+                                          "type": "string"
+                                        },
+                                        "section": {
+                                          "type": "string",
+                                          "enum": [
+                                            "tank",
+                                            "equipment",
+                                            "livestock",
+                                            "plants",
+                                            "supplies"
+                                          ]
+                                        },
+                                        "variantId": {
+                                          "nullable": true,
+                                          "type": "string",
+                                          "format": "uuid",
+                                          "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                                        },
+                                        "listingId": {
+                                          "nullable": true,
+                                          "type": "string",
+                                          "format": "uuid",
+                                          "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                                        },
+                                        "sku": {
+                                          "type": "string"
+                                        },
+                                        "name": {
+                                          "type": "string"
+                                        },
+                                        "quantity": {
+                                          "type": "integer",
+                                          "minimum": -9007199254740991,
+                                          "maximum": 9007199254740991
+                                        },
+                                        "unitPrice": {
+                                          "type": "integer",
+                                          "minimum": -9007199254740991,
+                                          "maximum": 9007199254740991
+                                        },
+                                        "amount": {
+                                          "type": "integer",
+                                          "minimum": -9007199254740991,
+                                          "maximum": 9007199254740991
+                                        },
+                                        "stock": {
+                                          "type": "string",
+                                          "enum": [
+                                            "in_stock",
+                                            "short",
+                                            "out_of_stock",
+                                            "service"
+                                          ]
+                                        },
+                                        "onHand": {
+                                          "nullable": true,
+                                          "type": "number"
+                                        },
+                                        "reason": {
+                                          "type": "string"
+                                        }
+                                      },
+                                      "required": [
+                                        "source",
+                                        "section",
+                                        "variantId",
+                                        "listingId",
+                                        "sku",
+                                        "name",
+                                        "quantity",
+                                        "unitPrice",
+                                        "amount",
+                                        "stock",
+                                        "onHand",
+                                        "reason"
+                                      ],
+                                      "additionalProperties": false
+                                    }
+                                  },
+                                  "currency": {
+                                    "type": "string"
+                                  },
+                                  "totals": {
+                                    "type": "object",
+                                    "properties": {
+                                      "bySection": {
+                                        "type": "array",
+                                        "items": {
+                                          "type": "object",
+                                          "properties": {
+                                            "section": {
+                                              "type": "string",
+                                              "enum": [
+                                                "tank",
+                                                "equipment",
+                                                "livestock",
+                                                "plants",
+                                                "supplies"
+                                              ]
+                                            },
+                                            "amount": {
+                                              "type": "integer",
+                                              "minimum": -9007199254740991,
+                                              "maximum": 9007199254740991
+                                            }
+                                          },
+                                          "required": [
+                                            "section",
+                                            "amount"
+                                          ],
+                                          "additionalProperties": false
+                                        }
+                                      },
+                                      "total": {
+                                        "type": "integer",
+                                        "minimum": -9007199254740991,
+                                        "maximum": 9007199254740991
+                                      },
+                                      "notInStock": {
+                                        "type": "integer",
+                                        "minimum": -9007199254740991,
+                                        "maximum": 9007199254740991
+                                      }
+                                    },
+                                    "required": [
+                                      "bySection",
+                                      "total",
+                                      "notInStock"
+                                    ],
+                                    "additionalProperties": false
+                                  },
+                                  "budget": {
+                                    "nullable": true,
+                                    "type": "object",
+                                    "properties": {
+                                      "stated": {
+                                        "type": "integer",
+                                        "minimum": -9007199254740991,
+                                        "maximum": 9007199254740991
+                                      },
+                                      "difference": {
+                                        "type": "integer",
+                                        "minimum": -9007199254740991,
+                                        "maximum": 9007199254740991
+                                      }
+                                    },
+                                    "required": [
+                                      "stated",
+                                      "difference"
+                                    ],
+                                    "additionalProperties": false
+                                  },
+                                  "compatibility": {
+                                    "nullable": true,
+                                    "type": "object",
+                                    "properties": {
+                                      "verdict": {
+                                        "type": "string",
+                                        "enum": [
+                                          "compatible",
+                                          "conditionally_compatible",
+                                          "not_recommended",
+                                          "insufficient_information"
+                                        ]
+                                      },
+                                      "conflicts": {
+                                        "type": "array",
+                                        "items": {
+                                          "type": "string"
+                                        }
+                                      },
+                                      "cautions": {
+                                        "type": "array",
+                                        "items": {
+                                          "type": "string"
+                                        }
+                                      },
+                                      "unknown": {
+                                        "type": "array",
+                                        "items": {
+                                          "type": "string"
+                                        }
+                                      }
+                                    },
+                                    "required": [
+                                      "verdict",
+                                      "conflicts",
+                                      "cautions",
+                                      "unknown"
+                                    ],
+                                    "additionalProperties": false
+                                  },
+                                  "maintenance": {
+                                    "type": "array",
+                                    "items": {
+                                      "type": "object",
+                                      "properties": {
+                                        "text": {
+                                          "type": "string"
+                                        },
+                                        "sources": {
+                                          "type": "array",
+                                          "items": {
+                                            "type": "string"
+                                          }
+                                        }
+                                      },
+                                      "required": [
+                                        "text",
+                                        "sources"
+                                      ],
+                                      "additionalProperties": false
+                                    }
+                                  },
+                                  "missingKnowledge": {
+                                    "type": "array",
+                                    "items": {
+                                      "type": "string"
+                                    }
+                                  },
+                                  "suggestedQuestions": {
+                                    "type": "array",
+                                    "items": {
+                                      "type": "string"
+                                    }
+                                  },
+                                  "removed": {
+                                    "type": "object",
+                                    "properties": {
+                                      "unsupported": {
+                                        "type": "integer",
+                                        "minimum": -9007199254740991,
+                                        "maximum": 9007199254740991
+                                      },
+                                      "medication": {
+                                        "type": "integer",
+                                        "minimum": -9007199254740991,
+                                        "maximum": 9007199254740991
+                                      },
+                                      "definitive": {
+                                        "type": "integer",
+                                        "minimum": -9007199254740991,
+                                        "maximum": 9007199254740991
+                                      }
+                                    },
+                                    "required": [
+                                      "unsupported",
+                                      "medication",
+                                      "definitive"
+                                    ],
+                                    "additionalProperties": false
+                                  },
+                                  "notices": {
+                                    "type": "array",
+                                    "items": {
+                                      "type": "string"
+                                    }
+                                  },
+                                  "pricedAt": {
+                                    "type": "string",
+                                    "format": "date-time",
+                                    "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+                                  }
+                                },
+                                "required": [
+                                  "kind",
+                                  "summary",
+                                  "tank",
+                                  "setup",
+                                  "lines",
+                                  "currency",
+                                  "totals",
+                                  "budget",
+                                  "compatibility",
+                                  "maintenance",
+                                  "missingKnowledge",
+                                  "suggestedQuestions",
+                                  "removed",
+                                  "notices",
+                                  "pricedAt"
+                                ],
+                                "additionalProperties": false
+                              },
+                              {
+                                "type": "object",
+                                "properties": {
+                                  "kind": {
+                                    "type": "string",
+                                    "enum": [
+                                      "business"
+                                    ]
+                                  },
+                                  "statements": {
+                                    "type": "array",
+                                    "items": {
+                                      "type": "object",
+                                      "properties": {
+                                        "text": {
+                                          "type": "string"
+                                        },
+                                        "sources": {
+                                          "type": "array",
+                                          "items": {
+                                            "type": "string"
+                                          }
+                                        }
+                                      },
+                                      "required": [
+                                        "text",
+                                        "sources"
+                                      ],
+                                      "additionalProperties": false
+                                    }
+                                  },
+                                  "results": {
+                                    "type": "array",
+                                    "items": {
+                                      "type": "object",
+                                      "properties": {
+                                        "id": {
+                                          "type": "string"
+                                        },
+                                        "tool": {
+                                          "type": "string",
+                                          "enum": [
+                                            "species_profitability",
+                                            "batch_mortality",
+                                            "restock_candidates",
+                                            "supplier_prices",
+                                            "receivables_aging",
+                                            "cash_after_expenses"
+                                          ]
+                                        },
+                                        "title": {
+                                          "type": "string"
+                                        },
+                                        "scope": {
+                                          "type": "string"
+                                        },
+                                        "currency": {
+                                          "type": "string"
+                                        },
+                                        "facts": {
+                                          "type": "array",
+                                          "items": {
+                                            "type": "object",
+                                            "properties": {
+                                              "label": {
+                                                "type": "string"
+                                              },
+                                              "value": {
+                                                "nullable": true,
+                                                "type": "number"
+                                              },
+                                              "format": {
+                                                "type": "string",
+                                                "enum": [
+                                                  "text",
+                                                  "money",
+                                                  "number",
+                                                  "percent",
+                                                  "date"
+                                                ]
+                                              }
+                                            },
+                                            "required": [
+                                              "label",
+                                              "value",
+                                              "format"
+                                            ],
+                                            "additionalProperties": false
+                                          }
+                                        },
+                                        "columns": {
+                                          "type": "array",
+                                          "items": {
+                                            "type": "object",
+                                            "properties": {
+                                              "key": {
+                                                "type": "string"
+                                              },
+                                              "label": {
+                                                "type": "string"
+                                              },
+                                              "format": {
+                                                "type": "string",
+                                                "enum": [
+                                                  "text",
+                                                  "money",
+                                                  "number",
+                                                  "percent",
+                                                  "date"
+                                                ]
+                                              }
+                                            },
+                                            "required": [
+                                              "key",
+                                              "label",
+                                              "format"
+                                            ],
+                                            "additionalProperties": false
+                                          }
+                                        },
+                                        "rows": {
+                                          "type": "array",
+                                          "items": {
+                                            "type": "object",
+                                            "additionalProperties": {
+                                              "anyOf": [
+                                                {
+                                                  "type": "string"
+                                                },
+                                                {
+                                                  "type": "number"
+                                                },
+                                                {
+                                                  "type": "string",
+                                                  "nullable": true,
+                                                  "enum": [
+                                                    null
+                                                  ]
+                                                }
+                                              ]
+                                            }
+                                          }
+                                        },
+                                        "truncated": {
+                                          "type": "boolean"
+                                        },
+                                        "note": {
+                                          "nullable": true,
+                                          "type": "string"
+                                        },
+                                        "href": {
+                                          "type": "string"
+                                        }
+                                      },
+                                      "required": [
+                                        "id",
+                                        "tool",
+                                        "title",
+                                        "scope",
+                                        "currency",
+                                        "facts",
+                                        "columns",
+                                        "rows",
+                                        "truncated",
+                                        "note",
+                                        "href"
+                                      ],
+                                      "additionalProperties": false
+                                    }
+                                  },
+                                  "missing": {
+                                    "type": "array",
+                                    "items": {
+                                      "type": "string"
+                                    }
+                                  },
+                                  "suggestedQuestions": {
+                                    "type": "array",
+                                    "items": {
+                                      "type": "string"
+                                    }
+                                  },
+                                  "removed": {
+                                    "type": "object",
+                                    "properties": {
+                                      "unsupported": {
+                                        "type": "integer",
+                                        "minimum": -9007199254740991,
+                                        "maximum": 9007199254740991
+                                      },
+                                      "figures": {
+                                        "type": "integer",
+                                        "minimum": -9007199254740991,
+                                        "maximum": 9007199254740991
+                                      },
+                                      "tools": {
+                                        "type": "integer",
+                                        "minimum": -9007199254740991,
+                                        "maximum": 9007199254740991
+                                      }
+                                    },
+                                    "required": [
+                                      "unsupported",
+                                      "figures",
+                                      "tools"
+                                    ],
+                                    "additionalProperties": false
+                                  },
+                                  "notices": {
+                                    "type": "array",
+                                    "items": {
+                                      "type": "string"
+                                    }
+                                  }
+                                },
+                                "required": [
+                                  "kind",
+                                  "statements",
+                                  "results",
+                                  "missing",
+                                  "suggestedQuestions",
+                                  "removed",
+                                  "notices"
+                                ],
+                                "additionalProperties": false
                               }
                             ]
                           },
@@ -127777,7 +128385,9 @@
                                     "knowledge",
                                     "record",
                                     "photo",
-                                    "question"
+                                    "question",
+                                    "catalog",
+                                    "result"
                                   ]
                                 },
                                 "title": {
@@ -127838,7 +128448,9 @@
                                         "batch",
                                         "species",
                                         "observation",
-                                        "water"
+                                        "water",
+                                        "product",
+                                        "listing"
                                       ]
                                     },
                                     "id": {
@@ -128164,7 +128776,9 @@
               "type": "string",
               "enum": [
                 "care",
-                "health"
+                "health",
+                "consultant",
+                "business"
               ]
             }
           },
@@ -128211,7 +128825,9 @@
                             "type": "string",
                             "enum": [
                               "care",
-                              "health"
+                              "health",
+                              "consultant",
+                              "business"
                             ]
                           },
                           "title": {
@@ -128289,12 +128905,36 @@
                                   "commonName"
                                 ],
                                 "additionalProperties": false
+                              },
+                              "branch": {
+                                "nullable": true,
+                                "type": "object",
+                                "properties": {
+                                  "id": {
+                                    "type": "string",
+                                    "format": "uuid",
+                                    "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                                  },
+                                  "code": {
+                                    "type": "string"
+                                  },
+                                  "name": {
+                                    "type": "string"
+                                  }
+                                },
+                                "required": [
+                                  "id",
+                                  "code",
+                                  "name"
+                                ],
+                                "additionalProperties": false
                               }
                             },
                             "required": [
                               "tank",
                               "batch",
-                              "species"
+                              "species",
+                              "branch"
                             ],
                             "additionalProperties": false
                           },
@@ -128512,7 +129152,9 @@
                       "type": "string",
                       "enum": [
                         "care",
-                        "health"
+                        "health",
+                        "consultant",
+                        "business"
                       ]
                     },
                     "title": {
@@ -128590,12 +129232,36 @@
                             "commonName"
                           ],
                           "additionalProperties": false
+                        },
+                        "branch": {
+                          "nullable": true,
+                          "type": "object",
+                          "properties": {
+                            "id": {
+                              "type": "string",
+                              "format": "uuid",
+                              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                            },
+                            "code": {
+                              "type": "string"
+                            },
+                            "name": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "id",
+                            "code",
+                            "name"
+                          ],
+                          "additionalProperties": false
                         }
                       },
                       "required": [
                         "tank",
                         "batch",
-                        "species"
+                        "species",
+                        "branch"
                       ],
                       "additionalProperties": false
                     },
@@ -128903,6 +129569,579 @@
                                   "notices"
                                 ],
                                 "additionalProperties": false
+                              },
+                              {
+                                "type": "object",
+                                "properties": {
+                                  "kind": {
+                                    "type": "string",
+                                    "enum": [
+                                      "consultant"
+                                    ]
+                                  },
+                                  "summary": {
+                                    "nullable": true,
+                                    "type": "string"
+                                  },
+                                  "tank": {
+                                    "nullable": true,
+                                    "type": "object",
+                                    "properties": {
+                                      "waterType": {
+                                        "type": "string",
+                                        "enum": [
+                                          "freshwater",
+                                          "brackish",
+                                          "marine"
+                                        ]
+                                      },
+                                      "volumeLiters": {
+                                        "nullable": true,
+                                        "type": "number"
+                                      }
+                                    },
+                                    "required": [
+                                      "waterType",
+                                      "volumeLiters"
+                                    ],
+                                    "additionalProperties": false
+                                  },
+                                  "setup": {
+                                    "type": "array",
+                                    "items": {
+                                      "type": "object",
+                                      "properties": {
+                                        "text": {
+                                          "type": "string"
+                                        },
+                                        "sources": {
+                                          "type": "array",
+                                          "items": {
+                                            "type": "string"
+                                          }
+                                        }
+                                      },
+                                      "required": [
+                                        "text",
+                                        "sources"
+                                      ],
+                                      "additionalProperties": false
+                                    }
+                                  },
+                                  "lines": {
+                                    "type": "array",
+                                    "items": {
+                                      "type": "object",
+                                      "properties": {
+                                        "source": {
+                                          "type": "string"
+                                        },
+                                        "section": {
+                                          "type": "string",
+                                          "enum": [
+                                            "tank",
+                                            "equipment",
+                                            "livestock",
+                                            "plants",
+                                            "supplies"
+                                          ]
+                                        },
+                                        "variantId": {
+                                          "nullable": true,
+                                          "type": "string",
+                                          "format": "uuid",
+                                          "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                                        },
+                                        "listingId": {
+                                          "nullable": true,
+                                          "type": "string",
+                                          "format": "uuid",
+                                          "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                                        },
+                                        "sku": {
+                                          "type": "string"
+                                        },
+                                        "name": {
+                                          "type": "string"
+                                        },
+                                        "quantity": {
+                                          "type": "integer",
+                                          "minimum": -9007199254740991,
+                                          "maximum": 9007199254740991
+                                        },
+                                        "unitPrice": {
+                                          "type": "integer",
+                                          "minimum": -9007199254740991,
+                                          "maximum": 9007199254740991
+                                        },
+                                        "amount": {
+                                          "type": "integer",
+                                          "minimum": -9007199254740991,
+                                          "maximum": 9007199254740991
+                                        },
+                                        "stock": {
+                                          "type": "string",
+                                          "enum": [
+                                            "in_stock",
+                                            "short",
+                                            "out_of_stock",
+                                            "service"
+                                          ]
+                                        },
+                                        "onHand": {
+                                          "nullable": true,
+                                          "type": "number"
+                                        },
+                                        "reason": {
+                                          "type": "string"
+                                        }
+                                      },
+                                      "required": [
+                                        "source",
+                                        "section",
+                                        "variantId",
+                                        "listingId",
+                                        "sku",
+                                        "name",
+                                        "quantity",
+                                        "unitPrice",
+                                        "amount",
+                                        "stock",
+                                        "onHand",
+                                        "reason"
+                                      ],
+                                      "additionalProperties": false
+                                    }
+                                  },
+                                  "currency": {
+                                    "type": "string"
+                                  },
+                                  "totals": {
+                                    "type": "object",
+                                    "properties": {
+                                      "bySection": {
+                                        "type": "array",
+                                        "items": {
+                                          "type": "object",
+                                          "properties": {
+                                            "section": {
+                                              "type": "string",
+                                              "enum": [
+                                                "tank",
+                                                "equipment",
+                                                "livestock",
+                                                "plants",
+                                                "supplies"
+                                              ]
+                                            },
+                                            "amount": {
+                                              "type": "integer",
+                                              "minimum": -9007199254740991,
+                                              "maximum": 9007199254740991
+                                            }
+                                          },
+                                          "required": [
+                                            "section",
+                                            "amount"
+                                          ],
+                                          "additionalProperties": false
+                                        }
+                                      },
+                                      "total": {
+                                        "type": "integer",
+                                        "minimum": -9007199254740991,
+                                        "maximum": 9007199254740991
+                                      },
+                                      "notInStock": {
+                                        "type": "integer",
+                                        "minimum": -9007199254740991,
+                                        "maximum": 9007199254740991
+                                      }
+                                    },
+                                    "required": [
+                                      "bySection",
+                                      "total",
+                                      "notInStock"
+                                    ],
+                                    "additionalProperties": false
+                                  },
+                                  "budget": {
+                                    "nullable": true,
+                                    "type": "object",
+                                    "properties": {
+                                      "stated": {
+                                        "type": "integer",
+                                        "minimum": -9007199254740991,
+                                        "maximum": 9007199254740991
+                                      },
+                                      "difference": {
+                                        "type": "integer",
+                                        "minimum": -9007199254740991,
+                                        "maximum": 9007199254740991
+                                      }
+                                    },
+                                    "required": [
+                                      "stated",
+                                      "difference"
+                                    ],
+                                    "additionalProperties": false
+                                  },
+                                  "compatibility": {
+                                    "nullable": true,
+                                    "type": "object",
+                                    "properties": {
+                                      "verdict": {
+                                        "type": "string",
+                                        "enum": [
+                                          "compatible",
+                                          "conditionally_compatible",
+                                          "not_recommended",
+                                          "insufficient_information"
+                                        ]
+                                      },
+                                      "conflicts": {
+                                        "type": "array",
+                                        "items": {
+                                          "type": "string"
+                                        }
+                                      },
+                                      "cautions": {
+                                        "type": "array",
+                                        "items": {
+                                          "type": "string"
+                                        }
+                                      },
+                                      "unknown": {
+                                        "type": "array",
+                                        "items": {
+                                          "type": "string"
+                                        }
+                                      }
+                                    },
+                                    "required": [
+                                      "verdict",
+                                      "conflicts",
+                                      "cautions",
+                                      "unknown"
+                                    ],
+                                    "additionalProperties": false
+                                  },
+                                  "maintenance": {
+                                    "type": "array",
+                                    "items": {
+                                      "type": "object",
+                                      "properties": {
+                                        "text": {
+                                          "type": "string"
+                                        },
+                                        "sources": {
+                                          "type": "array",
+                                          "items": {
+                                            "type": "string"
+                                          }
+                                        }
+                                      },
+                                      "required": [
+                                        "text",
+                                        "sources"
+                                      ],
+                                      "additionalProperties": false
+                                    }
+                                  },
+                                  "missingKnowledge": {
+                                    "type": "array",
+                                    "items": {
+                                      "type": "string"
+                                    }
+                                  },
+                                  "suggestedQuestions": {
+                                    "type": "array",
+                                    "items": {
+                                      "type": "string"
+                                    }
+                                  },
+                                  "removed": {
+                                    "type": "object",
+                                    "properties": {
+                                      "unsupported": {
+                                        "type": "integer",
+                                        "minimum": -9007199254740991,
+                                        "maximum": 9007199254740991
+                                      },
+                                      "medication": {
+                                        "type": "integer",
+                                        "minimum": -9007199254740991,
+                                        "maximum": 9007199254740991
+                                      },
+                                      "definitive": {
+                                        "type": "integer",
+                                        "minimum": -9007199254740991,
+                                        "maximum": 9007199254740991
+                                      }
+                                    },
+                                    "required": [
+                                      "unsupported",
+                                      "medication",
+                                      "definitive"
+                                    ],
+                                    "additionalProperties": false
+                                  },
+                                  "notices": {
+                                    "type": "array",
+                                    "items": {
+                                      "type": "string"
+                                    }
+                                  },
+                                  "pricedAt": {
+                                    "type": "string",
+                                    "format": "date-time",
+                                    "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+                                  }
+                                },
+                                "required": [
+                                  "kind",
+                                  "summary",
+                                  "tank",
+                                  "setup",
+                                  "lines",
+                                  "currency",
+                                  "totals",
+                                  "budget",
+                                  "compatibility",
+                                  "maintenance",
+                                  "missingKnowledge",
+                                  "suggestedQuestions",
+                                  "removed",
+                                  "notices",
+                                  "pricedAt"
+                                ],
+                                "additionalProperties": false
+                              },
+                              {
+                                "type": "object",
+                                "properties": {
+                                  "kind": {
+                                    "type": "string",
+                                    "enum": [
+                                      "business"
+                                    ]
+                                  },
+                                  "statements": {
+                                    "type": "array",
+                                    "items": {
+                                      "type": "object",
+                                      "properties": {
+                                        "text": {
+                                          "type": "string"
+                                        },
+                                        "sources": {
+                                          "type": "array",
+                                          "items": {
+                                            "type": "string"
+                                          }
+                                        }
+                                      },
+                                      "required": [
+                                        "text",
+                                        "sources"
+                                      ],
+                                      "additionalProperties": false
+                                    }
+                                  },
+                                  "results": {
+                                    "type": "array",
+                                    "items": {
+                                      "type": "object",
+                                      "properties": {
+                                        "id": {
+                                          "type": "string"
+                                        },
+                                        "tool": {
+                                          "type": "string",
+                                          "enum": [
+                                            "species_profitability",
+                                            "batch_mortality",
+                                            "restock_candidates",
+                                            "supplier_prices",
+                                            "receivables_aging",
+                                            "cash_after_expenses"
+                                          ]
+                                        },
+                                        "title": {
+                                          "type": "string"
+                                        },
+                                        "scope": {
+                                          "type": "string"
+                                        },
+                                        "currency": {
+                                          "type": "string"
+                                        },
+                                        "facts": {
+                                          "type": "array",
+                                          "items": {
+                                            "type": "object",
+                                            "properties": {
+                                              "label": {
+                                                "type": "string"
+                                              },
+                                              "value": {
+                                                "nullable": true,
+                                                "type": "number"
+                                              },
+                                              "format": {
+                                                "type": "string",
+                                                "enum": [
+                                                  "text",
+                                                  "money",
+                                                  "number",
+                                                  "percent",
+                                                  "date"
+                                                ]
+                                              }
+                                            },
+                                            "required": [
+                                              "label",
+                                              "value",
+                                              "format"
+                                            ],
+                                            "additionalProperties": false
+                                          }
+                                        },
+                                        "columns": {
+                                          "type": "array",
+                                          "items": {
+                                            "type": "object",
+                                            "properties": {
+                                              "key": {
+                                                "type": "string"
+                                              },
+                                              "label": {
+                                                "type": "string"
+                                              },
+                                              "format": {
+                                                "type": "string",
+                                                "enum": [
+                                                  "text",
+                                                  "money",
+                                                  "number",
+                                                  "percent",
+                                                  "date"
+                                                ]
+                                              }
+                                            },
+                                            "required": [
+                                              "key",
+                                              "label",
+                                              "format"
+                                            ],
+                                            "additionalProperties": false
+                                          }
+                                        },
+                                        "rows": {
+                                          "type": "array",
+                                          "items": {
+                                            "type": "object",
+                                            "additionalProperties": {
+                                              "anyOf": [
+                                                {
+                                                  "type": "string"
+                                                },
+                                                {
+                                                  "type": "number"
+                                                },
+                                                {
+                                                  "type": "string",
+                                                  "nullable": true,
+                                                  "enum": [
+                                                    null
+                                                  ]
+                                                }
+                                              ]
+                                            }
+                                          }
+                                        },
+                                        "truncated": {
+                                          "type": "boolean"
+                                        },
+                                        "note": {
+                                          "nullable": true,
+                                          "type": "string"
+                                        },
+                                        "href": {
+                                          "type": "string"
+                                        }
+                                      },
+                                      "required": [
+                                        "id",
+                                        "tool",
+                                        "title",
+                                        "scope",
+                                        "currency",
+                                        "facts",
+                                        "columns",
+                                        "rows",
+                                        "truncated",
+                                        "note",
+                                        "href"
+                                      ],
+                                      "additionalProperties": false
+                                    }
+                                  },
+                                  "missing": {
+                                    "type": "array",
+                                    "items": {
+                                      "type": "string"
+                                    }
+                                  },
+                                  "suggestedQuestions": {
+                                    "type": "array",
+                                    "items": {
+                                      "type": "string"
+                                    }
+                                  },
+                                  "removed": {
+                                    "type": "object",
+                                    "properties": {
+                                      "unsupported": {
+                                        "type": "integer",
+                                        "minimum": -9007199254740991,
+                                        "maximum": 9007199254740991
+                                      },
+                                      "figures": {
+                                        "type": "integer",
+                                        "minimum": -9007199254740991,
+                                        "maximum": 9007199254740991
+                                      },
+                                      "tools": {
+                                        "type": "integer",
+                                        "minimum": -9007199254740991,
+                                        "maximum": 9007199254740991
+                                      }
+                                    },
+                                    "required": [
+                                      "unsupported",
+                                      "figures",
+                                      "tools"
+                                    ],
+                                    "additionalProperties": false
+                                  },
+                                  "notices": {
+                                    "type": "array",
+                                    "items": {
+                                      "type": "string"
+                                    }
+                                  }
+                                },
+                                "required": [
+                                  "kind",
+                                  "statements",
+                                  "results",
+                                  "missing",
+                                  "suggestedQuestions",
+                                  "removed",
+                                  "notices"
+                                ],
+                                "additionalProperties": false
                               }
                             ]
                           },
@@ -128920,7 +130159,9 @@
                                     "knowledge",
                                     "record",
                                     "photo",
-                                    "question"
+                                    "question",
+                                    "catalog",
+                                    "result"
                                   ]
                                 },
                                 "title": {
@@ -128981,7 +130222,9 @@
                                         "batch",
                                         "species",
                                         "observation",
-                                        "water"
+                                        "water",
+                                        "product",
+                                        "listing"
                                       ]
                                     },
                                     "id": {
@@ -129446,7 +130689,7 @@
         "tags": [
           "ai"
         ],
-        "summary": "Ask a follow-up question in your thread (uses AI credits); the health assistant may propose a health observation for a person to confirm",
+        "summary": "Ask a follow-up question in your thread (uses AI credits); the consultant answers with a revised plan; the health assistant may propose a health observation for a person to confirm",
         "description": "Requires any of: `ai.assist`. Needs the plan feature `ai.assistants`.",
         "x-permissions": [
           "ai.assist"
@@ -129534,7 +130777,9 @@
                       "type": "string",
                       "enum": [
                         "care",
-                        "health"
+                        "health",
+                        "consultant",
+                        "business"
                       ]
                     },
                     "title": {
@@ -129612,12 +130857,36 @@
                             "commonName"
                           ],
                           "additionalProperties": false
+                        },
+                        "branch": {
+                          "nullable": true,
+                          "type": "object",
+                          "properties": {
+                            "id": {
+                              "type": "string",
+                              "format": "uuid",
+                              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                            },
+                            "code": {
+                              "type": "string"
+                            },
+                            "name": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "id",
+                            "code",
+                            "name"
+                          ],
+                          "additionalProperties": false
                         }
                       },
                       "required": [
                         "tank",
                         "batch",
-                        "species"
+                        "species",
+                        "branch"
                       ],
                       "additionalProperties": false
                     },
@@ -129925,6 +131194,579 @@
                                   "notices"
                                 ],
                                 "additionalProperties": false
+                              },
+                              {
+                                "type": "object",
+                                "properties": {
+                                  "kind": {
+                                    "type": "string",
+                                    "enum": [
+                                      "consultant"
+                                    ]
+                                  },
+                                  "summary": {
+                                    "nullable": true,
+                                    "type": "string"
+                                  },
+                                  "tank": {
+                                    "nullable": true,
+                                    "type": "object",
+                                    "properties": {
+                                      "waterType": {
+                                        "type": "string",
+                                        "enum": [
+                                          "freshwater",
+                                          "brackish",
+                                          "marine"
+                                        ]
+                                      },
+                                      "volumeLiters": {
+                                        "nullable": true,
+                                        "type": "number"
+                                      }
+                                    },
+                                    "required": [
+                                      "waterType",
+                                      "volumeLiters"
+                                    ],
+                                    "additionalProperties": false
+                                  },
+                                  "setup": {
+                                    "type": "array",
+                                    "items": {
+                                      "type": "object",
+                                      "properties": {
+                                        "text": {
+                                          "type": "string"
+                                        },
+                                        "sources": {
+                                          "type": "array",
+                                          "items": {
+                                            "type": "string"
+                                          }
+                                        }
+                                      },
+                                      "required": [
+                                        "text",
+                                        "sources"
+                                      ],
+                                      "additionalProperties": false
+                                    }
+                                  },
+                                  "lines": {
+                                    "type": "array",
+                                    "items": {
+                                      "type": "object",
+                                      "properties": {
+                                        "source": {
+                                          "type": "string"
+                                        },
+                                        "section": {
+                                          "type": "string",
+                                          "enum": [
+                                            "tank",
+                                            "equipment",
+                                            "livestock",
+                                            "plants",
+                                            "supplies"
+                                          ]
+                                        },
+                                        "variantId": {
+                                          "nullable": true,
+                                          "type": "string",
+                                          "format": "uuid",
+                                          "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                                        },
+                                        "listingId": {
+                                          "nullable": true,
+                                          "type": "string",
+                                          "format": "uuid",
+                                          "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                                        },
+                                        "sku": {
+                                          "type": "string"
+                                        },
+                                        "name": {
+                                          "type": "string"
+                                        },
+                                        "quantity": {
+                                          "type": "integer",
+                                          "minimum": -9007199254740991,
+                                          "maximum": 9007199254740991
+                                        },
+                                        "unitPrice": {
+                                          "type": "integer",
+                                          "minimum": -9007199254740991,
+                                          "maximum": 9007199254740991
+                                        },
+                                        "amount": {
+                                          "type": "integer",
+                                          "minimum": -9007199254740991,
+                                          "maximum": 9007199254740991
+                                        },
+                                        "stock": {
+                                          "type": "string",
+                                          "enum": [
+                                            "in_stock",
+                                            "short",
+                                            "out_of_stock",
+                                            "service"
+                                          ]
+                                        },
+                                        "onHand": {
+                                          "nullable": true,
+                                          "type": "number"
+                                        },
+                                        "reason": {
+                                          "type": "string"
+                                        }
+                                      },
+                                      "required": [
+                                        "source",
+                                        "section",
+                                        "variantId",
+                                        "listingId",
+                                        "sku",
+                                        "name",
+                                        "quantity",
+                                        "unitPrice",
+                                        "amount",
+                                        "stock",
+                                        "onHand",
+                                        "reason"
+                                      ],
+                                      "additionalProperties": false
+                                    }
+                                  },
+                                  "currency": {
+                                    "type": "string"
+                                  },
+                                  "totals": {
+                                    "type": "object",
+                                    "properties": {
+                                      "bySection": {
+                                        "type": "array",
+                                        "items": {
+                                          "type": "object",
+                                          "properties": {
+                                            "section": {
+                                              "type": "string",
+                                              "enum": [
+                                                "tank",
+                                                "equipment",
+                                                "livestock",
+                                                "plants",
+                                                "supplies"
+                                              ]
+                                            },
+                                            "amount": {
+                                              "type": "integer",
+                                              "minimum": -9007199254740991,
+                                              "maximum": 9007199254740991
+                                            }
+                                          },
+                                          "required": [
+                                            "section",
+                                            "amount"
+                                          ],
+                                          "additionalProperties": false
+                                        }
+                                      },
+                                      "total": {
+                                        "type": "integer",
+                                        "minimum": -9007199254740991,
+                                        "maximum": 9007199254740991
+                                      },
+                                      "notInStock": {
+                                        "type": "integer",
+                                        "minimum": -9007199254740991,
+                                        "maximum": 9007199254740991
+                                      }
+                                    },
+                                    "required": [
+                                      "bySection",
+                                      "total",
+                                      "notInStock"
+                                    ],
+                                    "additionalProperties": false
+                                  },
+                                  "budget": {
+                                    "nullable": true,
+                                    "type": "object",
+                                    "properties": {
+                                      "stated": {
+                                        "type": "integer",
+                                        "minimum": -9007199254740991,
+                                        "maximum": 9007199254740991
+                                      },
+                                      "difference": {
+                                        "type": "integer",
+                                        "minimum": -9007199254740991,
+                                        "maximum": 9007199254740991
+                                      }
+                                    },
+                                    "required": [
+                                      "stated",
+                                      "difference"
+                                    ],
+                                    "additionalProperties": false
+                                  },
+                                  "compatibility": {
+                                    "nullable": true,
+                                    "type": "object",
+                                    "properties": {
+                                      "verdict": {
+                                        "type": "string",
+                                        "enum": [
+                                          "compatible",
+                                          "conditionally_compatible",
+                                          "not_recommended",
+                                          "insufficient_information"
+                                        ]
+                                      },
+                                      "conflicts": {
+                                        "type": "array",
+                                        "items": {
+                                          "type": "string"
+                                        }
+                                      },
+                                      "cautions": {
+                                        "type": "array",
+                                        "items": {
+                                          "type": "string"
+                                        }
+                                      },
+                                      "unknown": {
+                                        "type": "array",
+                                        "items": {
+                                          "type": "string"
+                                        }
+                                      }
+                                    },
+                                    "required": [
+                                      "verdict",
+                                      "conflicts",
+                                      "cautions",
+                                      "unknown"
+                                    ],
+                                    "additionalProperties": false
+                                  },
+                                  "maintenance": {
+                                    "type": "array",
+                                    "items": {
+                                      "type": "object",
+                                      "properties": {
+                                        "text": {
+                                          "type": "string"
+                                        },
+                                        "sources": {
+                                          "type": "array",
+                                          "items": {
+                                            "type": "string"
+                                          }
+                                        }
+                                      },
+                                      "required": [
+                                        "text",
+                                        "sources"
+                                      ],
+                                      "additionalProperties": false
+                                    }
+                                  },
+                                  "missingKnowledge": {
+                                    "type": "array",
+                                    "items": {
+                                      "type": "string"
+                                    }
+                                  },
+                                  "suggestedQuestions": {
+                                    "type": "array",
+                                    "items": {
+                                      "type": "string"
+                                    }
+                                  },
+                                  "removed": {
+                                    "type": "object",
+                                    "properties": {
+                                      "unsupported": {
+                                        "type": "integer",
+                                        "minimum": -9007199254740991,
+                                        "maximum": 9007199254740991
+                                      },
+                                      "medication": {
+                                        "type": "integer",
+                                        "minimum": -9007199254740991,
+                                        "maximum": 9007199254740991
+                                      },
+                                      "definitive": {
+                                        "type": "integer",
+                                        "minimum": -9007199254740991,
+                                        "maximum": 9007199254740991
+                                      }
+                                    },
+                                    "required": [
+                                      "unsupported",
+                                      "medication",
+                                      "definitive"
+                                    ],
+                                    "additionalProperties": false
+                                  },
+                                  "notices": {
+                                    "type": "array",
+                                    "items": {
+                                      "type": "string"
+                                    }
+                                  },
+                                  "pricedAt": {
+                                    "type": "string",
+                                    "format": "date-time",
+                                    "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+                                  }
+                                },
+                                "required": [
+                                  "kind",
+                                  "summary",
+                                  "tank",
+                                  "setup",
+                                  "lines",
+                                  "currency",
+                                  "totals",
+                                  "budget",
+                                  "compatibility",
+                                  "maintenance",
+                                  "missingKnowledge",
+                                  "suggestedQuestions",
+                                  "removed",
+                                  "notices",
+                                  "pricedAt"
+                                ],
+                                "additionalProperties": false
+                              },
+                              {
+                                "type": "object",
+                                "properties": {
+                                  "kind": {
+                                    "type": "string",
+                                    "enum": [
+                                      "business"
+                                    ]
+                                  },
+                                  "statements": {
+                                    "type": "array",
+                                    "items": {
+                                      "type": "object",
+                                      "properties": {
+                                        "text": {
+                                          "type": "string"
+                                        },
+                                        "sources": {
+                                          "type": "array",
+                                          "items": {
+                                            "type": "string"
+                                          }
+                                        }
+                                      },
+                                      "required": [
+                                        "text",
+                                        "sources"
+                                      ],
+                                      "additionalProperties": false
+                                    }
+                                  },
+                                  "results": {
+                                    "type": "array",
+                                    "items": {
+                                      "type": "object",
+                                      "properties": {
+                                        "id": {
+                                          "type": "string"
+                                        },
+                                        "tool": {
+                                          "type": "string",
+                                          "enum": [
+                                            "species_profitability",
+                                            "batch_mortality",
+                                            "restock_candidates",
+                                            "supplier_prices",
+                                            "receivables_aging",
+                                            "cash_after_expenses"
+                                          ]
+                                        },
+                                        "title": {
+                                          "type": "string"
+                                        },
+                                        "scope": {
+                                          "type": "string"
+                                        },
+                                        "currency": {
+                                          "type": "string"
+                                        },
+                                        "facts": {
+                                          "type": "array",
+                                          "items": {
+                                            "type": "object",
+                                            "properties": {
+                                              "label": {
+                                                "type": "string"
+                                              },
+                                              "value": {
+                                                "nullable": true,
+                                                "type": "number"
+                                              },
+                                              "format": {
+                                                "type": "string",
+                                                "enum": [
+                                                  "text",
+                                                  "money",
+                                                  "number",
+                                                  "percent",
+                                                  "date"
+                                                ]
+                                              }
+                                            },
+                                            "required": [
+                                              "label",
+                                              "value",
+                                              "format"
+                                            ],
+                                            "additionalProperties": false
+                                          }
+                                        },
+                                        "columns": {
+                                          "type": "array",
+                                          "items": {
+                                            "type": "object",
+                                            "properties": {
+                                              "key": {
+                                                "type": "string"
+                                              },
+                                              "label": {
+                                                "type": "string"
+                                              },
+                                              "format": {
+                                                "type": "string",
+                                                "enum": [
+                                                  "text",
+                                                  "money",
+                                                  "number",
+                                                  "percent",
+                                                  "date"
+                                                ]
+                                              }
+                                            },
+                                            "required": [
+                                              "key",
+                                              "label",
+                                              "format"
+                                            ],
+                                            "additionalProperties": false
+                                          }
+                                        },
+                                        "rows": {
+                                          "type": "array",
+                                          "items": {
+                                            "type": "object",
+                                            "additionalProperties": {
+                                              "anyOf": [
+                                                {
+                                                  "type": "string"
+                                                },
+                                                {
+                                                  "type": "number"
+                                                },
+                                                {
+                                                  "type": "string",
+                                                  "nullable": true,
+                                                  "enum": [
+                                                    null
+                                                  ]
+                                                }
+                                              ]
+                                            }
+                                          }
+                                        },
+                                        "truncated": {
+                                          "type": "boolean"
+                                        },
+                                        "note": {
+                                          "nullable": true,
+                                          "type": "string"
+                                        },
+                                        "href": {
+                                          "type": "string"
+                                        }
+                                      },
+                                      "required": [
+                                        "id",
+                                        "tool",
+                                        "title",
+                                        "scope",
+                                        "currency",
+                                        "facts",
+                                        "columns",
+                                        "rows",
+                                        "truncated",
+                                        "note",
+                                        "href"
+                                      ],
+                                      "additionalProperties": false
+                                    }
+                                  },
+                                  "missing": {
+                                    "type": "array",
+                                    "items": {
+                                      "type": "string"
+                                    }
+                                  },
+                                  "suggestedQuestions": {
+                                    "type": "array",
+                                    "items": {
+                                      "type": "string"
+                                    }
+                                  },
+                                  "removed": {
+                                    "type": "object",
+                                    "properties": {
+                                      "unsupported": {
+                                        "type": "integer",
+                                        "minimum": -9007199254740991,
+                                        "maximum": 9007199254740991
+                                      },
+                                      "figures": {
+                                        "type": "integer",
+                                        "minimum": -9007199254740991,
+                                        "maximum": 9007199254740991
+                                      },
+                                      "tools": {
+                                        "type": "integer",
+                                        "minimum": -9007199254740991,
+                                        "maximum": 9007199254740991
+                                      }
+                                    },
+                                    "required": [
+                                      "unsupported",
+                                      "figures",
+                                      "tools"
+                                    ],
+                                    "additionalProperties": false
+                                  },
+                                  "notices": {
+                                    "type": "array",
+                                    "items": {
+                                      "type": "string"
+                                    }
+                                  }
+                                },
+                                "required": [
+                                  "kind",
+                                  "statements",
+                                  "results",
+                                  "missing",
+                                  "suggestedQuestions",
+                                  "removed",
+                                  "notices"
+                                ],
+                                "additionalProperties": false
                               }
                             ]
                           },
@@ -129942,7 +131784,9 @@
                                     "knowledge",
                                     "record",
                                     "photo",
-                                    "question"
+                                    "question",
+                                    "catalog",
+                                    "result"
                                   ]
                                 },
                                 "title": {
@@ -130003,7 +131847,9 @@
                                         "batch",
                                         "species",
                                         "observation",
-                                        "water"
+                                        "water",
+                                        "product",
+                                        "listing"
                                       ]
                                     },
                                     "id": {
@@ -130714,7 +132560,9 @@
                 "identification",
                 "compatibility_explanation",
                 "care_assistant",
-                "health_assistant"
+                "health_assistant",
+                "aquarium_consultant",
+                "business_assistant"
               ]
             }
           },

@@ -59,7 +59,8 @@ export function vectorFor(text: string): number[] {
 
 /**
  * A stand-in for Claude, for tests only: it answers with the next scripted output, which the
- * caller's schema validates exactly as the real adapter does. An AiError in the script is thrown
+ * caller's schema validates exactly as the real adapter does; a scripted function answers from the
+ * request. An AiError in the script is thrown
  * (with usage, as a billed failure). Usage is priced like the model asked for.
  */
 export class FakeLanguage implements LanguageProvider {
@@ -82,7 +83,9 @@ export class FakeLanguage implements LanguageProvider {
     };
     const usage = { model: req.model, images, ...tokens, costMicros: costMicros(req.model, tokens) };
     if (this.script.length === 0) throw new Error('FakeLanguage: no scripted answer left');
-    const out = this.script.shift();
+    const next = this.script.shift();
+    // A function answers from the request (for example, choosing source ids from the prompt).
+    const out = typeof next === 'function' ? (next as (r: StructuredRequest<T>) => unknown)(req) : next;
     if (out instanceof AiError) throw new AiError(out.code, out.message, usage);
     const parsed = req.schema.safeParse(out);
     if (!parsed.success)

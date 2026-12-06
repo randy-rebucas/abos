@@ -2466,7 +2466,7 @@ ROUTES.push(
   aiRoute(
     'post',
     '/assistant/conversations',
-    'Ask the care or health assistant a first question, optionally about a tank, batch or species (uses AI credits); answers cite numbered sources and never give medication advice',
+    'Ask an assistant a first question (uses AI credits): care or health, optionally about a tank, batch or species; the aquarium consultant, optionally for a branch, plans from the catalog with prices, totals, stock and compatibility worked out by ABOS; the business assistant runs fixed read-only reports your role and plan allow (two model calls). Answers cite numbered sources and never give medication advice',
     {
       permission: 'ai.assist',
       feature: 'ai.assistants',
@@ -2484,7 +2484,7 @@ ROUTES.push(
   aiRoute(
     'post',
     '/assistant/conversations/{id}/messages',
-    'Ask a follow-up question in your thread (uses AI credits); the health assistant may propose a health observation for a person to confirm',
+    'Ask a follow-up question in your thread (uses AI credits); the consultant answers with a revised plan; the health assistant may propose a health observation for a person to confirm',
     {
       permission: 'ai.assist',
       feature: 'ai.assistants',

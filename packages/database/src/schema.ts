@@ -5029,7 +5029,8 @@ export const livestockPhotos = pgTable(
 );
 
 /**
- * A thread with the care or health assistant (spec §7 ai_conversations; Milestone 9a, ADR-034).
+ * A thread with an assistant: care or health (Milestone 9a, ADR-034), the aquarium consultant or the
+ * business assistant (Milestone 9b, ADR-035); spec §7 ai_conversations.
  * Private to the person who started it. Deleted with its messages 180 days after the last message
  * (a trigger keeps `expires_at`), by the worker or earlier by its owner.
  */
@@ -5044,6 +5045,8 @@ export const aiConversations = pgTable(
     tankId: uuid('tank_id'),
     batchId: uuid('batch_id'),
     speciesId: uuid('species_id').references(() => species.id, { onDelete: 'set null' }),
+    /** The branch whose prices and stock the consultant uses. */
+    branchId: uuid('branch_id'),
     messageCount: integer('message_count').notNull().default(0),
     lastMessageAt: timestamp('last_message_at', { withTimezone: true }).notNull().defaultNow(),
     expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
@@ -5063,12 +5066,22 @@ export const aiConversations = pgTable(
       columns: [t.tenantId, t.batchId],
       foreignColumns: [livestockBatches.tenantId, livestockBatches.id],
     }),
-    check('ai_conversations_assistant_check', sql`${t.assistant} in ('care','health')`),
-    check('ai_conversations_count_check', sql`${t.messageCount} between 0 and 40`),
+    foreignKey({
+      name: 'ai_conversations_branch_fk',
+      columns: [t.tenantId, t.branchId],
+      foreignColumns: [branches.tenantId, branches.id],
+    }),
     check(
-      'ai_conversations_species_check',
-      sql`${t.assistant} = 'care' or ${t.speciesId} is null`,
+      'ai_conversations_assistant_check',
+      sql`${t.assistant} in ('care','health','consultant','business')`,
     ),
+    check(
+      'ai_conversations_context_check',
+      sql`(${t.assistant} = 'consultant' or ${t.branchId} is null)
+        and (${t.assistant} in ('care','health') or (${t.tankId} is null and ${t.batchId} is null))`,
+    ),
+    check('ai_conversations_count_check', sql`${t.messageCount} between 0 and 40`),
+    check('ai_conversations_species_check', sql`${t.assistant} = 'care' or ${t.speciesId} is null`),
   ],
 );
 
@@ -5085,7 +5098,9 @@ export const aiMessages = pgTable(
     role: text('role').notNull(),
     text: text('text'),
     answer: jsonb('answer'),
-    sources: jsonb('sources').notNull().default(sql`'[]'::jsonb`),
+    sources: jsonb('sources')
+      .notNull()
+      .default(sql`'[]'::jsonb`),
     aiRequestId: uuid('ai_request_id'),
     promptVersion: text('prompt_version'),
     proposalId: uuid('proposal_id'),
