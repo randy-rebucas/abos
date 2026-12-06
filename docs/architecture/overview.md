@@ -85,7 +85,7 @@ flowchart TB
     pos[pos<br/>sales, payments, cash sessions, receipts]
     crm[crm<br/>customers, loyalty]
     finance[finance<br/>journal, AR/AP, expenses]
-    commerce[commerce<br/>storefront, orders, shipments]
+    commerce[commerce<br/>storefront, orders, delivery zones, PayMongo]
     services[services<br/>client aquariums, quotations, jobs, contracts, bills]
   end
   subgraph Aquatic
@@ -104,7 +104,7 @@ flowchart TB
 
   pos --> inventory & livestock & crm & finance
   procurement --> inventory & livestock & finance
-  commerce --> inventory & livestock & pos
+  pos -. hands over orders .-> commerce
   breeding --> livestock
   livestock --> tanks & knowledge
   health --> livestock & tanks & knowledge
@@ -121,7 +121,7 @@ flowchart TB
 Rules:
 
 - **Dependencies point one way.** Platform modules depend on nothing above them. Business and Aquatic modules depend on Platform. Intelligence depends on everything but owns no business data. A lint rule (`eslint-plugin-boundaries` or dependency-cruiser) fails the build on a cycle or a forbidden import.
-- **Ledgers have a single writer.** Only `inventory` writes `inventory_movements` and only `livestock` writes `livestock_movements`. POS, procurement, commerce and breeding call those modules' services inside the same database transaction (ADR-004).
+- **Ledgers have a single writer.** Only `inventory` writes `inventory_movements` and only `livestock` writes `livestock_movements`. POS, procurement, services and breeding call those modules' services inside the same database transaction (ADR-004). Commerce writes no ledger: an online order holds stock until the till hands it over in a sale (ADR-039).
 - **AI proposes and people approve.** The `ai` module never calls a write service directly. It produces a proposal record that a person with the permission confirms; confirming calls the owning module's service with that person's permission (spec §13, ADR-010, ADR-032). No business module imports `ai`; `knowledge` uses its runner for search embeddings.
 - **Customer data stands apart.** `customer-app` owns rows keyed by the customer (`owner_user_id`, no tenant). A shop reads one only through a share grant, checked by the database and logged for the customer; nothing imports the module (ADR-008, ADR-036). Customer AI runs on a linked shop’s credits through its own runner, and a customer reads a shop’s sales only through a consented CRM link (ADR-037).
 - **Services bill through the till.** `services` takes materials out through the inventory ledger and posts their cost through finance; a finished job becomes a bill that the POS charges, so the invoice, VAT and journals are the POS’s. The POS uses only `services/bills.ts`, and nothing else depends on `services` (ADR-038).

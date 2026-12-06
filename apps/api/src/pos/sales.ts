@@ -59,6 +59,7 @@ import {
 import { priceListTiers, tierPrice } from '../crm/price-lists.js';
 import { type ListingRef, LivestockLedger, loadListings } from '../livestock/common.js';
 import { chargeServiceBills, serviceBillLinesForTill } from '../services/bills.js';
+import { handOverOrder, orderLinesForTill } from '../commerce/till.js';
 import { promotionsFor } from './promotions.js';
 
 type QuoteInput = z.infer<typeof quoteRequest>;
@@ -100,6 +101,8 @@ interface PricedLine {
   result: LineResult;
   /** A service bill line (Milestone 11a): priced at the bill, no stock moves. */
   serviceBillLineId: string | null;
+  /** An online order line (Milestone 11b): priced at the order, stock moves as for any line. */
+  orderItemId: string | null;
 }
 
 interface Priced {
@@ -110,6 +113,8 @@ interface Priced {
   customer: CustomerRow | null;
   loyalty: LoyaltySettings | null;
   lines: PricedLine[];
+  /** The online order the cart hands over, and what it already paid online. */
+  order: { id: string; paidOnline: number } | null;
 }
 
 /** How a sale with a customer is paid with points or on account, and the points it earns. */
@@ -160,6 +165,12 @@ export class SalesService {
         const session = await openSessionOf(tx, ctx, terminal.id);
         const sum = totals(priced.lines.map((l) => l.result));
         const paid = checkPayments(settings, sum.total, input.payments);
+        // "online" is money an online order already paid through the shop's gateway: exactly that (ADR-039).
+        const online = input.payments.filter((p) => p.method === 'online').reduce((a, p) => a + p.amount, 0);
+        if (online !== (priced.order?.paidOnline ?? 0))
+          throw new AppError('order_mismatch', 'Take the online payment as exactly what the order paid.', {
+            paidOnline: priced.order?.paidOnline ?? 0,
+          });
         const tenders = await this.tenders(tx, priced, sum.total, input.payments);
 
         // An offline terminal numbers every sale from its blocks, online or not (ADR-023).
@@ -194,6 +205,7 @@ export class SalesService {
             priceListId: l.priceListId,
             result: l.result,
             serviceBillLineId: l.serviceBillLineId,
+            orderItemId: l.orderItemId,
           })),
           sum,
           paid,
@@ -211,6 +223,9 @@ export class SalesService {
           recorded.saleId,
           priced.lines.flatMap((l) => (l.serviceBillLineId ? [l.serviceBillLineId] : [])),
         );
+
+        // The online order on this sale is handed over whole, in the same transaction (ADR-039).
+        if (priced.order) await handOverOrder(tx, recorded.saleId, priced.order.id);
 
         // Loyalty and the customer's account, in the same transaction (ADR-024). Redeeming first
         // checks the points the customer holds before this sale's points are added.
@@ -316,11 +331,11 @@ export class SalesService {
       const ls = l.livestock;
       const lineRows = await tx.execute<{ id: string }>(sql`
         insert into sale_lines (tenant_id, sale_id, line_no, variant_id, listing_id, batch_id, item_id, service_bill_line_id,
-          sku, description, quantity, unit_price, gross, discount_kind, promotion_id, price_list_id, discount, vat_exemption,
+          order_item_id, sku, description, quantity, unit_price, gross, discount_kind, promotion_id, price_list_id, discount, vat_exemption,
           net, tax_class, vatable, vat, vat_exempt, zero_rated)
         values (${ctx.tenantId}::uuid, ${saleId}::uuid, ${i + 1}, ${l.variant?.id ?? null}::uuid,
           ${ls?.listing.id ?? null}::uuid, ${ls?.batchId ?? null}::uuid, ${ls?.itemId ?? null}::uuid,
-          ${l.serviceBillLineId ?? null}::uuid,
+          ${l.serviceBillLineId ?? null}::uuid, ${l.orderItemId ?? null}::uuid,
           ${ls ? ls.listing.code : l.variant!.sku}, ${ls ? ls.listing.name : l.variant!.description},
           ${qtyText(l.milli)}::numeric, ${l.unitPrice}, ${x.gross},
           ${x.discountKind}, ${x.promotionId}::uuid, ${l.priceListId}::uuid, ${x.discount}, ${x.vatExemption}, ${x.net}, ${x.taxClass},
@@ -809,6 +824,28 @@ export class SalesService {
       ctx,
       input.lines.flatMap((l) => (l.serviceBillLineId ? [l.serviceBillLineId] : [])),
     );
+    // Online order lines (ADR-039): the ordered item at the ordered price, for the order's customer, from
+    // the order's warehouse; no promotions, price lists or discounts. Stock moves as for any line.
+    const orderLines = await orderLinesForTill(
+      tx,
+      ctx,
+      input.lines.flatMap((l) => (l.orderItemId ? [l.orderItemId] : [])),
+    );
+    let order: Priced['order'] = null;
+    for (const l of input.lines) {
+      if (!l.orderItemId) continue;
+      const o = orderLines.get(l.orderItemId)!;
+      order = { id: o.orderId, paidOnline: o.paidOnline };
+      const mismatch =
+        o.warehouseId !== terminal.warehouse_id ||
+        (o.customerId !== null && customer?.id !== o.customerId) ||
+        (l.listingId ?? null) !== o.listingId ||
+        (l.variantId ?? null) !== o.variantId ||
+        toMilli(l.quantity) !== o.milli ||
+        l.discount !== null ||
+        l.scPwd;
+      if (mismatch) throw new AppError('order_mismatch', undefined, { orderId: o.orderId });
+    }
     for (const l of input.lines) {
       if (l.serviceBillLineId) {
         // A service bill line (ADR-038): the bill's agreed price as the base, for the bill's customer;
@@ -824,6 +861,7 @@ export class SalesService {
           unitPrice: b.unitPrice,
           priceListId: null,
           serviceBillLineId: l.serviceBillLineId,
+          orderItemId: null,
           result: priceLine(
             {
               milli: b.milli,
@@ -842,6 +880,7 @@ export class SalesService {
         // Livestock (ADR-029): shelf price of the listing, no promotions or price lists; one priced
         // line per batch the heads come from.
         const listing = listings.get(l.listingId)!;
+        const unitPrice = l.orderItemId ? orderLines.get(l.orderItemId)!.unitPrice : listing.price;
         const picks = await this.pickBatches(tx, ctx, terminal.warehouse_id, listing, l, claimed);
         for (const pick of picks) {
           const milli = pick.heads * 1000;
@@ -850,13 +889,14 @@ export class SalesService {
             variant: null,
             livestock: pick,
             milli,
-            unitPrice: listing.price,
+            unitPrice,
             priceListId: null,
             serviceBillLineId: null,
+            orderItemId: l.orderItemId,
             result: priceLine(
               {
                 milli,
-                unitPrice: listing.price,
+                unitPrice,
                 taxClass: listing.taxClass,
                 manual: l.scPwd ? null : l.discount,
                 scPwd: l.scPwd,
@@ -870,16 +910,18 @@ export class SalesService {
       }
       const variant = variants.get(l.variantId!)!;
       const milli = toMilli(l.quantity);
+      const ordered = l.orderItemId ? orderLines.get(l.orderItemId)!.unitPrice : null;
       // A customer's price list replaces the branch price; promotions do not apply on top of it.
-      const listPrice = tierPrice(tiers.get(variant.id), milli);
+      const listPrice = ordered === null ? tierPrice(tiers.get(variant.id), milli) : null;
+      const base = ordered ?? listPrice ?? variant.price;
       const result = priceLine(
         {
           milli,
-          unitPrice: listPrice ?? variant.price,
+          unitPrice: base,
           taxClass: variant.taxClass,
           manual: l.scPwd ? null : l.discount,
           scPwd: l.scPwd,
-          promotions: listPrice === null ? (promos.get(variant.id) ?? []) : [],
+          promotions: ordered === null && listPrice === null ? (promos.get(variant.id) ?? []) : [],
         },
         tax,
       );
@@ -888,13 +930,22 @@ export class SalesService {
         variant,
         livestock: null,
         milli,
-        unitPrice: listPrice ?? variant.price,
+        unitPrice: base,
         priceListId: listPrice === null ? null : customer!.price_list_id,
         result,
         serviceBillLineId: null,
+        orderItemId: l.orderItemId,
       });
     }
-    return { settings, terminal, variants, customer, loyalty: loyalty?.enabled ? loyalty : null, lines };
+    return {
+      settings,
+      terminal,
+      variants,
+      customer,
+      loyalty: loyalty?.enabled ? loyalty : null,
+      lines,
+      order,
+    };
   }
 
   /**
@@ -1085,6 +1136,7 @@ export class SalesService {
       promotion_name: string | null;
       price_list_id: string | null;
       service_bill_line_id: string | null;
+      order_item_id: string | null;
       discount: string;
       vat_exemption: string;
       net: string;
@@ -1096,7 +1148,7 @@ export class SalesService {
       returned: string;
       cost: string;
     }>(sql`
-      select l.id, l.line_no, l.variant_id, l.service_bill_line_id, l.listing_id, l.batch_id, lb.number as batch_number, l.item_id, l.sku, l.description, l.quantity, l.unit_price, l.gross, l.discount_kind,
+      select l.id, l.line_no, l.variant_id, l.service_bill_line_id, l.order_item_id, l.listing_id, l.batch_id, lb.number as batch_number, l.item_id, l.sku, l.description, l.quantity, l.unit_price, l.gross, l.discount_kind,
              l.promotion_id, pr.name as promotion_name, l.price_list_id, l.discount, l.vat_exemption, l.net, l.tax_class, l.vatable,
              l.vat, l.vat_exempt, l.zero_rated,
              (select coalesce(sum(rl.quantity), 0) from sale_return_lines rl where rl.sale_line_id = l.id) as returned,
@@ -1133,6 +1185,7 @@ export class SalesService {
         lineNo: l.line_no,
         variantId: l.variant_id,
         serviceBillLineId: l.service_bill_line_id,
+        orderItemId: l.order_item_id,
         listingId: l.listing_id,
         batchId: l.batch_id,
         batchNumber: l.batch_number,
@@ -1185,6 +1238,8 @@ export interface RecordLine {
   result: LineResult;
   /** A service bill line (Milestone 11a): its stock left at the job, so none moves here. */
   serviceBillLineId?: string | null;
+  /** An online order line (Milestone 11b). */
+  orderItemId?: string | null;
 }
 
 export interface RecordInput {
@@ -1228,6 +1283,8 @@ export function checkPayments(
   for (const p of payments) {
     // Points and account are checked against the customer (SalesService.tenders), not the settings.
     if (p.method === 'points' || p.method === 'account') continue;
+    // An online order's payment is checked against the order (SalesService.create), not the settings.
+    if (p.method === 'online') continue;
     if (!settings.paymentMethods.includes(p.method))
       throw new AppError('payment_invalid', `${p.method} is not accepted here.`, { method: p.method });
     if ((REFERENCE_REQUIRED as readonly string[]).includes(p.method) && !p.reference)
@@ -1289,6 +1346,7 @@ function quoteOf(p: Priced): Quote {
     lines: p.lines.map((l) => ({
       variantId: l.variant?.id ?? null,
       serviceBillLineId: l.serviceBillLineId,
+      orderItemId: l.orderItemId,
       listingId: l.livestock?.listing.id ?? null,
       batchId: l.livestock?.batchId ?? null,
       batchNumber: l.livestock?.batchNumber ?? null,

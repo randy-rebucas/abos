@@ -289,6 +289,26 @@ export interface EventPayloads {
   'service.job_completed': { jobId: string; reportId: string; billId: string | null };
   'service.sync_issue_opened': { issueId: string; jobId: string; kind: string };
   'service.bill_charged': { billId: string; saleId: string; total: number };
+  /**
+   * An online order changed status (Milestone 11b, ADR-039). Written by the orders_changed trigger in
+   * migration 0042, not by emitEvent; the worker emails the buyer.
+   */
+  'order.updated': {
+    orderId: string;
+    number: string;
+    status: string;
+    fulfilment: string;
+    paymentStatus: string;
+    email: string;
+    name: string;
+    shopName: string;
+    slug: string;
+    total: number;
+    currency: string;
+    reason: string | null;
+  };
+  /** A payment of an online order was refunded through the shop's PayMongo account. */
+  'order.refunded': { orderId: string; refundId: string; amount: number };
 }
 
 export type EventType = keyof EventPayloads;

@@ -24,7 +24,8 @@ The spec's seven phases (spec §18), split into milestones that each end in work
 | 10a | Customer ecosystem core | 5 | Customer accounts, owned aquariums, shop links and share grants, reminders, notifications and push, the Expo customer app | M9 |
 | 10b | Customer AI and history | 5 | AI in the app through a linked shop, purchase history and loyalty, CRM link with consent, the shop's web view of shared aquariums | M10a |
 | 11a | Aquarium services | 5 | Client aquariums, service requests, quotations, jobs and technicians, the staff app with offline work, service reports, contracts, bills charged at the till | M10b |
-| 11b | Commerce | 5 | Storefront, orders, shipping rules, delivery, online payments | M11a, D-3 |
+| 11b | Commerce | 5 | Storefront, cart and checkout, PayMongo on the shop’s own account, pickup and delivery zones, order handling and tracking, handover at the till | M11a, D-3 |
+| 11c | Commerce: wholesale and app ordering | 5 | Wholesale ordering with price lists and credit, ordering from the customer app | M11b |
 | 12 | IoT | 6 | Device gateway, MQTT, device identity, telemetry and rollups, confirmed alerts, commands with safety limits | M7, D-6 |
 | 13 | Production hardening | 7 | Load tests, security review, backups and restore drills, disaster recovery, billing validation, monitoring, docs, localization | all |
 
@@ -350,4 +351,22 @@ Decisions confirmed with the owner on 2026-12-06: Milestone 11 split into 11a (s
 
 - The spec's `service_catalog` is the product catalog (service items); `service_appointments` and `technician_assignments` are `service_jobs` and `service_job_technicians`; `service_invoices` are `service_bills`, charged by the POS, which issues the invoice.
 - Commerce (storefront, orders, delivery, online payments) moves to 11b.
+
+## Milestone 11b: commerce (done 2026-12-06)
+
+Built as planned with the changes below; see ADR-039 and the Milestone 11b section of [../STATE.md](../STATE.md).
+
+Decisions confirmed with the owner on 2026-12-06: D-3 is PayMongo (hosted Checkout and webhooks) behind the gateway interface; each shop connects its own PayMongo account; live animals online for pickup or the shop’s own delivery zones only, never by courier; commerce split into 11b (storefront and orders) and 11c (wholesale and app ordering).
+
+1. **Storefront settings:** the slug, published products and listings, online branches, delivery zones with fees, livestock rules and blocked listings, and the PayMongo account.
+2. **Public storefront:** `apps/web-storefront` with the catalog, item pages, a browser cart priced by the API, checkout through PayMongo, and the buyer’s orders and tracking.
+3. **Orders:** stock held by open orders, verified webhooks confirmed by reading the checkout again, expiry and late payments, cancel and full refunds, staff moves and tracking notes, buyer emails.
+4. **Till:** open orders loaded into the cart and handed over in one sale, with the `online` tender for what was paid online.
+
+### What changed from this plan
+
+- The spec’s `storefronts` and `storefront_products` are `storefront_settings`, `storefront_branches` and `storefront_items`; `shipping_rules` are `delivery_zones` (postal codes, fee, livestock allowed, blocked listings); `online_payments` are `order_payments`; `shipments` and `delivery_tracking` are order statuses and `order_events`. There is no `shopping_carts` table: the cart lives in the browser.
+- Orders are invoiced at the till, not by the storefront.
+- Listings sold one named animal at a time are not sold online.
+- Wholesale ordering and ordering from the customer app move to 11c.
 

@@ -12,14 +12,16 @@ import type {
   ServiceLine,
   TenderMethod,
   Terminal,
+  TillOrder,
 } from '@abos/contracts';
 import { formatDocNo, pricing, REFERENCE_REQUIRED } from '@abos/contracts';
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Minus, Plus, Printer, Search, Tag, Trash2, Wrench, X } from 'lucide-react';
+import { Globe, Minus, Plus, Printer, Search, Tag, Trash2, Wrench, X } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { OfflineBadge, type OfflineTill } from '@/components/offline-till';
 import { ReceiptView, useReceiptPrinter } from '@/components/receipt';
 import { TillCustomer } from '@/components/till-customer';
+import { TillOnlineOrders } from '@/components/till-online-orders';
 import { TillServiceBills } from '@/components/till-service-bills';
 import { Alert, Button, Checkbox, Field, Input, Select } from '@/components/ui';
 import { api, ApiError, failureMessage } from '@/lib/api';
@@ -54,6 +56,16 @@ interface CartLine {
   itemId: string | null;
   /** A line of a service bill (Milestone 11a): charged whole, at the bill's price, for its customer. */
   bill: BillRef | null;
+  /** A line of an online order (Milestone 11b): handed over whole, at the ordered price. */
+  order: OrderRef | null;
+}
+
+interface OrderRef {
+  id: string;
+  number: string;
+  lineId: string;
+  /** The order's customer record, when the buyer linked one; the sale must be theirs. */
+  customerId: string | null;
 }
 
 interface BillRef {
@@ -102,7 +114,12 @@ function groupPriced(lines: CartLine[], priced: PricedLine[] | undefined): (Pric
       } else out.push(group);
     } else {
       const one = priced[at];
-      if (one && one.variantId === l.item.variantId && !one.serviceBillLineId) {
+      if (
+        one &&
+        one.variantId === l.item.variantId &&
+        !one.serviceBillLineId &&
+        (one.orderItemId ?? null) === (l.order?.lineId ?? null)
+      ) {
         out.push([one]);
         at++;
       } else {
@@ -197,6 +214,26 @@ function billItem(l: ServiceLine): PosItem {
   };
 }
 
+/** An online order line shown as a cart item; the server prices it from the order. */
+function orderItem(l: TillOrder['lines'][number]): PosItem {
+  return {
+    variantId: l.variantId,
+    listingId: l.listingId,
+    productId: null,
+    sku: l.sku,
+    productName: l.description,
+    variantName: null,
+    price: l.unitPrice,
+    taxClass: 'vat',
+    kind: l.listingId ? 'livestock' : l.kind === 'fee' ? 'service' : 'product',
+    stockUnit: '',
+    trackExpiry: false,
+    individualTracking: false,
+    onHand: null,
+    exact: false,
+  };
+}
+
 /** Turns the cart into the API's line input; problems are reported per line. */
 function buildLines(lines: CartLine[], applyScPwd: boolean) {
   const problems: Record<string, string> = {};
@@ -219,6 +256,7 @@ function buildLines(lines: CartLine[], applyScPwd: boolean) {
         variantId: null,
         listingId: null,
         serviceBillLineId: l.bill.lineId,
+        orderItemId: null,
         quantity: qty ?? 0,
         lotId: null,
         batchId: null,
@@ -232,6 +270,7 @@ function buildLines(lines: CartLine[], applyScPwd: boolean) {
       variantId: livestock ? null : l.item.variantId,
       listingId: l.item.listingId,
       serviceBillLineId: null,
+      orderItemId: l.order?.lineId ?? null,
       quantity: qty ?? 0,
       lotId: null,
       batchId: livestock ? l.batchId : null,
@@ -374,6 +413,7 @@ export function PosRegister({
           tankId: null,
           itemId: null,
           bill: null,
+          order: null,
         },
       ];
     });
@@ -418,6 +458,7 @@ export function PosRegister({
             tankId: null,
             itemId: null,
             bill: null,
+            order: null,
           });
       }
       setLines((cur) => [...cur, ...added]);
@@ -507,6 +548,11 @@ export function PosRegister({
         return {
           quote: null,
           missing: `Service bill ${l.bill.number} is charged online only. Remove it to sell offline.`,
+        };
+      if (l.order)
+        return {
+          quote: null,
+          missing: `Online order ${l.order.number} is handed over online only. Remove it to sell offline.`,
         };
       const item = packItems.get(packItemKey(l.item));
       const b = built.lines[i];
@@ -644,6 +690,13 @@ export function PosRegister({
       );
       return;
     }
+    const order = lines.find((l) => l.order?.customerId)?.order;
+    if (order && next?.id !== order.customerId) {
+      setError(
+        `Online order ${order.number} is for its customer. Remove the order from the sale to change the customer.`,
+      );
+      return;
+    }
     setCust(next);
     setTenders((cur) => cur.filter((t) => t.method !== 'points' && t.method !== 'account'));
     if (method === 'points' || method === 'account') {
@@ -699,6 +752,7 @@ export function PosRegister({
           tankId: null,
           itemId: null,
           bill: { ...ref, lineId: l.id },
+          order: null,
         })),
       ]);
       setBillsOpen(false);
@@ -711,7 +765,67 @@ export function PosRegister({
     }
   };
 
+  // Online orders (Milestone 11b): one per sale, online only; a paid order brings its payment.
+  const [ordersOpen, setOrdersOpen] = useState(false);
+  const canOrders = auth.has('ecommerce') && access.sell;
+  const loadedOrder = lines.find((l) => l.order)?.order ?? null;
+  const loadOrder = async (o: TillOrder) => {
+    setError(null);
+    if (offlineMode) return setError('Online orders need a connection to the server.');
+    if (loadedOrder)
+      return setError(
+        `Online order ${loadedOrder.number} is already on this sale. Hand over one order per sale.`,
+      );
+    const billCustomer = lines.find((l) => l.bill)?.bill?.customerId;
+    if (
+      o.customer &&
+      ((cust && cust.id !== o.customer.id) || (billCustomer && billCustomer !== o.customer.id))
+    )
+      return setError(
+        `Online order ${o.number} is for ${o.customer.name}, and this sale is for another customer. Finish this sale first, or remove its customer.`,
+      );
+    try {
+      if (o.customer && !cust) {
+        const found = await api<{ items: PosCustomer[] }>('/pos/customers', {
+          query: { q: o.customer.code, limit: 8 },
+        });
+        const c = found.items.find((x) => x.id === o.customer!.id);
+        if (!c)
+          throw new Error(`The order's customer ${o.customer.name} (${o.customer.code}) could not be found.`);
+        setCust(c);
+        setTenders((cur) => cur.filter((t) => t.method !== 'points' && t.method !== 'account'));
+      }
+      const ref = { id: o.id, number: o.number, customerId: o.customer?.id ?? null };
+      setLines((cur) => [
+        ...cur,
+        ...o.lines.map((l): CartLine => ({
+          key: crypto.randomUUID(),
+          item: orderItem(l),
+          quantity: String(l.quantity),
+          discount: null,
+          scPwd: false,
+          batchId: null,
+          tankId: null,
+          itemId: null,
+          bill: null,
+          order: { ...ref, lineId: l.id },
+        })),
+      ]);
+      if (o.paidOnline > 0)
+        setTenders((cur) => [
+          ...cur,
+          { key: `order:${o.id}`, method: 'online', amount: o.paidOnline, reference: o.paymentReference },
+        ]);
+      setOrdersOpen(false);
+      searchRef.current?.focus();
+    } catch (e) {
+      if (isOfflineError(e)) till?.reportNetworkError();
+      setError(posErrorMessage(e));
+    }
+  };
+
   const resetSale = () => {
+    setOrdersOpen(false);
     setBillsOpen(false);
     setLines([]);
     setTenders([]);
@@ -915,6 +1029,8 @@ export function PosRegister({
       void qc.invalidateQueries({ queryKey: ['cash-session', tenantId, sale.sessionId] });
       void qc.invalidateQueries({ queryKey: ['pos-sales', tenantId] });
       void qc.invalidateQueries({ queryKey: ['pos-items', tenantId] });
+      void qc.invalidateQueries({ queryKey: ['orders', tenantId] });
+      void qc.invalidateQueries({ queryKey: ['service-bills', tenantId] });
       const cash = sale.payments.some((p) => p.method === 'cash');
       try {
         const receipt = await api<Receipt>(`/sales/${sale.id}/receipt`);
@@ -1113,6 +1229,21 @@ export function PosRegister({
             </Button>
           ))}
 
+        {canOrders &&
+          !offlineMode &&
+          (ordersOpen ? (
+            <TillOnlineOrders
+              terminalId={terminal.id}
+              onChoose={(o) => void loadOrder(o)}
+              onClose={() => setOrdersOpen(false)}
+              loadedId={loadedOrder?.id ?? null}
+            />
+          ) : (
+            <Button variant="secondary" onClick={() => setOrdersOpen(true)}>
+              <Globe className="size-4" aria-hidden /> Online order
+            </Button>
+          ))}
+
         {draftNote && (
           <Alert kind="info">
             {draftNote}{' '}
@@ -1146,6 +1277,7 @@ export function PosRegister({
                           {l.item.sku} · {money(p?.unitPrice ?? l.item.price)} each
                         </p>
                         {l.bill && <p className="text-xs text-brand-700">Service bill {l.bill.number}</p>}
+                        {l.order && <p className="text-xs text-brand-700">Online order {l.order.number}</p>}
                         {batches.length > 0 && (
                           <p className="text-xs text-ink-muted">
                             Batch{' '}
@@ -1186,7 +1318,7 @@ export function PosRegister({
                           variant="secondary"
                           className="size-11 px-0"
                           aria-label={`One less ${l.item.sku}`}
-                          disabled={l.item.individualTracking || l.bill !== null}
+                          disabled={l.item.individualTracking || l.bill !== null || l.order !== null}
                           onClick={() => stepQty(l, -1)}
                         >
                           <Minus className="size-4" aria-hidden />
@@ -1196,8 +1328,14 @@ export function PosRegister({
                             aria-label={`Quantity of ${l.item.sku}`}
                             inputMode={l.item.listingId ? 'numeric' : 'decimal'}
                             value={l.quantity}
-                            readOnly={l.item.individualTracking || l.bill !== null}
-                            title={l.bill ? 'A service bill is charged as billed.' : undefined}
+                            readOnly={l.item.individualTracking || l.bill !== null || l.order !== null}
+                            title={
+                              l.bill
+                                ? 'A service bill is charged as billed.'
+                                : l.order
+                                  ? 'An online order is handed over as ordered.'
+                                  : undefined
+                            }
                             onChange={(e) => updateLine(l.key, { quantity: e.target.value })}
                             onFocus={(e) => e.target.select()}
                             className={`${BIG} text-center`}
@@ -1207,7 +1345,7 @@ export function PosRegister({
                           variant="secondary"
                           className="size-11 px-0"
                           aria-label={`One more ${l.item.sku}`}
-                          disabled={l.item.individualTracking || l.bill !== null}
+                          disabled={l.item.individualTracking || l.bill !== null || l.order !== null}
                           onClick={() => stepQty(l, 1)}
                         >
                           <Plus className="size-4" aria-hidden />
@@ -1222,13 +1360,31 @@ export function PosRegister({
                       <Button
                         variant="ghost"
                         className="size-11 px-0"
-                        aria-label={l.bill ? `Remove service bill ${l.bill.number}` : `Remove ${l.item.sku}`}
+                        aria-label={
+                          l.bill
+                            ? `Remove service bill ${l.bill.number}`
+                            : l.order
+                              ? `Remove online order ${l.order.number}`
+                              : `Remove ${l.item.sku}`
+                        }
                         onClick={() => {
-                          // A service bill is charged whole: removing one of its lines removes the bill.
+                          // A service bill or an online order is charged whole: removing one line removes it all.
                           const billId = l.bill?.id;
+                          const orderId = l.order?.id;
                           if (billId && !confirm(`Remove service bill ${l.bill!.number} from this sale?`))
                             return;
-                          setLines(lines.filter((x) => (billId ? x.bill?.id !== billId : x.key !== l.key)));
+                          if (orderId && !confirm(`Remove online order ${l.order!.number} from this sale?`))
+                            return;
+                          setLines(
+                            lines.filter((x) =>
+                              billId
+                                ? x.bill?.id !== billId
+                                : orderId
+                                  ? x.order?.id !== orderId
+                                  : x.key !== l.key,
+                            ),
+                          );
+                          if (orderId) setTenders((cur) => cur.filter((t) => t.key !== `order:${orderId}`));
                         }}
                       >
                         <Trash2 className="size-4" aria-hidden />
@@ -1243,7 +1399,7 @@ export function PosRegister({
                         onChange={(patch) => updateLine(l.key, patch)}
                       />
                     )}
-                    {(canDiscount || settings.scPwdEnabled) && (
+                    {(canDiscount || settings.scPwdEnabled) && !l.order && (
                       <div className="mt-1.5 flex flex-wrap items-center gap-3 text-sm">
                         {settings.scPwdEnabled && (
                           <Checkbox
@@ -1585,14 +1741,16 @@ export function PosRegister({
                     )}
                   </span>
                   <span className="tabular-nums">{money(t.amount)}</span>
-                  <Button
-                    variant="ghost"
-                    className="px-1.5 py-1"
-                    aria-label="Remove payment"
-                    onClick={() => setTenders(tenders.filter((x) => x.key !== t.key))}
-                  >
-                    <X className="size-4" aria-hidden />
-                  </Button>
+                  {t.method !== 'online' && (
+                    <Button
+                      variant="ghost"
+                      className="px-1.5 py-1"
+                      aria-label="Remove payment"
+                      onClick={() => setTenders(tenders.filter((x) => x.key !== t.key))}
+                    >
+                      <X className="size-4" aria-hidden />
+                    </Button>
+                  )}
                 </li>
               ))}
             </ul>

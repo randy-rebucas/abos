@@ -107,6 +107,19 @@ export const PERMISSIONS = {
     module: 'services',
     description: 'Carry out assigned service jobs: record work, readings, photos and materials used',
   },
+  'orders.read': {
+    module: 'commerce',
+    description: "See online orders and their buyers' contact and delivery details",
+  },
+  'orders.manage': {
+    module: 'commerce',
+    description: 'Prepare, cancel and refund online orders, and record delivery',
+  },
+  'storefront.manage': {
+    module: 'commerce',
+    description:
+      'Run the online storefront: what is published, branches, delivery zones and fees, and the PayMongo account',
+  },
   'price_lists.manage': {
     module: 'crm',
     description: 'Create and edit wholesale price lists and assign them to customers',
@@ -269,6 +282,9 @@ export const SYSTEM_ROLES = {
       'services.read',
       'services.manage',
       'services.perform',
+      'orders.read',
+      'orders.manage',
+      'storefront.manage',
       'finance.read',
       'accounts.manage',
       'journals.post',
@@ -321,6 +337,8 @@ export const SYSTEM_ROLES = {
       'services.read',
       'services.manage',
       'services.perform',
+      'orders.read',
+      'orders.manage',
       'expenses.manage',
       'livestock.read',
       'livestock.status',

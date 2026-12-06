@@ -8,6 +8,17 @@ const schema = z.object({
   DATABASE_URL: z.string().url(),
   REDIS_URL: z.string().url(),
   WEB_ADMIN_URL: z.string().url().default('http://localhost:3210'),
+  /** The public storefront site (Milestone 11b): PayMongo sends buyers back to it after paying. */
+  STOREFRONT_URL: z.string().url().default('http://localhost:3220'),
+  /**
+   * The API's address as PayMongo can reach it, for example https://api.example.com/api/v1. Unset:
+   * no webhook is registered and payments are confirmed when the buyer returns and by the worker.
+   */
+  PUBLIC_API_URL: z.string().url().optional(),
+  /** Encrypts shops' gateway keys (base64, 32 bytes). Unset: MFA_ENCRYPTION_KEY is used. */
+  GATEWAY_ENCRYPTION_KEY: z.string().min(40).optional(),
+  /** PayMongo's API address (tests and sandboxes); default https://api.paymongo.com. */
+  PAYMONGO_API_BASE: z.string().url().optional(),
   CORS_ORIGINS: z
     .string()
     .default('http://localhost:3210')

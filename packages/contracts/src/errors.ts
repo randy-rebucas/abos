@@ -95,6 +95,12 @@ export const ERROR_CODES = [
   'quotation_expired',
   'bill_mismatch',
   'crm_link_required',
+  'store_unavailable',
+  'not_sold_online',
+  'delivery_unavailable',
+  'payment_gateway_error',
+  'order_mismatch',
+  'order_not_payable',
   'internal_error',
 ] as const;
 

@@ -29,7 +29,7 @@ module.exports = {
       severity: 'error',
       from: { path: '^apps/api/src/common' },
       to: {
-        path: '^apps/api/src/(identity|tenancy|access|audit|openapi|billing|catalog|platform|inventory|procurement|imports|pos|crm|finance|knowledge|tanks|livestock|aquatic-health|breeding|ai|assistants|customer-app|services)',
+        path: '^apps/api/src/(identity|tenancy|access|audit|openapi|billing|catalog|platform|inventory|procurement|imports|pos|crm|finance|knowledge|tanks|livestock|aquatic-health|breeding|ai|assistants|customer-app|services|commerce)',
       },
     },
     {
@@ -119,7 +119,7 @@ module.exports = {
       name: 'tenant-modules-do-not-use-the-control-plane',
       severity: 'error',
       from: {
-        path: '^apps/api/src/(tenancy|access|audit|catalog|billing|inventory|procurement|imports|pos|crm|finance|knowledge|tanks|livestock|aquatic-health|breeding|ai|assistants|customer-app|services)',
+        path: '^apps/api/src/(tenancy|access|audit|catalog|billing|inventory|procurement|imports|pos|crm|finance|knowledge|tanks|livestock|aquatic-health|breeding|ai|assistants|customer-app|services|commerce)',
       },
       to: { path: '^apps/api/src/platform' },
     },
@@ -239,6 +239,30 @@ module.exports = {
       severity: 'error',
       from: { path: '^apps/api/src', pathNot: '^apps/api/src/(services/|app\\.ts$|openapi/)' },
       to: { path: '^apps/api/src/services', pathNot: '^apps/api/src/services/bills\\.ts$' },
+    },
+    {
+      name: 'the-till-uses-only-commerce-till',
+      comment:
+        'An online order is handed over at the till (ADR-039): the POS prices and hands over orders through commerce/till.ts and nothing else; no other module depends on commerce.',
+      severity: 'error',
+      from: { path: '^apps/api/src', pathNot: '^apps/api/src/(commerce/|app\\.ts$|openapi/)' },
+      to: { path: '^apps/api/src/commerce', pathNot: '^apps/api/src/commerce/till\\.ts$' },
+    },
+    {
+      name: 'only-the-till-uses-commerce',
+      severity: 'error',
+      from: { path: '^apps/api/src', pathNot: '^apps/api/src/(commerce/|pos/|app\\.ts$|openapi/)' },
+      to: { path: '^apps/api/src/commerce' },
+    },
+    {
+      name: 'commerce-writes-no-ledger',
+      comment:
+        'Commerce never moves stock or posts journals itself: invoicing, stock and books happen in the POS sale that hands the order over (ADR-039).',
+      severity: 'error',
+      from: { path: '^apps/api/src/commerce' },
+      to: {
+        path: '^apps/api/src/(pos|inventory|livestock|finance|procurement|services|ai|assistants|customer-app|platform)',
+      },
     },
     {
       name: 'only-the-till-uses-services',

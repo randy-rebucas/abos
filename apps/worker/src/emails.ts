@@ -42,6 +42,11 @@ ${
   return { to, subject, text, html };
 }
 
+/** Integer minor units as money ("PHP 1,250.00"). */
+function money(minor: number, currency: string): string {
+  return `${currency} ${(minor / 100).toLocaleString('en-PH', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+}
+
 /**
  * The email for an event, or null if the event sends none. Links carry a token re-derived from the
  * record id (see @abos/security), so no secret ever travels through the outbox or the queue.
@@ -100,6 +105,76 @@ export function emailFor(event: DomainEventJob, config: WorkerConfig): Email | n
         ],
         { label: 'Accept invitation', url: link('/invite', 'invitation', p.invitationId!) },
       );
+    case 'order.updated': {
+      const store = config.STOREFRONT_URL.replace(/\/$/, '');
+      const url = `${store}/${p.slug}/orders/${p.orderId}`;
+      const shop = p.shopName!;
+      const total = money(Number(event.payload.total), p.currency!);
+      const view = { label: 'View your order', url };
+      switch (p.status) {
+        case 'placed':
+          return render(
+            p.email!,
+            `${shop}: order ${p.number} received`,
+            `Hello ${p.name},`,
+            [
+              `${shop} has your order ${p.number} (${total}${p.paymentStatus === 'paid' ? ', paid' : ''}).`,
+              p.fulfilment === 'pickup'
+                ? 'We will email you when it is ready for pickup.'
+                : 'We will email you when it is on its way.',
+            ],
+            view,
+          );
+        case 'ready':
+          if (p.fulfilment !== 'pickup') return null;
+          return render(
+            p.email!,
+            `${shop}: order ${p.number} is ready for pickup`,
+            `Hello ${p.name},`,
+            [
+              `Your order ${p.number} is ready at ${shop}.`,
+              p.paymentStatus === 'paid'
+                ? 'It is paid; bring your order number.'
+                : `Please pay ${total} at pickup.`,
+            ],
+            view,
+          );
+        case 'dispatched':
+          return render(
+            p.email!,
+            `${shop}: order ${p.number} is on its way`,
+            `Hello ${p.name},`,
+            [`${shop} has sent out your order ${p.number}.`],
+            view,
+          );
+        case 'cancelled':
+          return render(
+            p.email!,
+            `${shop}: order ${p.number} cancelled`,
+            `Hello ${p.name},`,
+            [
+              `Your order ${p.number} was cancelled${p.reason ? `: ${p.reason}` : '.'}`,
+              p.paymentStatus === 'refunded'
+                ? `Your payment of ${total} is being refunded to the method you paid with.`
+                : 'Nothing was charged.',
+            ],
+            view,
+          );
+        case 'expired':
+          return render(
+            p.email!,
+            `${shop}: order ${p.number} expired`,
+            `Hello ${p.name},`,
+            [
+              `Your order ${p.number} was not paid or picked up in time, so it was closed and its items released.`,
+              'If a payment went through after this, the shop will refund it.',
+            ],
+            view,
+          );
+        default:
+          return null;
+      }
+    }
     default:
       return null;
   }

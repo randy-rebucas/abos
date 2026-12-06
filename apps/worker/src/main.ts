@@ -1,5 +1,6 @@
 import { gatewayFromEnv } from '@abos/ai-sdk';
 import { createDatabase } from '@abos/database';
+import { PayMongoGateway } from '@abos/payments';
 import { Queue, Worker } from 'bullmq';
 import { Redis } from 'ioredis';
 import nodemailer from 'nodemailer';
@@ -8,6 +9,7 @@ import { emailFor } from './emails.js';
 import { embedOnce } from './embeddings.js';
 import { purgeConversationsOnce } from './conversations.js';
 import { ExpoPushSender, fireRemindersOnce, purgeNotificationsOnce } from './reminders.js';
+import { expireOrdersOnce } from './orders.js';
 import { runServiceContractsOnce } from './services.js';
 import { photoStoreFromConfig, purgePhotosOnce } from './photos.js';
 import { type DomainEventJob, EVENTS_QUEUE, relayOnce } from './relay.js';
@@ -116,6 +118,27 @@ async function contractLoop() {
   }
 }
 
+const orderDeps = {
+  gateway: new PayMongoGateway(config.PAYMONGO_API_BASE),
+  encryptionKey: config.GATEWAY_ENCRYPTION_KEY ?? config.MFA_ENCRYPTION_KEY ?? null,
+  log: (m: string) => console.warn(m),
+};
+async function orderLoop() {
+  if (!orderDeps.encryptionKey)
+    console.log(
+      'Online orders expire without asking PayMongo: neither GATEWAY_ENCRYPTION_KEY nor MFA_ENCRYPTION_KEY is set.',
+    );
+  while (!stopping) {
+    try {
+      const n = await expireOrdersOnce(db, orderDeps);
+      if (n === 0) await new Promise((r) => setTimeout(r, config.ORDER_EXPIRY_INTERVAL_MS));
+    } catch (err) {
+      console.error('Order expiry error:', err instanceof Error ? err.message : err);
+      await new Promise((r) => setTimeout(r, config.ORDER_EXPIRY_INTERVAL_MS));
+    }
+  }
+}
+
 async function shutdown() {
   stopping = true;
   await worker.close();
@@ -128,7 +151,7 @@ process.on('SIGINT', shutdown);
 process.on('SIGTERM', shutdown);
 
 console.log(
-  'ABOS worker started: outbox relay, domain-event consumers, knowledge embedder, AI photo and assistant thread clean-up, customer reminders, service contract visits and bills.',
+  'ABOS worker started: outbox relay, domain-event consumers, knowledge embedder, AI photo and assistant thread clean-up, customer reminders, service contract visits and bills, online order expiry.',
 );
 void relayLoop();
 void embedLoop();
@@ -136,3 +159,4 @@ void purgeLoop();
 void conversationLoop();
 void reminderLoop();
 void contractLoop();
+void orderLoop();

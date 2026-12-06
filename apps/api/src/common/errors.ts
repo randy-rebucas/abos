@@ -93,6 +93,12 @@ export const STATUS: Record<ErrorCode, number> = {
   quotation_expired: 409,
   bill_mismatch: 422,
   crm_link_required: 403,
+  store_unavailable: 404,
+  not_sold_online: 422,
+  delivery_unavailable: 422,
+  payment_gateway_error: 502,
+  order_mismatch: 422,
+  order_not_payable: 409,
   internal_error: 500,
 };
 
@@ -185,6 +191,12 @@ const DEFAULT_MESSAGES: Partial<Record<ErrorCode, string>> = {
   bill_mismatch:
     'A service bill is charged whole, to its own customer: add every line of the bill and no others from it.',
   crm_link_required: 'Link your customer record at this shop first.',
+  store_unavailable: 'This shop is not taking online orders.',
+  not_sold_online: 'Something in the cart is not sold online.',
+  delivery_unavailable: 'This order cannot be delivered there. Choose pickup or another address.',
+  payment_gateway_error: 'The payment provider did not answer. Try again in a moment.',
+  order_mismatch: 'The sale must carry the whole online order as it was placed.',
+  order_not_payable: 'This order cannot be paid now.',
   not_found: 'Not found.',
   internal_error: 'Something went wrong.',
 };

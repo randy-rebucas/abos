@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { ModelGateway } from '@abos/ai-sdk';
+import { type PaymentGateway, PayMongoGateway } from '@abos/payments';
 import { createDatabase, type DatabaseHandle } from '@abos/database';
 import { deriveToken, type TokenPurpose } from '@abos/security';
 import { sql } from 'drizzle-orm';
@@ -32,12 +33,16 @@ export interface Harness {
 /** `aiGateway` replaces the providers from the environment (tests use a fake; none means not configured). */
 export async function startHarness(
   overrides: Record<string, string> = {},
-  opts: { aiGateway?: ModelGateway } = {},
+  opts: { aiGateway?: ModelGateway; payments?: PaymentGateway } = {},
 ): Promise<Harness> {
   const running = await createApp(testConfig(overrides), {
     logger: false,
     // Tests never reach a real provider, whatever keys the environment has.
     aiGateway: opts.aiGateway ?? new ModelGateway({}),
+    // And never reach PayMongo: without a fake, every gateway call fails as unreachable.
+    payments:
+      opts.payments ??
+      new PayMongoGateway('http://127.0.0.1:9', () => Promise.reject(new Error('no network in tests'))),
   });
   const owner = createDatabase(process.env.TEST_DATABASE_OWNER_URL!, { max: 2 });
   return {

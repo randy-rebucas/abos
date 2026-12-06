@@ -6,6 +6,8 @@ const schema = z.object({
   SMTP_URL: z.string().url(),
   MAIL_FROM: z.string().min(3),
   WEB_ADMIN_URL: z.string().url(),
+  /** The online store, for links in order emails (ADR-039). */
+  STOREFRONT_URL: z.string().url().default('http://localhost:3220'),
   TOKEN_SECRET: z.string().min(32),
   /** How often the relay looks for new outbox events. */
   RELAY_INTERVAL_MS: z.coerce.number().int().positive().default(1000),
@@ -26,6 +28,12 @@ const schema = z.object({
   EXPO_ACCESS_TOKEN: z.string().optional(),
   /** How often due customer reminders are sent. */
   REMINDER_INTERVAL_MS: z.coerce.number().int().positive().default(60_000),
+  /** Opens shops' PayMongo keys to check checkouts before an order expires. Unset: MFA_ENCRYPTION_KEY. */
+  GATEWAY_ENCRYPTION_KEY: z.string().min(40).optional(),
+  MFA_ENCRYPTION_KEY: z.string().min(40).optional(),
+  PAYMONGO_API_BASE: z.string().url().default('https://api.paymongo.com'),
+  /** How often unpaid orders past their hold are expired. */
+  ORDER_EXPIRY_INTERVAL_MS: z.coerce.number().int().positive().default(60_000),
   /** How often expired AI photos and assistant threads are deleted. */
   PHOTO_PURGE_INTERVAL_MS: z.coerce
     .number()

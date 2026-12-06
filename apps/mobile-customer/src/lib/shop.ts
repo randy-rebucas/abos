@@ -51,6 +51,7 @@ export const TENDER_LABELS: Record<TenderMethod, string> = {
   other: 'Other',
   points: 'Points',
   account: 'Account',
+  online: 'Paid online',
 };
 
 export const LOYALTY_KIND_LABELS = {

@@ -299,6 +299,7 @@ describe('platform staff and support access', () => {
       'knowledge.documents.read',
       'livestock.read',
       'members.read',
+      'orders.read',
       'pos.read',
       'procurement.read',
       'services.read',

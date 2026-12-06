@@ -47,6 +47,7 @@ import { BroodstockService, PairsController, PairsService } from './breeding/pai
 import { BreedingReportController, BreedingReportService } from './breeding/report.js';
 import { PlatformKnowledgeController, PlatformKnowledgeService } from './platform/knowledge.js';
 import { gatewayFromEnv, type ModelGateway } from '@abos/ai-sdk';
+import { type PaymentGateway, PayMongoGateway } from '@abos/payments';
 import { ProposalsController, ProposalsService } from './ai/proposals.js';
 import { AI_GATEWAY, AiRunner } from './ai/runner.js';
 import { AiUsageController, AiUsageService } from './ai/usage.js';
@@ -129,6 +130,13 @@ import { CustomerRemindersController, CustomerRemindersService } from './custome
 import { ShopCustomerAppController, ShopCustomerAppService } from './customer-app/shop.js';
 import { CustomerServicesController, CustomerServicesService } from './customer-app/services.js';
 import { CustomerShopsController, CustomerShopsService } from './customer-app/shops.js';
+import { GatewayKeys, PAYMENT_GATEWAY, StoreScope } from './commerce/common.js';
+import { OrdersController, OrdersService } from './commerce/orders.js';
+import { OrderPayments } from './commerce/payments.js';
+import { StorefrontSettingsController, StorefrontSettingsService } from './commerce/settings.js';
+import { MyOrdersController, StoreController, StoreService } from './commerce/store.js';
+import { TillOrdersController, TillOrdersService } from './commerce/till.js';
+import { PayMongoWebhookController, PayMongoWebhookService } from './commerce/webhooks.js';
 import { ServiceAquariumsController, ServiceAquariumsService } from './services/aquariums.js';
 import { ServiceBillsController, ServiceBillsService } from './services/bills.js';
 import { ServiceContractsController, ServiceContractsService } from './services/contracts.js';
@@ -141,7 +149,10 @@ export const API_PREFIX = 'api/v1';
 
 @Module({})
 class AppModule {
-  static register(config: AppConfig, deps: { db: unknown; redis: Redis; ai: ModelGateway }): DynamicModule {
+  static register(
+    config: AppConfig,
+    deps: { db: unknown; redis: Redis; ai: ModelGateway; payments: PaymentGateway },
+  ): DynamicModule {
     return {
       module: AppModule,
       imports: [DiscoveryModule],
@@ -237,12 +248,19 @@ class AppModule {
         ServiceWorkController,
         ServiceContractsController,
         ServiceBillsController,
+        StorefrontSettingsController,
+        StoreController,
+        MyOrdersController,
+        PayMongoWebhookController,
+        OrdersController,
+        TillOrdersController,
       ],
       providers: [
         { provide: CONFIG, useValue: config },
         { provide: DB, useValue: deps.db },
         { provide: REDIS, useValue: deps.redis },
         { provide: AI_GATEWAY, useValue: deps.ai },
+        { provide: PAYMENT_GATEWAY, useValue: deps.payments },
         JwtService,
         AuthService,
         SetupService,
@@ -345,6 +363,14 @@ class AppModule {
         ServiceWorkService,
         ServiceContractsService,
         ServiceBillsService,
+        GatewayKeys,
+        StoreScope,
+        OrderPayments,
+        StorefrontSettingsService,
+        StoreService,
+        PayMongoWebhookService,
+        OrdersService,
+        TillOrdersService,
         // Order matters: authentication first, then rate limits (which key on the user).
         { provide: APP_GUARD, useClass: AuthGuard },
         { provide: APP_GUARD, useClass: RateLimitGuard },
@@ -363,15 +389,22 @@ export interface RunningApp {
 export async function createApp(
   config: AppConfig,
   /** aiGateway: tests pass providers that answer like the real APIs; otherwise keys from the config. */
-  options: { logger?: boolean; aiGateway?: ModelGateway } = {},
+  options: { logger?: boolean; aiGateway?: ModelGateway; payments?: PaymentGateway } = {},
 ): Promise<RunningApp> {
   const database = createDatabase(config.DATABASE_URL);
   const redis = new Redis(config.REDIS_URL, { maxRetriesPerRequest: 2, lazyConnect: false });
   const app = await NestFactory.create<NestExpressApplication>(
-    AppModule.register(config, { db: database.db, redis, ai: options.aiGateway ?? gatewayFromEnv(config) }),
+    AppModule.register(config, {
+      db: database.db,
+      redis,
+      ai: options.aiGateway ?? gatewayFromEnv(config),
+      payments: options.payments ?? new PayMongoGateway(config.PAYMONGO_API_BASE),
+    }),
     {
       logger: options.logger === false ? false : ['error', 'warn', 'log'],
       bodyParser: false,
+      // PayMongo webhooks are verified against the exact bytes received.
+      rawBody: true,
     },
   );
   app.useBodyParser('json', { limit: '1mb' });

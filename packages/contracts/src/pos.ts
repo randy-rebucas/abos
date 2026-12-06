@@ -28,9 +28,10 @@ export const paymentMethod = z.enum(PAYMENT_METHODS);
  * Everything a sale can be paid with: the payment methods above, plus loyalty points and the
  * customer's account (credit), which need a customer on the sale (Milestone 5a, ADR-024). Points
  * and account are not switched on in the POS settings: loyalty settings and the customer's credit
- * limit control them.
+ * limit control them. "online" is money a customer already paid through the shop's payment gateway
+ * for an online order (Milestone 11b, ADR-039): only an order handed over at the till carries it.
  */
-export const TENDER_METHODS = [...PAYMENT_METHODS, 'points', 'account'] as const;
+export const TENDER_METHODS = [...PAYMENT_METHODS, 'points', 'account', 'online'] as const;
 export const tenderMethod = z.enum(TENDER_METHODS);
 export type TenderMethod = (typeof TENDER_METHODS)[number];
 /** Methods that need the reference number from the card slip, wallet or bank. */
@@ -250,6 +251,11 @@ export const saleLineInput = z
      * stock moves (materials left stock at the job). The sale carries every line of the bill.
      */
     serviceBillLineId: uuid.nullable().default(null),
+    /**
+     * A line of an online order (Milestone 11b, ADR-039), with variantId or listingId as ordered: priced
+     * at the order's unit price, stock moves as for any line. The sale carries the whole order.
+     */
+    orderItemId: uuid.nullable().default(null),
     quantity,
     /** A specific lot; otherwise the lot that expires first. */
     lotId: uuid.nullable().default(null),
@@ -266,6 +272,10 @@ export const saleLineInput = z
   .refine((l) => [l.variantId, l.listingId, l.serviceBillLineId].filter((v) => v !== null).length === 1, {
     message: 'Choose a product, a livestock listing or a service bill line.',
     path: ['variantId'],
+  })
+  .refine((l) => l.orderItemId === null || l.serviceBillLineId === null, {
+    message: 'An order line is a product or a livestock line.',
+    path: ['orderItemId'],
   })
   .refine((l) => l.serviceBillLineId === null || l.lotId === null, {
     message: 'Service bill lines take no stock.',
@@ -330,6 +340,7 @@ export const pricedLine = z.object({
   variantId: uuid.nullable(),
   /** The service bill line it charges (Milestone 11a). */
   serviceBillLineId: uuid.nullable(),
+  orderItemId: uuid.nullable(),
   /** Livestock lines: the listing, the batch the heads come from, and the animal when tracked. */
   listingId: uuid.nullable(),
   batchId: uuid.nullable(),

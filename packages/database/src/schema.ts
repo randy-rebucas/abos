@@ -2141,6 +2141,8 @@ export const saleLines = pgTable(
     itemId: uuid('item_id'),
     /** A service bill line this sale charges (Milestone 11a); its foreign key is in migration 0040. */
     serviceBillLineId: uuid('service_bill_line_id'),
+    /** An online order line this sale hands over (Milestone 11b); its foreign key is in migration 0042. */
+    orderItemId: uuid('order_item_id'),
     sku: text('sku').notNull(),
     description: text('description').notNull(),
     quantity: qty('quantity').notNull(),
@@ -2235,7 +2237,7 @@ export const salePayments = pgTable(
     }),
     check(
       'sale_payments_method_check',
-      sql`${t.method} in ('cash','card','gcash','maya','qrph','bank_transfer','other','points','account')`,
+      sql`${t.method} in ('cash','card','gcash','maya','qrph','bank_transfer','other','points','account','online')`,
     ),
     check(
       'sale_payments_amount_check',
@@ -5352,7 +5354,10 @@ export const userNotifications = pgTable(
   (t) => [
     index('user_notifications_user_idx').on(t.userId, t.id),
     index('user_notifications_created_idx').on(t.createdAt),
-    check('user_notifications_kind_check', sql`${t.kind} in ('reminder','shop_link','crm_link','service_quotation','service_report','system')`),
+    check(
+      'user_notifications_kind_check',
+      sql`${t.kind} in ('reminder','shop_link','crm_link','service_quotation','service_report','order','system')`,
+    ),
   ],
 );
 
@@ -6128,10 +6133,7 @@ export const serviceJobMaterials = pgTable(
     tenantFk('service_job_materials_variant_fk', [t.tenantId, t.variantId], productVariants),
     tenantFk('service_job_materials_warehouse_fk', [t.tenantId, t.warehouseId], warehouses),
     check('service_job_materials_quantity_check', sql`${t.quantity} > 0`),
-    check(
-      'service_job_materials_status_check',
-      sql`${t.status} in ('posted','shortfall','written_off')`,
-    ),
+    check('service_job_materials_status_check', sql`${t.status} in ('posted','shortfall','written_off')`),
     check('service_job_materials_cost_check', sql`(${t.status} = 'posted') = (${t.cost} is not null)`),
   ],
 );
@@ -6290,5 +6292,327 @@ export const serviceBillLines = pgTable(
     }).onDelete('cascade'),
     tenantFk('service_bill_lines_material_fk', [t.tenantId, t.materialId], serviceJobMaterials),
     ...serviceLineChecks('service_bill_lines', t),
+  ],
+);
+
+// Commerce (Milestone 11b, ADR-039) ----------------------------------------------------------------
+// The public storefront reads these only through definer functions (migration 0042); buyers place and
+// read their orders through them too. Orders hold stock (reservations are the open orders' lines) and
+// are handed over at the till, whose sale moves the stock and posts the journals.
+
+/** One per tenant: the storefront and the shop's own PayMongo account (keys encrypted by the API). */
+export const storefrontSettings = pgTable(
+  'storefront_settings',
+  {
+    id: id(),
+    tenantId: tenantRef(),
+    enabled: boolean('enabled').notNull().default(false),
+    displayName: text('display_name').notNull(),
+    tagline: text('tagline'),
+    about: text('about'),
+    contactEmail: text('contact_email'),
+    contactPhone: text('contact_phone'),
+    payAtPickup: boolean('pay_at_pickup').notNull().default(true),
+    checkoutHoldMinutes: integer('checkout_hold_minutes').notNull().default(30),
+    pickupHoldDays: integer('pickup_hold_days').notNull().default(3),
+    /** The service item that charges delivery fees on the invoice. */
+    feeVariantId: uuid('fee_variant_id'),
+    gatewayPublicKey: text('gateway_public_key'),
+    gatewaySecretEnc: text('gateway_secret_enc'),
+    gatewayLive: boolean('gateway_live').notNull().default(false),
+    gatewayMethods: text('gateway_methods')
+      .array()
+      .notNull()
+      .default(sql`'{}'::text[]`),
+    gatewayWebhookId: text('gateway_webhook_id'),
+    gatewayWebhookSecretEnc: text('gateway_webhook_secret_enc'),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [
+    unique('storefront_settings_tenant_id_key').on(t.tenantId, t.id),
+    unique('storefront_settings_tenant_key').on(t.tenantId),
+    tenantFk('storefront_settings_fee_variant_fk', [t.tenantId, t.feeVariantId], productVariants),
+    check(
+      'storefront_settings_hold_check',
+      sql`${t.checkoutHoldMinutes} between 10 and 120 and ${t.pickupHoldDays} between 1 and 14`,
+    ),
+    check(
+      'storefront_settings_gateway_check',
+      sql`(${t.gatewayPublicKey} is null) = (${t.gatewaySecretEnc} is null)
+        and (${t.gatewayWebhookId} is null) = (${t.gatewayWebhookSecretEnc} is null)`,
+    ),
+  ],
+);
+
+/** A branch that takes online orders, and the warehouse their stock comes from. */
+export const storefrontBranches = pgTable(
+  'storefront_branches',
+  {
+    id: id(),
+    tenantId: tenantRef(),
+    branchId: uuid('branch_id').notNull(),
+    warehouseId: uuid('warehouse_id').notNull(),
+    pickup: boolean('pickup').notNull().default(true),
+    delivery: boolean('delivery').notNull().default(false),
+    pickupNote: text('pickup_note'),
+    active: boolean('active').notNull().default(true),
+    updatedAt: updatedAt(),
+  },
+  (t) => [
+    unique('storefront_branches_tenant_id_key').on(t.tenantId, t.id),
+    unique('storefront_branches_branch_key').on(t.tenantId, t.branchId),
+    tenantFk('storefront_branches_branch_fk', [t.tenantId, t.branchId], branches),
+    tenantFk('storefront_branches_warehouse_fk', [t.tenantId, t.warehouseId], warehouses),
+  ],
+);
+
+/** Where a branch delivers (its own riders) or ships by courier, and for how much. */
+export const deliveryZones = pgTable(
+  'delivery_zones',
+  {
+    id: id(),
+    tenantId: tenantRef(),
+    branchId: uuid('branch_id').notNull(),
+    name: text('name').notNull(),
+    method: text('method').notNull(),
+    /** Codes ("1000") and ranges ("1000-1099"); none covers everywhere. */
+    postalCodes: text('postal_codes')
+      .array()
+      .notNull()
+      .default(sql`'{}'::text[]`),
+    fee: money('fee').notNull(),
+    freeOver: money('free_over'),
+    minOrder: money('min_order'),
+    livestockAllowed: boolean('livestock_allowed').notNull().default(false),
+    blockedListingIds: uuid('blocked_listing_ids')
+      .array()
+      .notNull()
+      .default(sql`'{}'::uuid[]`),
+    etaNote: text('eta_note'),
+    status: text('status').notNull().default('active'),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [
+    unique('delivery_zones_tenant_id_key').on(t.tenantId, t.id),
+    index('delivery_zones_branch_idx').on(t.tenantId, t.branchId),
+    tenantFk('delivery_zones_branch_fk', [t.tenantId, t.branchId], branches),
+    check('delivery_zones_method_check', sql`${t.method} in ('delivery','courier')`),
+    check('delivery_zones_status_check', sql`${t.status} in ('active','archived')`),
+    check('delivery_zones_livestock_check', sql`${t.method} = 'delivery' or not ${t.livestockAllowed}`),
+    check(
+      'delivery_zones_amount_check',
+      sql`${t.fee} >= 0 and coalesce(${t.freeOver}, 0) >= 0 and coalesce(${t.minOrder}, 0) >= 0`,
+    ),
+  ],
+);
+
+/** A product or a species listing shown on the storefront. */
+export const storefrontItems = pgTable(
+  'storefront_items',
+  {
+    id: id(),
+    tenantId: tenantRef(),
+    productId: uuid('product_id'),
+    listingId: uuid('listing_id'),
+    published: boolean('published').notNull().default(true),
+    featured: boolean('featured').notNull().default(false),
+    onlineNote: text('online_note'),
+    /** Livestock: whether the shop's own delivery may take it (never by courier). */
+    livestockMode: text('livestock_mode'),
+    updatedAt: updatedAt(),
+  },
+  (t) => [
+    unique('storefront_items_tenant_id_key').on(t.tenantId, t.id),
+    uniqueIndex('storefront_items_product_key')
+      .on(t.tenantId, t.productId)
+      .where(sql`${t.productId} is not null`),
+    uniqueIndex('storefront_items_listing_key')
+      .on(t.tenantId, t.listingId)
+      .where(sql`${t.listingId} is not null`),
+    tenantFk('storefront_items_product_fk', [t.tenantId, t.productId], products),
+    tenantFk('storefront_items_listing_fk', [t.tenantId, t.listingId], speciesListings),
+    check(
+      'storefront_items_kind_check',
+      sql`num_nonnulls(${t.productId}, ${t.listingId}) = 1
+        and (${t.listingId} is null) = (${t.livestockMode} is null)
+        and (${t.livestockMode} is null or ${t.livestockMode} in ('pickup_only','pickup_and_delivery'))`,
+    ),
+  ],
+);
+
+/** An online order (spec "orders"; shipments and delivery tracking are its fulfilment and events). */
+export const orders = pgTable(
+  'orders',
+  {
+    id: id(),
+    tenantId: tenantRef(),
+    number: text('number').notNull(),
+    branchId: uuid('branch_id').notNull(),
+    warehouseId: uuid('warehouse_id').notNull(),
+    buyerUserId: uuid('buyer_user_id')
+      .notNull()
+      .references(() => users.id),
+    /** The shop's CRM record of the buyer, when the buyer has an accepted record link (ADR-037). */
+    customerId: uuid('customer_id'),
+    clientUuid: uuid('client_uuid').notNull(),
+    status: text('status').notNull(),
+    fulfilment: text('fulfilment').notNull(),
+    zoneId: uuid('zone_id'),
+    contactName: text('contact_name').notNull(),
+    contactPhone: text('contact_phone').notNull(),
+    contactEmail: text('contact_email').notNull(),
+    address: jsonb('address'),
+    note: text('note'),
+    trackingNote: text('tracking_note'),
+    paymentMode: text('payment_mode').notNull(),
+    paymentStatus: text('payment_status').notNull().default('unpaid'),
+    currency: char('currency', { length: 3 }).notNull(),
+    itemsTotal: money('items_total').notNull(),
+    fee: money('fee').notNull(),
+    total: money('total').notNull(),
+    holdUntil: timestamp('hold_until', { withTimezone: true }),
+    saleId: uuid('sale_id'),
+    cancelledReason: text('cancelled_reason'),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [
+    unique('orders_tenant_id_key').on(t.tenantId, t.id),
+    unique('orders_number_key').on(t.tenantId, t.number),
+    unique('orders_client_key').on(t.buyerUserId, t.clientUuid),
+    index('orders_status_idx').on(t.tenantId, t.status, t.branchId),
+    index('orders_buyer_idx').on(t.buyerUserId, t.createdAt),
+    index('orders_hold_idx')
+      .on(t.holdUntil)
+      .where(sql`${t.status} in ('awaiting_payment','placed','preparing','ready')`),
+    tenantFk('orders_branch_fk', [t.tenantId, t.branchId], branches),
+    tenantFk('orders_warehouse_fk', [t.tenantId, t.warehouseId], warehouses),
+    tenantFk('orders_customer_fk', [t.tenantId, t.customerId], customers),
+    tenantFk('orders_zone_fk', [t.tenantId, t.zoneId], deliveryZones),
+    tenantFk('orders_sale_fk', [t.tenantId, t.saleId], sales),
+    check(
+      'orders_status_check',
+      sql`${t.status} in ('awaiting_payment','placed','preparing','ready','completed','dispatched','delivered','cancelled','expired')`,
+    ),
+    check('orders_fulfilment_check', sql`${t.fulfilment} in ('pickup','delivery','courier')`),
+    check('orders_payment_mode_check', sql`${t.paymentMode} in ('online','at_pickup')`),
+    check('orders_payment_status_check', sql`${t.paymentStatus} in ('unpaid','paid','refunded')`),
+    check(
+      'orders_shape_check',
+      sql`(${t.fulfilment} = 'pickup') = (${t.zoneId} is null and ${t.address} is null)
+        and (${t.paymentMode} = 'online' or ${t.fulfilment} = 'pickup')
+        and ${t.total} = ${t.itemsTotal} + ${t.fee} and ${t.itemsTotal} >= 0 and ${t.fee} >= 0
+        and (${t.status} in ('completed','dispatched','delivered')) = (${t.saleId} is not null)
+        and (${t.status} = 'cancelled') = (${t.cancelledReason} is not null)`,
+    ),
+  ],
+);
+
+export const orderItems = pgTable(
+  'order_items',
+  {
+    id: id(),
+    tenantId: tenantRef(),
+    orderId: uuid('order_id').notNull(),
+    lineNo: integer('line_no').notNull(),
+    kind: text('kind').notNull(),
+    variantId: uuid('variant_id'),
+    listingId: uuid('listing_id'),
+    sku: text('sku').notNull(),
+    description: text('description').notNull(),
+    quantity: qty('quantity').notNull(),
+    unitPrice: money('unit_price').notNull(),
+    lineTotal: money('line_total').notNull(),
+  },
+  (t) => [
+    unique('order_items_tenant_id_key').on(t.tenantId, t.id),
+    unique('order_items_line_key').on(t.orderId, t.lineNo),
+    index('order_items_variant_idx').on(t.tenantId, t.variantId),
+    index('order_items_listing_idx').on(t.tenantId, t.listingId),
+    foreignKey({
+      name: 'order_items_order_fk',
+      columns: [t.tenantId, t.orderId],
+      foreignColumns: [orders.tenantId, orders.id],
+    }),
+    tenantFk('order_items_variant_fk', [t.tenantId, t.variantId], productVariants),
+    tenantFk('order_items_listing_fk', [t.tenantId, t.listingId], speciesListings),
+    check('order_items_kind_check', sql`${t.kind} in ('product','livestock','fee')`),
+    check(
+      'order_items_source_check',
+      sql`num_nonnulls(${t.variantId}, ${t.listingId}) = 1 and (${t.kind} = 'livestock') = (${t.listingId} is not null)
+        and (${t.listingId} is null or ${t.quantity} = trunc(${t.quantity}))`,
+    ),
+    check(
+      'order_items_amount_check',
+      sql`${t.quantity} > 0 and ${t.unitPrice} >= 0 and ${t.lineTotal} = round(${t.quantity} * ${t.unitPrice})`,
+    ),
+  ],
+);
+
+/** A PayMongo checkout for an order (spec "online_payments"). */
+export const orderPayments = pgTable(
+  'order_payments',
+  {
+    id: id(),
+    tenantId: tenantRef(),
+    orderId: uuid('order_id').notNull(),
+    provider: text('provider').notNull().default('paymongo'),
+    checkoutId: text('checkout_id').notNull(),
+    checkoutUrl: text('checkout_url').notNull(),
+    status: text('status').notNull().default('pending'),
+    amount: money('amount').notNull(),
+    paymentId: text('payment_id'),
+    method: text('method'),
+    providerFee: money('provider_fee'),
+    paidAt: timestamp('paid_at', { withTimezone: true }),
+    refundId: text('refund_id'),
+    refundedAt: timestamp('refunded_at', { withTimezone: true }),
+    /** Paid after the order expired or was cancelled: staff refund it. */
+    refundDue: boolean('refund_due').notNull().default(false),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [
+    unique('order_payments_tenant_id_key').on(t.tenantId, t.id),
+    unique('order_payments_checkout_key').on(t.provider, t.checkoutId),
+    index('order_payments_order_idx').on(t.tenantId, t.orderId),
+    foreignKey({
+      name: 'order_payments_order_fk',
+      columns: [t.tenantId, t.orderId],
+      foreignColumns: [orders.tenantId, orders.id],
+    }),
+    check('order_payments_provider_check', sql`${t.provider} in ('paymongo')`),
+    check('order_payments_status_check', sql`${t.status} in ('pending','paid','expired','refunded')`),
+    check(
+      'order_payments_state_check',
+      sql`${t.amount} > 0 and (${t.status} in ('paid','refunded')) = (${t.paymentId} is not null and ${t.paidAt} is not null)
+        and (${t.status} = 'refunded') = (${t.refundedAt} is not null)
+        and (not ${t.refundDue} or ${t.status} = 'paid')`,
+    ),
+  ],
+);
+
+/** The order's timeline, insert-only (spec "delivery_tracking"). */
+export const orderEvents = pgTable(
+  'order_events',
+  {
+    id: id(),
+    tenantId: tenantRef(),
+    orderId: uuid('order_id').notNull(),
+    status: text('status').notNull(),
+    note: text('note'),
+    actorUserId: userRef('actor_user_id'),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    unique('order_events_tenant_id_key').on(t.tenantId, t.id),
+    index('order_events_order_idx').on(t.tenantId, t.orderId, t.createdAt),
+    foreignKey({
+      name: 'order_events_order_fk',
+      columns: [t.tenantId, t.orderId],
+      foreignColumns: [orders.tenantId, orders.id],
+    }),
   ],
 );

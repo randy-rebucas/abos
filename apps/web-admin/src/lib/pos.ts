@@ -19,6 +19,7 @@ export const PAYMENT_LABELS: Record<TenderMethod, string> = {
   other: 'Other',
   points: 'Points',
   account: 'Charged to account',
+  online: 'Paid online',
 };
 
 /** The tenant's tax and receipt settings (any member may read them). */

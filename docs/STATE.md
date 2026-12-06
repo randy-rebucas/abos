@@ -4,7 +4,7 @@ Where the build stands, so work can resume in any session. Update this file at t
 
 - **Spec:** [spec/abos-spec.md](spec/abos-spec.md) (verbatim from the owner). Interpretations and gaps: [spec/spec-notes.md](spec/spec-notes.md).
 - **Plan:** [architecture/roadmap.md](architecture/roadmap.md), milestone by milestone.
-- **Last updated:** 2026-12-06, Milestone 11a (aquarium services) done and committed. Next: Milestone 11b (commerce); confirm D-3 (payment gateway) first.
+- **Last updated:** 2026-12-06, Milestone 11b (commerce) done. Next: Milestone 11c (wholesale ordering and ordering from the customer app); confirm its decisions first.
 
 ## Milestone status
 
@@ -30,7 +30,8 @@ Where the build stands, so work can resume in any session. Update this file at t
 | 10a | Customer ecosystem core: customer accounts, owned aquariums, share grants, reminders, notifications, Expo customer app | Done (2026-12-06) |
 | 10b | Customer ecosystem: AI in the customer app, purchase history and loyalty, shop view of shared aquariums | Done (2026-12-06) |
 | 11a | Aquarium services: requests, quotations, technicians, appointments, service reports, contracts, staff app for technicians, billing through the till | Done (2026-12-06) |
-| 11b | Commerce: storefront, cart, orders, delivery and pickup, shipping rules, online payments (D-3) | Not started |
+| 11b | Commerce: public storefront, cart, checkout, PayMongo payments, pickup and delivery zones, order handling and tracking | Done (2026-12-06) |
+| 11c | Commerce: wholesale ordering with price lists, ordering from the customer app | Not started |
 | 12–13 | See roadmap | Not started |
 
 ## Decisions confirmed
@@ -63,6 +64,7 @@ Where the build stands, so work can resume in any session. Update this file at t
 | 2026-12-06 | Milestone 10 is split: 10a customer accounts, owned aquariums (equipment, livestock, plants, water readings), share grants and shop links, feeding and maintenance reminders, notifications, and the Expo customer app for those; 10b AI identification, the care assistant and compatibility in the app, purchase history and loyalty, and the shop's view of shared aquariums in web-admin. Customers use the same `users` identity as staff (a person without a membership is just a customer); customer-owned rows are keyed by user with owner-only RLS, never by tenant. A customer links to a shop with the shop's code or QR and shares chosen aquariums read-only; the grant is revocable and every shop read is audited; linking to the shop's CRM customer needs the customer's consent. Customers' AI use goes through a linked shop whose plan has the customer-app feature, from that shop's credits with a per-customer monthly cap the shop sets; without a linked shop there is no AI; the rule-based compatibility check is free. |
 | 2026-12-06 | Milestone 10b: the shop proposes the link between a linked app customer and its CRM customer record and the customer approves or declines it in the app (either side can end it); once linked, the app shows every past sale of that record at that shop (receipts with lines, returns, points), hidden again if the link ends; loyalty in the app is the balance and history per shop plus a member QR the cashier scans at the POS to attach the customer; customer AI (identification, care assistant, worded compatibility) is off until the shop turns it on in Settings → Customer app with a per-customer monthly cap (suggested 50 credits), and with several linked shops the customer picks the shop per question. |
 | 2026-12-06 | Milestone 11 is split: 11a aquarium services, 11b commerce (storefront, orders, delivery, online payments; D-3 is decided at the start of 11b). Services are a new `services` plan feature in Professional and up. Technicians work in a new Expo staff app (`apps/mobile-staff`, technician jobs only for now) that records work, readings, photos and products used offline and syncs when back online, with conflicts flagged. A finished job or a contract period is billed through the till: it becomes a bill waiting at the POS, and the cashier charges it (cash, card, e-wallet or the customer’s credit account), so the BIR invoice, VAT and journals are the POS’s. |
+| 2026-12-06 | D-3: online payments use **PayMongo** (hosted Checkout and webhooks) behind the existing gateway interface, so another provider can be added later. Each shop connects its **own** PayMongo account in Settings (keys stored encrypted); money goes straight to the shop and ABOS never holds customer funds. ABOS subscriptions stay on manual invoicing. Milestone 11 commerce is split: 11b public web storefront (`apps/web-storefront`), cart, checkout, payments, pickup and delivery, order handling in web-admin, order tracking; 11c wholesale ordering with price lists and ordering from the customer app. Live animals are sold online for pickup or the shop’s own delivery within zones it sets (never by courier); courier shipping is for dry goods only; only saleable batches are listed, and a species’ legal notes can block a zone. |
 
 ## Open decisions
 
@@ -70,7 +72,6 @@ Each lists the recommended default. Confirm or change it before the milestone th
 
 | ID | Question | Recommended | Needed by |
 |---|---|---|---|
-| D-3 | Payment gateway for card and e-wallet payments, the storefront, and online subscription payments (the POS records payments meanwhile) | Research PayMongo, Xendit, Maya and GCash before the storefront (M11b) | M11b |
 | D-6 | MQTT broker (EMQX or Mosquitto) and device credentials (password or client certificate) | EMQX with per-device passwords at first, certificates for commercial gateways | M12 |
 | D-9 | Hosting and region (for example a Singapore region for Philippine latency) | Decide before the first deployment, by M13 at the latest | M13 |
 | D-11 | Launch prices in PHP for each plan, and whether annual billing has a discount | Owner sets them in the control plane before the first paying tenant | Before launch |
@@ -874,6 +875,58 @@ Known limits:
 - The dev database got 0038's `app_my_loyalty` and `app_crm_record_label` by hand (`psql`) during the session; a fresh `pnpm db:reset --yes` applies the final file.
 - The Docker clock skew still makes two older tests fail.
 
+## Milestone 11b: commerce (2026-12-06)
+
+Built (ADR-039; migrations 0041 tables and 0042 security; plan feature `ecommerce` in Business and Enterprise; permissions `storefront.manage`, `orders.read`, `orders.manage`; platform support can read orders):
+
+- **Contracts** (`commerce.ts`):
+  - Rules: `zoneCovers` (postal codes and ranges), `deliveryFee` (free-over amount), `orderLineTotal`, `canMoveOrder` (staff moves).
+  - Statuses: fulfilments (pickup, delivery, courier), payment modes (online, at pickup), order and payment statuses, PayMongo methods.
+  - Requests: storefront settings, gateway keys (PayMongo-shaped only), branches, zones (courier zones never allow live animals), items, cart lines (whole heads for livestock), quote, order, staff moves, tracking, cancel, refund.
+  - POS: the `online` tender; `orderItemId` on sale lines (one source per line). Finance: system account `online_receivables` (1105 "Online payments receivable"). New error code `order_mismatch`.
+- **Payments** (`packages/payments`, new): the `PaymentGateway` interface and the PayMongo client (Checkout Sessions, expire, refunds, webhooks, key check), webhook signature check (HMAC-SHA256 over `t.rawBody`), AES-GCM key sealing; 6 tests.
+- **Database:**
+  - New tables: `storefront_settings`, `storefront_branches`, `storefront_items`, `delivery_zones`, `orders`, `order_items`, `order_payments`, `order_events`; tenant RLS and `(tenant_id, id)` keys.
+  - `sale_lines.order_item_id`; deferred trigger `sale_payments_online_check` (the online tender equals what the order paid).
+  - Definer functions: public catalog (`app_store_info`, `app_store_catalog`, `app_store_item`, `app_store_check`), buyer (`app_order_checkout`, `app_my_orders`, `app_my_order`, `app_my_order_cancel`, `app_order_payment_open`), payments (`app_order_payment_result`, `app_store_gateway`), worker (`app_orders_due`, `app_order_expire`), till (`app_order_handover`; a void reopens the order through `app_order_reopen`), stock (`app_order_reserved`, `app_listing_saleable`).
+  - Account 1105 is seeded for every tenant (`app_seed_commerce_accounts`, also on new tenants).
+- **API** (`apps/api/src/commerce/`; every route is in the OpenAPI document):
+  - Staff: `/storefront/settings`, `/storefront/gateway` (connect checks the key and registers the webhook; the secret is never returned), `/storefront/branches`, `/storefront/zones`, `/storefront/items`; `/orders` (list, detail, status moves, tracking notes, cancel with PayMongo refund, refund of a late payment).
+  - Public and buyer: `/store/:slug` (info, catalog, item, quote, place order), `/me/orders` (list, detail, pay, refresh, cancel).
+  - `POST /webhooks/paymongo/:tenantId`: signature checked with the shop's secret, then the checkout is read again with the shop's key.
+  - Till: `GET /pos/orders?terminalId`; `pos/sales.ts` checks order lines against the order (`order_mismatch`), prices them at the order's unit price, requires the online tender to equal what was paid, and hands over the order in the same transaction. Offline tills refuse the online tender.
+  - Module rules (dependency-cruiser): commerce imports no business module; only the POS imports commerce, and only `commerce/till.ts`.
+- **Worker:** order loop every minute (`expireOrdersOnce`): checks an unpaid order's checkouts with PayMongo before expiring it (a paid one places the order), expires checkouts, and expires uncollected pickup orders. Buyer emails for received, ready (pickup), dispatched, cancelled (with the refund) and expired orders, linking to the storefront.
+- **Web-admin:** Settings → Online store (store, PayMongo, branches, delivery zones, published items); `/orders` list with filters and detail (moves, cancel, refund, tracking notes); the till's **Online order** button loads an order, locked, with its customer and online tender.
+- **Storefront** (`apps/web-storefront`, new; Next.js on port 3220, `pnpm dev:storefront`): sign-in and sign-up, the shop's catalog by branch, item pages (livestock shows saleable heads), a browser cart priced by the API, checkout with fulfilment, zone and payment mode (verified email required, client UUID), PayMongo redirect, the buyer's orders with tracking, pay now, "I have paid" and cancel.
+
+Decisions taken in the milestone (defaults; the owner may change them):
+
+- Checkout needs a verified email. The cart lives in the browser and is priced again by the API.
+- Delivery and courier orders must be paid online; pickup orders can be paid online or at pickup.
+- Orders are handed over at the till, which issues the invoice and moves the stock. One sale carries at most one order.
+- Online payments land in 1105 "Online payments receivable"; PayMongo fees and payouts are left to a manual journal.
+- Listings sold one named animal at a time are not sold online.
+
+Checked:
+
+- `pnpm test`: all 554 pass (bridge 5, ai-sdk 11, contracts 44, payments 6, security 4, mobile-customer 29, mobile-staff 18, web-storefront 5, database 35, API 370, worker 27). The two clock-skew tests passed this run.
+- New tests: `apps/api/test/commerce.test.ts` (16): settings and gateway, catalog and quote, orders and webhook, stock held, staff moves, till handover and journals, cancel and refunds, expiry and late payment, livestock rules. `apps/worker/test/orders.test.ts` (5), `packages/contracts/test/commerce.test.ts` (9), `packages/payments` (6), `apps/web-storefront/test/cart.test.ts` (5).
+- Found and fixed while testing: the new account first took code 1110, which is "Accounts receivable" in the seeded chart, so new tenants lost their receivables account. It is 1105 now, and the chart test counts 71 accounts.
+- `pnpm typecheck`, `pnpm depcheck`, `next build` for web-admin and the storefront pass; `docs/api/openapi.json` was regenerated.
+- No real PayMongo account was used, and the storefront and web-admin pages were not driven in a browser.
+
+Known limits:
+
+- The PayMongo client follows PayMongo's documentation (checkout expire endpoint, `Paymongo-Signature` format) but has not been tried against a live or test account.
+- Walk-in till sales do not see what open orders hold.
+- No partial refunds before handover; after handover, returns go through the till with its recorded methods, and the online part is refunded through PayMongo by hand.
+- Gateway fees and payouts are not journalled automatically.
+- The cart is per browser; there is no saved cart across devices.
+- Individually tracked listings are not sold online.
+- The email verification link in the sign-up email points at web-admin, not the storefront.
+- Order emails and the storefront are in English only; there is no SMS.
+
 ## Milestone 11a: aquarium services (2026-12-06)
 
 Built (ADR-038; migrations 0039 tables and 0040 security; plan feature `services` in Professional and up; permissions `services.read`, `services.manage`, `services.perform`):
@@ -990,3 +1043,4 @@ Known limits:
 | 2026-12-06 | Milestone 10a customer ecosystem core (Milestone 10 split 10a/10b; customers in `users`; link code or QR, read-only revocable shares with an access log; customer AI later through a linked shop) | Code above, 428 of 430 tests pass (2 clock-skew flakes, see known limits); commit "Milestone 10a: customer ecosystem core" |
 | 2026-12-06 | Milestone 10b customer AI and history (shop proposes CRM link, customer approves; all past sales of the record; balance, history and member QR; customer AI off until the shop enables it, 50-credit default cap, shop picked per question) | Code above, 459 of 461 tests pass (2 clock-skew flakes, see known limits); commit "Milestone 10b: customer AI and history" |
 | 2026-12-06 | Milestone 11a aquarium services (Milestone 11 split 11a services / 11b commerce; `services` plan feature in Professional and up; offline Expo staff app for technicians; bills charged at the till) | Code above, 511 of 513 tests pass (2 clock-skew flakes, see known limits); commit "Milestone 11a: aquarium services" |
+| 2026-12-06 | Milestone 11b commerce (D-3: PayMongo on each shop’s own account; livestock by pickup or the shop’s delivery zones, never courier; commerce split 11b/11c) | Code above, 554 tests pass; commit "Milestone 11b: commerce" |

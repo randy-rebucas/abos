@@ -89,6 +89,7 @@ export const SYSTEM_ACCOUNT_KEYS = [
   'livestock_write_down',
   'breeding_wip',
   'breeding_loss',
+  'online_receivables',
 ] as const;
 export type SystemAccountKey = (typeof SYSTEM_ACCOUNT_KEYS)[number];
 
@@ -104,6 +105,8 @@ export const METHOD_ACCOUNTS = {
   other: 'cash_on_hand',
   points: 'loyalty_liability',
   account: 'accounts_receivable',
+  /** Paid through the shop's gateway (PayMongo) until it pays out to the bank (ADR-039). */
+  online: 'online_receivables',
 } as const satisfies Record<string, SystemAccountKey>;
 
 export const accountStatus = z.enum(['active', 'archived']);

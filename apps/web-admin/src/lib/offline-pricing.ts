@@ -124,6 +124,7 @@ export function priceOffline(
       variantId: l.item.variantId,
       // Service bills are charged online only.
       serviceBillLineId: null,
+      orderItemId: null,
       listingId: l.item.listingId,
       batchId: l.livestock?.batchId ?? null,
       batchNumber: l.livestock?.batchNumber ?? null,

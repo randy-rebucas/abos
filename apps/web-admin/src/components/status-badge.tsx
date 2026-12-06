@@ -41,6 +41,15 @@ const TONES: Record<string, Tone> = {
   shortfall: 'warn',
   written_off: 'neutral',
   resolved: 'success',
+  // Online orders (Milestone 11b)
+  awaiting_payment: 'warn',
+  placed: 'brand',
+  preparing: 'warn',
+  ready: 'brand',
+  dispatched: 'brand',
+  delivered: 'success',
+  refunded: 'neutral',
+  pending: 'warn',
 };
 
 /** A document or record status with a consistent colour everywhere; `label` replaces the plain wording. */

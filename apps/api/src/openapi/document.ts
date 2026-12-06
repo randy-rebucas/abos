@@ -33,6 +33,7 @@ export interface RouteDoc {
     | 'platform'
     | 'customer-app'
     | 'services'
+    | 'commerce'
     | 'system';
   /**
    * public: no token; user: signed in; tenant: signed in, X-Tenant-Id (or the path id) and membership;
@@ -3101,6 +3102,179 @@ ROUTES.push(
   }),
 );
 
+// Milestone 11b: online store, orders and payments (ADR-039) ------------------------------------------
+const shop = route('commerce', 'ecommerce');
+const SF_READ = ['storefront.manage', 'orders.read', 'orders.manage'] as const;
+const O_READ = ['orders.read', 'orders.manage'] as const;
+const store = (
+  method: RouteDoc['method'],
+  path: string,
+  summary: string,
+  auth: 'public' | 'user',
+  extra: Omit<RouteDoc, 'method' | 'path' | 'summary' | 'tag' | 'auth' | 'status'> & { status?: number },
+): RouteDoc => ({ method, path, summary, tag: 'commerce', auth, status: 200, ...extra });
+const page = <T extends z.ZodType>(item: T) =>
+  z.object({ items: z.array(item), nextCursor: z.string().nullable() });
+
+ROUTES.push(
+  shop('get', '/storefront/settings', 'Online store settings and PayMongo connection', {
+    permission: SF_READ,
+    response: c.storefrontSettings,
+  }),
+  shop('patch', '/storefront/settings', 'Change the online store settings', {
+    permission: 'storefront.manage',
+    body: c.updateStorefrontSettingsRequest,
+    response: c.storefrontSettings,
+  }),
+  shop(
+    'put',
+    '/storefront/gateway',
+    "Connect the shop's own PayMongo account (keys checked, stored encrypted)",
+    {
+      permission: 'storefront.manage',
+      body: c.connectGatewayRequest,
+      response: c.storefrontSettings,
+    },
+  ),
+  shop('patch', '/storefront/gateway', 'Choose the online payment methods offered', {
+    permission: 'storefront.manage',
+    body: c.gatewayMethodsRequest,
+    response: c.storefrontSettings,
+  }),
+  shop('delete', '/storefront/gateway', 'Disconnect PayMongo', {
+    permission: 'storefront.manage',
+    response: c.storefrontSettings,
+  }),
+  shop('get', '/storefront/branches', 'Branches and their online store settings', {
+    permission: SF_READ,
+    response: z.array(c.storefrontBranch),
+  }),
+  shop('put', '/storefront/branches/{branchId}', 'Set whether a branch sells online, and how', {
+    permission: 'storefront.manage',
+    body: c.upsertStorefrontBranchRequest,
+    response: c.storefrontBranch,
+  }),
+  shop('get', '/storefront/zones', 'Delivery and courier zones', {
+    permission: SF_READ,
+    query: z.object({ branchId: c.uuid.optional() }),
+    response: z.array(c.deliveryZone),
+  }),
+  shop('post', '/storefront/zones', 'Add a delivery or courier zone (livestock never by courier)', {
+    permission: 'storefront.manage',
+    body: c.createZoneRequest,
+    response: c.deliveryZone,
+  }),
+  shop('patch', '/storefront/zones/{id}', 'Change a zone', {
+    permission: 'storefront.manage',
+    body: c.updateZoneRequest,
+    response: c.deliveryZone,
+  }),
+  shop('get', '/storefront/items', 'Products and livestock listings, and whether each is sold online', {
+    permission: SF_READ,
+    query: c.storefrontItemQuery,
+    response: page(c.storefrontItem),
+  }),
+  shop('put', '/storefront/items/{kind}/{id}', 'Publish or withdraw a product or livestock listing online', {
+    permission: 'storefront.manage',
+    body: c.publishItemRequest,
+    response: c.storefrontItem,
+  }),
+  store('get', '/store/{slug}', "A shop's online store: name, branches, pickup and delivery", 'public', {
+    response: c.storeInfo,
+  }),
+  store('get', '/store/{slug}/catalog', 'What a branch sells online, with availability', 'public', {
+    query: c.catalogQuery,
+    response: c.catalogPage,
+  }),
+  store('get', '/store/{slug}/items/{kind}/{id}', 'One product or livestock listing at a branch', 'public', {
+    query: z.object({ branchId: c.uuid }),
+    response: c.storeItemDetail,
+  }),
+  store('post', '/store/{slug}/quote', 'Price a cart: lines, fee, total and any problems', 'public', {
+    body: c.quoteCartRequest,
+    response: c.cartQuote,
+  }),
+  store(
+    'post',
+    '/store/{slug}/orders',
+    'Place an order (verified email; online payment opens a PayMongo checkout)',
+    'user',
+    {
+      status: 201,
+      body: c.placeOrderRequest,
+      response: c.placeOrderResponse,
+    },
+  ),
+  store('get', '/me/orders', 'Your online orders, newest first', 'user', {
+    query: c.myOrdersQuery,
+    response: page(c.myOrderSummary),
+  }),
+  store('get', '/me/orders/{id}', 'One of your orders, with its tracking', 'user', { response: c.myOrder }),
+  store('post', '/me/orders/{id}/pay', 'A PayMongo checkout link for an order awaiting payment', 'user', {
+    idempotent: true,
+    response: c.checkoutLinkResponse,
+  }),
+  store('post', '/me/orders/{id}/refresh', 'Ask PayMongo again whether the order is paid', 'user', {
+    response: c.myOrder,
+  }),
+  store('post', '/me/orders/{id}/cancel', 'Cancel an order that is not paid yet', 'user', {
+    response: c.myOrder,
+  }),
+  store(
+    'post',
+    '/webhooks/paymongo/{tenantId}',
+    'PayMongo events for one shop (signature checked; the checkout is read again)',
+    'public',
+    {
+      response: z.object({ received: z.literal(true) }),
+    },
+  ),
+  shop('get', '/orders', 'Online orders', {
+    permission: O_READ,
+    query: c.orderQuery,
+    response: page(c.orderSummary),
+  }),
+  shop('get', '/orders/{id}', 'An online order with lines, payments and events', {
+    permission: O_READ,
+    response: c.order,
+  }),
+  shop('post', '/orders/{id}/status', 'Move an order along (preparing, ready, delivered)', {
+    status: 200,
+    permission: 'orders.manage',
+    body: c.moveOrderRequest,
+    response: c.order,
+  }),
+  shop('post', '/orders/{id}/tracking', 'Add a tracking note the buyer sees', {
+    status: 200,
+    permission: 'orders.manage',
+    body: c.trackingRequest,
+    response: c.order,
+  }),
+  shop('post', '/orders/{id}/cancel', 'Cancel an order (a paid order is refunded through PayMongo first)', {
+    status: 200,
+    permission: 'orders.manage',
+    idempotent: true,
+    body: c.cancelOrderRequest,
+    response: c.order,
+  }),
+  shop(
+    'post',
+    '/orders/{id}/payments/{paymentId}/refund',
+    'Refund a payment that arrived after its order closed',
+    {
+      status: 200,
+      permission: 'orders.manage',
+      idempotent: true,
+      response: c.order,
+    },
+  ),
+  shop('get', '/pos/orders', "Online orders waiting at this till's warehouse", {
+    permission: 'pos.sell',
+    query: c.tillOrderQuery,
+    response: z.array(c.tillOrder),
+  }),
+);
+
 function queryParams(s: z.ZodType) {
   const json = schema(s, 'input') as { properties?: Record<string, unknown>; required?: string[] };
   return Object.entries(json.properties ?? {}).map(([name, sch]) => ({
@@ -3120,11 +3294,25 @@ export function buildOpenApiDocument() {
       parameters.push(
         name === 'id'
           ? idParam[0]
-          : name === 'kind'
-            ? { name, in: 'path', required: true, schema: { type: 'string', enum: [...c.IMPORT_KINDS] } }
-            : name === 'feature'
-              ? { name, in: 'path', required: true, schema: { type: 'string', enum: [...c.AI_FEATURE_KEYS] } }
-              : { name, in: 'path', required: true, schema: { type: 'string', format: 'uuid' } },
+          : name === 'slug'
+            ? { name, in: 'path', required: true, schema: { type: 'string' } }
+            : name === 'kind' && r.path.startsWith('/store')
+              ? {
+                  name,
+                  in: 'path',
+                  required: true,
+                  schema: { type: 'string', enum: [...c.storefrontItemKind.options] },
+                }
+              : name === 'kind'
+                ? { name, in: 'path', required: true, schema: { type: 'string', enum: [...c.IMPORT_KINDS] } }
+                : name === 'feature'
+                  ? {
+                      name,
+                      in: 'path',
+                      required: true,
+                      schema: { type: 'string', enum: [...c.AI_FEATURE_KEYS] },
+                    }
+                  : { name, in: 'path', required: true, schema: { type: 'string', format: 'uuid' } },
       );
     }
     if (r.auth === 'tenant' && !r.path.startsWith('/tenants/')) {

@@ -451,6 +451,9 @@ export class OfflineService {
     // Customers, points and account need the server: the till offers them only while online (ADR-024).
     if (s.payments.some((p) => p.method === 'points' || p.method === 'account'))
       throw new AppError('payment_invalid', 'Points and account payments need the till to be online.');
+    // Online orders are handed over only by an online till (ADR-039).
+    if (s.payments.some((p) => p.method === 'online'))
+      throw new AppError('payment_invalid', 'Online order payments need the till to be online.');
     const sum = totals(lines.map((l) => l.result));
     if (sum.total !== s.total)
       throw new AppError('validation_failed', 'The total does not match the lines.', {

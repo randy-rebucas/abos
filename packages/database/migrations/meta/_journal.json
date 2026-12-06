@@ -288,6 +288,20 @@
       "when": 1796532699449,
       "tag": "0040_services_security",
       "breakpoints": true
+    },
+    {
+      "idx": 41,
+      "version": "7",
+      "when": 1796538314649,
+      "tag": "0041_commerce",
+      "breakpoints": true
+    },
+    {
+      "idx": 42,
+      "version": "7",
+      "when": 1796538320632,
+      "tag": "0042_commerce_security",
+      "breakpoints": true
     }
   ]
 }
