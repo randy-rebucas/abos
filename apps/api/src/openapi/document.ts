@@ -31,6 +31,7 @@ export interface RouteDoc {
     | 'ai'
     | 'knowledge'
     | 'platform'
+    | 'customer-app'
     | 'system';
   /**
    * public: no token; user: signed in; tenant: signed in, X-Tenant-Id (or the path id) and membership;
@@ -2478,9 +2479,14 @@ ROUTES.push(
     query: c.conversationQuery,
     response: c.conversationPage,
   }),
-  aiRoute('get', '/assistant/conversations/{id}', 'One of your assistant threads with its messages and sources', {
-    response: c.conversation,
-  }),
+  aiRoute(
+    'get',
+    '/assistant/conversations/{id}',
+    'One of your assistant threads with its messages and sources',
+    {
+      response: c.conversation,
+    },
+  ),
   aiRoute(
     'post',
     '/assistant/conversations/{id}/messages',
@@ -2492,9 +2498,14 @@ ROUTES.push(
       response: c.conversation,
     },
   ),
-  aiRoute('delete', '/assistant/conversations/{id}', 'Delete your thread now (threads are otherwise deleted 180 days after their last message)', {
-    status: 204,
-  }),
+  aiRoute(
+    'delete',
+    '/assistant/conversations/{id}',
+    'Delete your thread now (threads are otherwise deleted 180 days after their last message)',
+    {
+      status: 204,
+    },
+  ),
   plat(
     'get',
     '/platform/ai',
@@ -2526,6 +2537,215 @@ ROUTES.push(
       permission: 'platform.ai.manage',
       response: c.reindexResult,
       status: 200,
+    },
+  ),
+);
+
+// Milestone 10a: the customer app (ADR-036). /me routes are the signed-in customer's own data.
+const me = (
+  method: RouteDoc['method'],
+  path: string,
+  summary: string,
+  extra: Omit<RouteDoc, 'method' | 'path' | 'summary' | 'tag' | 'auth' | 'status'> & { status?: number },
+): RouteDoc => ({
+  method,
+  path,
+  summary,
+  tag: 'customer-app',
+  auth: 'user',
+  status: method === 'post' ? 201 : method === 'delete' ? 204 : 200,
+  ...extra,
+});
+const shopApp = (
+  method: RouteDoc['method'],
+  path: string,
+  summary: string,
+  extra: Omit<RouteDoc, 'method' | 'path' | 'summary' | 'tag' | 'auth' | 'status'> & { status?: number },
+): RouteDoc => ({
+  method,
+  path,
+  summary,
+  tag: 'customer-app',
+  auth: 'tenant',
+  feature: 'customer_aquariums',
+  status: method === 'post' ? 201 : method === 'delete' ? 204 : 200,
+  ...extra,
+});
+const SHOP_READ = ['customer_aquariums.read', 'customer_app.manage'] as const;
+
+ROUTES.push(
+  me('get', '/me/aquariums', 'Your aquariums, with counts and how many values are out of range', {
+    response: c.aquariumList,
+  }),
+  me('post', '/me/aquariums', 'Register an aquarium (up to 20)', {
+    body: c.createAquariumRequest,
+    response: c.aquariumDetail,
+  }),
+  me(
+    'get',
+    '/me/aquariums/{id}',
+    'One of your aquariums: equipment, livestock and plants, water ranges and latest values, shares',
+    {
+      response: c.aquariumDetail,
+    },
+  ),
+  me('patch', '/me/aquariums/{id}', 'Change an aquarium', {
+    body: c.updateAquariumRequest,
+    response: c.aquariumDetail,
+  }),
+  me(
+    'delete',
+    '/me/aquariums/{id}',
+    'Delete an aquarium with everything recorded under it; its shares end',
+    {},
+  ),
+  me('post', '/me/aquariums/{id}/equipment', 'Add equipment', {
+    body: c.equipmentFields,
+    response: c.equipmentView,
+  }),
+  me('patch', '/me/aquariums/{id}/equipment/{itemId}', 'Change equipment', {
+    body: c.updateEquipmentRequest,
+    response: c.equipmentView,
+  }),
+  me('delete', '/me/aquariums/{id}/equipment/{itemId}', 'Remove equipment', {}),
+  me(
+    'post',
+    '/me/aquariums/{id}/inhabitants',
+    'Add fish, invertebrates, plants or corals, optionally a published species',
+    {
+      body: c.inhabitantFields,
+      response: c.inhabitantView,
+    },
+  ),
+  me('patch', '/me/aquariums/{id}/inhabitants/{itemId}', 'Change an inhabitant, or mark it removed', {
+    body: c.updateInhabitantRequest,
+    response: c.inhabitantView,
+  }),
+  me('delete', '/me/aquariums/{id}/inhabitants/{itemId}', 'Delete an inhabitant entered by mistake', {}),
+  me('get', '/me/aquariums/{id}/tests', 'Water tests, newest first, judged against the ranges now', {
+    query: c.cursorQuery,
+    response: c.customerTestPage,
+  }),
+  me('post', '/me/aquariums/{id}/tests', 'Record a water test', {
+    body: c.recordCustomerTestRequest,
+    response: c.customerTest,
+  }),
+  me('delete', '/me/aquariums/{id}/tests/{testId}', 'Delete a water test', {}),
+  me('get', '/me/aquariums/{id}/maintenance', 'Maintenance history, newest first', {
+    query: c.cursorQuery,
+    response: c.customerMaintenancePage,
+  }),
+  me('post', '/me/aquariums/{id}/maintenance', 'Record maintenance', {
+    body: c.recordCustomerMaintenanceRequest,
+    response: c.customerMaintenance,
+  }),
+  me('delete', '/me/aquariums/{id}/maintenance/{logId}', 'Delete a maintenance entry', {}),
+  me(
+    'post',
+    '/me/aquariums/{id}/shares',
+    'Share the aquarium, read-only, with a shop you are linked to (needs a confirmed email)',
+    {
+      body: c.shareAquariumRequest,
+      response: c.aquariumShareView,
+    },
+  ),
+  me('delete', '/me/aquariums/{id}/shares/{shareId}', 'Stop sharing the aquarium with a shop', {}),
+  me('get', '/me/shops/lookup', 'The shop behind a link code, before you link', {
+    query: c.shopLookupQuery,
+    response: c.shopPreview,
+  }),
+  me('get', '/me/shops', 'Your shop links, with the aquariums shared with each', {
+    response: c.shopLinkList,
+  }),
+  me(
+    'post',
+    '/me/shops',
+    'Link to a shop with its code (needs a confirmed email); nothing is shared until you share an aquarium',
+    {
+      body: c.linkShopRequest,
+      response: c.shopLink,
+    },
+  ),
+  me('delete', '/me/shops/{id}', 'End a shop link; its shares end with it', {}),
+  me('get', '/me/share-access', 'Every time a shop opened one of your shared aquariums', {
+    query: c.cursorQuery,
+    response: c.shareAccessPage,
+  }),
+  me('get', '/me/species', 'Search published species', { query: c.speciesQuery, response: c.speciesPage }),
+  me('get', '/me/species/{id}', 'A published species with its cited facts', { response: c.species }),
+  me('get', '/me/reminders', 'Your feeding, maintenance and water-test reminders', {
+    response: c.reminderList,
+  }),
+  me('post', '/me/reminders', 'Create a reminder (local times in your time zone)', {
+    body: c.createReminderRequest,
+    response: c.reminderView,
+  }),
+  me('patch', '/me/reminders/{id}', 'Change a reminder, or switch it off', {
+    body: c.updateReminderRequest,
+    response: c.reminderView,
+  }),
+  me('delete', '/me/reminders/{id}', 'Delete a reminder', {}),
+  me(
+    'post',
+    '/me/reminders/{id}/done',
+    'Mark a reminder done; a maintenance reminder records its task on the aquarium',
+    {
+      body: c.reminderDoneRequest,
+      response: c.reminderView,
+      status: 200,
+    },
+  ),
+  me('get', '/me/notifications', 'Your notifications (kept 90 days), newest first, with the unread count', {
+    query: c.cursorQuery,
+    response: c.notificationPage,
+  }),
+  me('post', '/me/notifications/read', 'Mark notifications read (some or all)', {
+    body: c.markNotificationsRequest,
+    status: 204,
+  }),
+  me(
+    'post',
+    '/me/push-devices',
+    "Register this device's Expo push token; says whether the server sends push",
+    {
+      body: c.registerPushDeviceRequest,
+      response: c.pushDeviceResult,
+    },
+  ),
+  me('delete', '/me/push-devices/{id}', 'Stop push notifications to a device', {}),
+  shopApp('get', '/customer-app/settings', "The shop's customer app link code and counts", {
+    permission: SHOP_READ,
+    response: c.customerAppSettings,
+  }),
+  shopApp(
+    'post',
+    '/customer-app/settings/code',
+    'Create or replace the link code (the old code stops working; links stay)',
+    {
+      permission: 'customer_app.manage',
+      response: c.customerAppSettings,
+    },
+  ),
+  shopApp('get', '/customer-app/customers', 'Customers linked to the shop, with the aquariums each shares', {
+    permission: SHOP_READ,
+    query: c.linkedCustomerQuery,
+    response: c.linkedCustomerPage,
+  }),
+  shopApp(
+    'delete',
+    '/customer-app/customers/{linkId}',
+    "End a customer's link; their shares end and they are told",
+    {
+      permission: 'customer_app.manage',
+    },
+  ),
+  shopApp(
+    'get',
+    '/customer-app/aquariums/{id}',
+    'A shared aquarium, read-only; the opening is logged for its owner',
+    {
+      permission: 'customer_aquariums.read',
+      response: c.sharedAquariumView,
     },
   ),
 );

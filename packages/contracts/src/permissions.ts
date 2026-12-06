@@ -85,6 +85,14 @@ export const PERMISSIONS = {
   },
   'customers.collect': { module: 'crm', description: 'Record customer payments against their accounts' },
   'loyalty.manage': { module: 'crm', description: "Set the loyalty rules and adjust a customer's points" },
+  'customer_app.manage': {
+    module: 'crm',
+    description: "Show and change the shop's customer app link code, and end customers' links",
+  },
+  'customer_aquariums.read': {
+    module: 'crm',
+    description: 'See linked customer app users and the aquariums they share with the shop (each view is logged)',
+  },
   'price_lists.manage': {
     module: 'crm',
     description: 'Create and edit wholesale price lists and assign them to customers',
@@ -241,6 +249,8 @@ export const SYSTEM_ROLES = {
       'customers.collect',
       'loyalty.manage',
       'price_lists.manage',
+      'customer_app.manage',
+      'customer_aquariums.read',
       'finance.read',
       'accounts.manage',
       'journals.post',
@@ -289,6 +299,7 @@ export const SYSTEM_ROLES = {
       'customers.read',
       'customers.manage',
       'customers.collect',
+      'customer_aquariums.read',
       'expenses.manage',
       'livestock.read',
       'livestock.status',
@@ -360,6 +371,7 @@ export const SYSTEM_ROLES = {
       'health.read',
       'health.record',
       'knowledge.documents.read',
+      'customer_aquariums.read',
     ],
   },
   breeder: {

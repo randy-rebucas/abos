@@ -1,0 +1,40 @@
+{
+  "expo": {
+    "name": "ABOS Aquarium",
+    "slug": "abos-customer",
+    "scheme": "abos-customer",
+    "version": "0.1.0",
+    "orientation": "portrait",
+    "userInterfaceStyle": "light",
+    "ios": {
+      "bundleIdentifier": "app.abos.customer",
+      "supportsTablet": false
+    },
+    "android": {
+      "package": "app.abos.customer"
+    },
+    "plugins": [
+      "expo-router",
+      "expo-secure-store",
+      [
+        "expo-camera",
+        {
+          "cameraPermission": "The camera scans a shop's QR code to link your aquariums to that shop.",
+          "recordAudioAndroid": false
+        }
+      ],
+      [
+        "expo-notifications",
+        {
+          "defaultChannel": "reminders"
+        }
+      ]
+    ],
+    "experiments": {
+      "typedRoutes": false
+    },
+    "extra": {
+      "eas": {}
+    }
+  }
+}

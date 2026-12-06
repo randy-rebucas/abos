@@ -1,5 +1,6 @@
 import { sql } from 'drizzle-orm';
 import {
+  type AnyPgColumn,
   bigint,
   customType,
   boolean,
@@ -5130,5 +5131,347 @@ export const aiMessages = pgTable(
       sql`(${t.role} = 'user' and ${t.text} is not null and ${t.answer} is null and ${t.aiRequestId} is null)
         or (${t.role} = 'assistant' and ${t.text} is null and ${t.answer} is not null and ${t.aiRequestId} is not null)`,
     ),
+  ],
+);
+
+// Customer app (Milestone 10a, ADR-036) -----------------------------------------------------------
+// Rows a customer owns carry `owner_user_id` and no tenant: owner-only RLS, and a shop reads an
+// aquarium only through an active share grant. Child rows repeat the owner and reference
+// `(aquarium_id, owner_user_id)`, so a row can never sit under someone else's aquarium.
+
+const ownerRef = () =>
+  uuid('owner_user_id')
+    .notNull()
+    .references(() => users.id, { onDelete: 'cascade' });
+const dim = (name: string) => numeric(name, { precision: 7, scale: 1 });
+
+export const customerAquariums = pgTable(
+  'customer_aquariums',
+  {
+    id: id(),
+    ownerUserId: ownerRef(),
+    name: text('name').notNull(),
+    waterType: text('water_type').notNull(),
+    volumeLiters: numeric('volume_liters', { precision: 10, scale: 2 }),
+    lengthCm: dim('length_cm'),
+    widthCm: dim('width_cm'),
+    heightCm: dim('height_cm'),
+    setUpOn: date('set_up_on'),
+    notes: text('notes'),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [
+    unique('customer_aquariums_id_owner_key').on(t.id, t.ownerUserId),
+    index('customer_aquariums_owner_idx').on(t.ownerUserId, t.id),
+    check('customer_aquariums_water_type_check', sql`${t.waterType} in ('freshwater','brackish','marine')`),
+  ],
+);
+
+const aquariumOwnerFk = (name: string, t: { aquariumId: AnyPgColumn; ownerUserId: AnyPgColumn }) =>
+  foreignKey({
+    name,
+    columns: [t.aquariumId, t.ownerUserId],
+    foreignColumns: [customerAquariums.id, customerAquariums.ownerUserId],
+  }).onDelete('cascade');
+
+export const customerAquariumEquipment = pgTable(
+  'customer_aquarium_equipment',
+  {
+    id: id(),
+    ownerUserId: ownerRef(),
+    aquariumId: uuid('aquarium_id').notNull(),
+    kind: text('kind').notNull(),
+    name: text('name').notNull(),
+    installedOn: date('installed_on'),
+    notes: text('notes'),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    index('customer_aquarium_equipment_aquarium_idx').on(t.aquariumId),
+    aquariumOwnerFk('customer_aquarium_equipment_aquarium_fk', t),
+    check(
+      'customer_aquarium_equipment_kind_check',
+      sql`${t.kind} in ('filter','heater','light','pump','air','co2','skimmer','chiller','substrate','decoration','other')`,
+    ),
+  ],
+);
+
+export const customerAquariumInhabitants = pgTable(
+  'customer_aquarium_inhabitants',
+  {
+    id: id(),
+    ownerUserId: ownerRef(),
+    aquariumId: uuid('aquarium_id').notNull(),
+    kind: text('kind').notNull(),
+    speciesId: uuid('species_id').references(() => species.id, { onDelete: 'set null' }),
+    name: text('name').notNull(),
+    count: integer('count').notNull(),
+    addedOn: date('added_on'),
+    removedOn: date('removed_on'),
+    notes: text('notes'),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [
+    index('customer_aquarium_inhabitants_aquarium_idx').on(t.aquariumId),
+    aquariumOwnerFk('customer_aquarium_inhabitants_aquarium_fk', t),
+    check(
+      'customer_aquarium_inhabitants_kind_check',
+      sql`${t.kind} in ('fish','invertebrate','plant','coral')`,
+    ),
+    check('customer_aquarium_inhabitants_count_check', sql`${t.count} between 1 and 10000`),
+  ],
+);
+
+export const customerWaterTests = pgTable(
+  'customer_water_tests',
+  {
+    id: id(),
+    ownerUserId: ownerRef(),
+    aquariumId: uuid('aquarium_id').notNull(),
+    measuredAt: timestamp('measured_at', { withTimezone: true }).notNull(),
+    method: text('method').notNull(),
+    notes: text('notes'),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    unique('customer_water_tests_id_owner_key').on(t.id, t.ownerUserId),
+    index('customer_water_tests_aquarium_idx').on(t.aquariumId, t.measuredAt),
+    aquariumOwnerFk('customer_water_tests_aquarium_fk', t),
+    check(
+      'customer_water_tests_method_check',
+      sql`${t.method} in ('test_strip','liquid_kit','meter','sensor','lab')`,
+    ),
+  ],
+);
+
+export const customerWaterReadings = pgTable(
+  'customer_water_readings',
+  {
+    id: id(),
+    ownerUserId: ownerRef(),
+    testId: uuid('test_id').notNull(),
+    aquariumId: uuid('aquarium_id').notNull(),
+    parameter: text('parameter').notNull(),
+    value: reading('value').notNull(),
+    measuredAt: timestamp('measured_at', { withTimezone: true }).notNull(),
+  },
+  (t) => [
+    unique('customer_water_readings_test_parameter_key').on(t.testId, t.parameter),
+    index('customer_water_readings_aquarium_idx').on(t.aquariumId, t.parameter, t.measuredAt),
+    foreignKey({
+      name: 'customer_water_readings_test_fk',
+      columns: [t.testId, t.ownerUserId],
+      foreignColumns: [customerWaterTests.id, customerWaterTests.ownerUserId],
+    }).onDelete('cascade'),
+    aquariumOwnerFk('customer_water_readings_aquarium_fk', t),
+  ],
+);
+
+export const customerReminders = pgTable(
+  'customer_reminders',
+  {
+    id: id(),
+    ownerUserId: ownerRef(),
+    aquariumId: uuid('aquarium_id'),
+    kind: text('kind').notNull(),
+    title: text('title').notNull(),
+    task: text('task'),
+    everyDays: integer('every_days').notNull(),
+    times: text('times').array().notNull(),
+    startsOn: date('starts_on').notNull(),
+    timeZone: text('time_zone').notNull(),
+    notes: text('notes'),
+    active: boolean('active').notNull().default(true),
+    nextDueAt: timestamp('next_due_at', { withTimezone: true }),
+    lastFiredAt: timestamp('last_fired_at', { withTimezone: true }),
+    lastDoneAt: timestamp('last_done_at', { withTimezone: true }),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [
+    unique('customer_reminders_id_owner_key').on(t.id, t.ownerUserId),
+    index('customer_reminders_owner_idx').on(t.ownerUserId),
+    index('customer_reminders_due_idx').on(t.nextDueAt),
+    aquariumOwnerFk('customer_reminders_aquarium_fk', t),
+    check('customer_reminders_kind_check', sql`${t.kind} in ('feeding','maintenance','water_test','custom')`),
+    check(
+      'customer_reminders_task_check',
+      sql`(${t.kind} = 'maintenance') = (${t.task} is not null) and (${t.kind} <> 'maintenance' or ${t.aquariumId} is not null)`,
+    ),
+    check('customer_reminders_every_days_check', sql`${t.everyDays} between 1 and 365`),
+    check(
+      'customer_reminders_times_check',
+      sql`cardinality(${t.times}) between 1 and 6 and array_to_string(${t.times}, ',') ~ '^([01][0-9]|2[0-3]):[0-5][0-9](,([01][0-9]|2[0-3]):[0-5][0-9])*$'`,
+    ),
+    check('customer_reminders_due_check', sql`${t.active} or ${t.nextDueAt} is null`),
+  ],
+);
+
+export const customerMaintenanceLogs = pgTable(
+  'customer_maintenance_logs',
+  {
+    id: id(),
+    ownerUserId: ownerRef(),
+    aquariumId: uuid('aquarium_id').notNull(),
+    task: text('task').notNull(),
+    doneAt: timestamp('done_at', { withTimezone: true }).notNull(),
+    notes: text('notes'),
+    reminderId: uuid('reminder_id').references(() => customerReminders.id, { onDelete: 'set null' }),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    index('customer_maintenance_logs_aquarium_idx').on(t.aquariumId, t.doneAt),
+    aquariumOwnerFk('customer_maintenance_logs_aquarium_fk', t),
+  ],
+);
+
+export const userNotifications = pgTable(
+  'user_notifications',
+  {
+    id: id(),
+    userId: uuid('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    kind: text('kind').notNull(),
+    title: text('title').notNull(),
+    body: text('body').notNull(),
+    data: jsonb('data').notNull().default({}),
+    createdAt: createdAt(),
+    readAt: timestamp('read_at', { withTimezone: true }),
+  },
+  (t) => [
+    index('user_notifications_user_idx').on(t.userId, t.id),
+    index('user_notifications_created_idx').on(t.createdAt),
+    check('user_notifications_kind_check', sql`${t.kind} in ('reminder','shop_link','system')`),
+  ],
+);
+
+export const pushDevices = pgTable(
+  'push_devices',
+  {
+    id: id(),
+    userId: uuid('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    token: text('token').notNull(),
+    platform: text('platform').notNull(),
+    deviceName: text('device_name'),
+    createdAt: createdAt(),
+    lastSeenAt: timestamp('last_seen_at', { withTimezone: true }).notNull().defaultNow(),
+    disabledAt: timestamp('disabled_at', { withTimezone: true }),
+  },
+  (t) => [
+    unique('push_devices_token_key').on(t.token),
+    index('push_devices_user_idx').on(t.userId),
+    check('push_devices_platform_check', sql`${t.platform} in ('ios','android')`),
+  ],
+);
+
+/** A shop's customer app settings: the link code customers enter or scan. */
+export const customerAppSettings = pgTable(
+  'customer_app_settings',
+  {
+    id: id(),
+    tenantId: tenantRef(),
+    linkCode: text('link_code').notNull(),
+    rotatedAt: timestamp('rotated_at', { withTimezone: true }).notNull().defaultNow(),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    unique('customer_app_settings_tenant_id_key').on(t.tenantId, t.id),
+    unique('customer_app_settings_tenant_key').on(t.tenantId),
+    unique('customer_app_settings_link_code_key').on(t.linkCode),
+  ],
+);
+
+export const customerShopLinks = pgTable(
+  'customer_shop_links',
+  {
+    id: id(),
+    tenantId: tenantRef(),
+    userId: uuid('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    status: text('status').notNull().default('active'),
+    linkedAt: timestamp('linked_at', { withTimezone: true }).notNull().defaultNow(),
+    endedAt: timestamp('ended_at', { withTimezone: true }),
+    endedBy: text('ended_by'),
+    endedByUserId: userRef('ended_by_user_id'),
+  },
+  (t) => [
+    unique('customer_shop_links_tenant_id_key').on(t.tenantId, t.id),
+    uniqueIndex('customer_shop_links_active_key')
+      .on(t.tenantId, t.userId)
+      .where(sql`${t.status} = 'active'`),
+    index('customer_shop_links_user_idx').on(t.userId),
+    check('customer_shop_links_status_check', sql`${t.status} in ('active','ended')`),
+    check(
+      'customer_shop_links_ended_check',
+      sql`(${t.status} = 'active' and ${t.endedAt} is null and ${t.endedBy} is null)
+        or (${t.status} = 'ended' and ${t.endedAt} is not null and ${t.endedBy} in ('customer','shop'))`,
+    ),
+  ],
+);
+
+export const aquariumShareGrants = pgTable(
+  'aquarium_share_grants',
+  {
+    id: id(),
+    tenantId: tenantRef(),
+    userId: uuid('user_id').notNull(),
+    aquariumId: uuid('aquarium_id').notNull(),
+    linkId: uuid('link_id').notNull(),
+    status: text('status').notNull().default('active'),
+    grantedAt: timestamp('granted_at', { withTimezone: true }).notNull().defaultNow(),
+    revokedAt: timestamp('revoked_at', { withTimezone: true }),
+  },
+  (t) => [
+    unique('aquarium_share_grants_tenant_id_key').on(t.tenantId, t.id),
+    uniqueIndex('aquarium_share_grants_active_key')
+      .on(t.linkId, t.aquariumId)
+      .where(sql`${t.status} = 'active'`),
+    index('aquarium_share_grants_aquarium_idx').on(t.aquariumId),
+    foreignKey({
+      name: 'aquarium_share_grants_aquarium_fk',
+      columns: [t.aquariumId, t.userId],
+      foreignColumns: [customerAquariums.id, customerAquariums.ownerUserId],
+    }).onDelete('cascade'),
+    foreignKey({
+      name: 'aquarium_share_grants_link_fk',
+      columns: [t.tenantId, t.linkId],
+      foreignColumns: [customerShopLinks.tenantId, customerShopLinks.id],
+    }).onDelete('cascade'),
+    check('aquarium_share_grants_status_check', sql`${t.status} in ('active','revoked')`),
+    check('aquarium_share_grants_revoked_check', sql`(${t.status} = 'active') = (${t.revokedAt} is null)`),
+  ],
+);
+
+/** Every time a shop opened a shared aquarium: insert-only, shown to the customer. */
+export const aquariumShareReads = pgTable(
+  'aquarium_share_reads',
+  {
+    id: id(),
+    tenantId: tenantRef(),
+    ownerUserId: uuid('owner_user_id').notNull(),
+    aquariumId: uuid('aquarium_id').notNull(),
+    grantId: uuid('grant_id').notNull(),
+    actorUserId: userRef('actor_user_id'),
+    readAt: timestamp('read_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    unique('aquarium_share_reads_tenant_id_key').on(t.tenantId, t.id),
+    index('aquarium_share_reads_owner_idx').on(t.ownerUserId, t.id),
+    foreignKey({
+      name: 'aquarium_share_reads_aquarium_fk',
+      columns: [t.aquariumId, t.ownerUserId],
+      foreignColumns: [customerAquariums.id, customerAquariums.ownerUserId],
+    }).onDelete('cascade'),
+    foreignKey({
+      name: 'aquarium_share_reads_grant_fk',
+      columns: [t.tenantId, t.grantId],
+      foreignColumns: [aquariumShareGrants.tenantId, aquariumShareGrants.id],
+    }).onDelete('cascade'),
   ],
 );

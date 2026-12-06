@@ -1,9 +1,11 @@
 import { Body, Controller, Get, Inject, Injectable, Param, Post, Put, Query, Req } from '@nestjs/common';
 import {
+  combineRanges,
   evaluateReading,
   type ReadingEvaluation,
   recordWaterTestRequest,
   setTankRangesRequest,
+  SPECIES_RANGE_FACTS,
   type TankParameterView,
   type TankWater,
   type TestMethod,
@@ -39,34 +41,6 @@ import { idCursor, iso, pastMoment, TANK_READ, type TankRef, TANKS, tankRef } fr
 
 type Range = { min: number; max: number };
 type Source = TankParameterView['sources'][number];
-
-/** Species facts that hold a range for a water parameter. */
-const SPECIES_RANGE = {
-  temperature: 'temperature',
-  ph: 'ph',
-  gh: 'hardness',
-  salinity: 'salinity',
-} as const satisfies Partial<Record<WaterParameter, 'temperature' | 'ph' | 'hardness' | 'salinity'>>;
-
-/** Pure: the effective range of one parameter from its sources. */
-export function combineRanges(sources: Source[]): {
-  range: Range | null;
-  basis: TankParameterView['basis'];
-  conflict: boolean;
-} {
-  const knowledge = sources.filter((s) => s.kind !== 'override');
-  let conflict = false;
-  let range: Range | null = null;
-  if (knowledge.length > 0) {
-    const min = Math.max(...knowledge.map((s) => s.min));
-    const max = Math.min(...knowledge.map((s) => s.max));
-    if (min <= max) range = { min, max };
-    else conflict = true;
-  }
-  const override = sources.find((s) => s.kind === 'override');
-  if (override) return { range: { min: override.min, max: override.max }, basis: 'override', conflict };
-  return { range, basis: range ? 'knowledge' : 'none', conflict };
-}
 
 /** The effective ranges of a tank, with what they come from (no readings). */
 export async function tankRanges(
@@ -107,7 +81,7 @@ export async function tankRanges(
     if (seen.has(s.id)) continue;
     seen.add(s.id);
     species.push({ id: s.id, scientificName: s.scientificName, version: s.version });
-    for (const [param, fact] of Object.entries(SPECIES_RANGE) as [WaterParameter, keyof typeof s][]) {
+    for (const [param, fact] of Object.entries(SPECIES_RANGE_FACTS) as [WaterParameter, keyof typeof s][]) {
       const r = s[fact] as Range | null;
       if (r)
         sources

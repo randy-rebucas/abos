@@ -29,7 +29,7 @@ module.exports = {
       severity: 'error',
       from: { path: '^apps/api/src/common' },
       to: {
-        path: '^apps/api/src/(identity|tenancy|access|audit|openapi|billing|catalog|platform|inventory|procurement|imports|pos|crm|finance|knowledge|tanks|livestock|aquatic-health|breeding|ai|assistants)',
+        path: '^apps/api/src/(identity|tenancy|access|audit|openapi|billing|catalog|platform|inventory|procurement|imports|pos|crm|finance|knowledge|tanks|livestock|aquatic-health|breeding|ai|assistants|customer-app)',
       },
     },
     {
@@ -85,6 +85,23 @@ module.exports = {
       to: { path: '^apps/api/src/assistants' },
     },
     {
+      name: 'customer-app-stands-apart',
+      comment:
+        'Customer data is owned by the customer, not a shop (ADR-008, ADR-036): the customer app module reads published species knowledge and nothing else of the business modules, and no business module reads customer data except through it.',
+      severity: 'error',
+      from: { path: '^apps/api/src/customer-app' },
+      to: {
+        path: '^apps/api/src/(identity|tenancy|access|audit|billing|catalog|platform|inventory|procurement|imports|pos|crm|finance|knowledge|tanks|livestock|aquatic-health|breeding|ai|assistants)',
+        pathNot: '^apps/api/src/knowledge/species\\.ts$',
+      },
+    },
+    {
+      name: 'nothing-depends-on-customer-app',
+      severity: 'error',
+      from: { path: '^apps/api/src', pathNot: '^apps/api/src/(customer-app/|app\\.ts$|openapi/)' },
+      to: { path: '^apps/api/src/customer-app' },
+    },
+    {
       name: 'identity-is-below-tenancy',
       severity: 'error',
       from: { path: '^apps/api/src/identity' },
@@ -101,7 +118,7 @@ module.exports = {
       name: 'tenant-modules-do-not-use-the-control-plane',
       severity: 'error',
       from: {
-        path: '^apps/api/src/(tenancy|access|audit|catalog|billing|inventory|procurement|imports|pos|crm|finance|knowledge|tanks|livestock|aquatic-health|breeding|ai|assistants)',
+        path: '^apps/api/src/(tenancy|access|audit|catalog|billing|inventory|procurement|imports|pos|crm|finance|knowledge|tanks|livestock|aquatic-health|breeding|ai|assistants|customer-app)',
       },
       to: { path: '^apps/api/src/platform' },
     },

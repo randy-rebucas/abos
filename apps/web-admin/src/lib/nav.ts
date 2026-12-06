@@ -17,6 +17,7 @@ import {
   ScanSearch,
   ReceiptText,
   ScrollText,
+  Smartphone,
   Settings,
   ShoppingCart,
   Sparkles,
@@ -197,7 +198,8 @@ export const NAV: NavItem[] = [
     icon: Bot,
     feature: 'ai.assistants',
     anyPermission: ['ai.assist'],
-    summary: 'Care and health questions, aquarium plans from your catalog, and business questions, with sources.',
+    summary:
+      'Care and health questions, aquarium plans from your catalog, and business questions, with sources.',
   },
   {
     label: 'Devices',
@@ -238,6 +240,13 @@ export const SETTINGS_NAV: {
     icon: Wallet,
     anyPermission: ['finance.read', 'accounts.manage', 'periods.lock'],
     feature: 'finance',
+  },
+  {
+    label: 'Customer app',
+    href: '/settings/customer-app',
+    icon: Smartphone,
+    anyPermission: ['customer_aquariums.read', 'customer_app.manage'],
+    feature: 'customer_aquariums',
   },
   { label: 'Import', href: '/settings/import', icon: Upload },
   { label: 'AI', href: '/settings/ai', icon: Bot },

@@ -390,3 +390,96 @@ describe('append-only records', () => {
     expect(rows[0]).toEqual({ on_hand: 10, value: '1000' });
   });
 });
+
+describe('customer-owned aquariums (ADR-036)', () => {
+  it('stay private to their owner; a shop reads one only through an active share, and never writes', async () => {
+    const customer = await makeUser();
+    const shopOwner = await makeUser();
+    const shop = await createTenant(shopOwner);
+    const aquarium = await withUser(app.db, customer, async (tx) => {
+      const rows = await tx.execute<{ id: string }>(sql`
+        insert into customer_aquariums (owner_user_id, name, water_type) values (${customer}, 'Tank', 'freshwater')
+        returning id`);
+      return rows[0]!.id;
+    });
+    const asShop = <T>(q: ReturnType<typeof sql>) =>
+      withTenant(app.db, { userId: shopOwner, tenantId: shop }, (tx) =>
+        tx.execute<T & Record<string, unknown>>(q),
+      );
+    const seen = () => asShop<{ id: string }>(sql`select id from customer_aquariums where id = ${aquarium}`);
+
+    // Someone else, and the shop, see nothing; nobody can file a row under another person's aquarium.
+    const stranger = await makeUser();
+    expect(
+      await withUser(app.db, stranger, (tx) =>
+        tx.execute(sql`select id from customer_aquariums where id = ${aquarium}`),
+      ),
+    ).toHaveLength(0);
+    await expect(
+      withUser(app.db, stranger, (tx) =>
+        tx.execute(sql`
+          insert into customer_aquarium_equipment (owner_user_id, aquarium_id, kind, name)
+          values (${stranger}, ${aquarium}, 'filter', 'Mine')`),
+      ),
+    ).rejects.toThrow();
+    expect(await seen()).toHaveLength(0);
+
+    // Link and share, as the customer.
+    await owner.db.execute(
+      sql`insert into customer_app_settings (tenant_id, link_code) values (${shop}, ${`R${randomUUID().slice(0, 7).toUpperCase()}`})`,
+    );
+    const link = await withUser(app.db, customer, async (tx) => {
+      const l = await tx.execute<{ id: string }>(sql`
+        insert into customer_shop_links (tenant_id, user_id) values (${shop}, ${customer}) returning id`);
+      await tx.execute(sql`
+        insert into aquarium_share_grants (tenant_id, user_id, aquarium_id, link_id)
+        values (${shop}, ${customer}, ${aquarium}, ${l[0]!.id})`);
+      return l[0]!.id;
+    });
+    // A share can only be made by the aquarium's owner, on their own link.
+    await expect(
+      withUser(app.db, stranger, (tx) =>
+        tx.execute(sql`
+          insert into aquarium_share_grants (tenant_id, user_id, aquarium_id, link_id)
+          values (${shop}, ${stranger}, ${aquarium}, ${link})`),
+      ),
+    ).rejects.toThrow();
+
+    expect(await seen()).toHaveLength(1);
+    // Platform support with a live grant on the shop still sees nothing: the customer shared with the
+    // shop, not with ABOS.
+    const support = await makeUser();
+    await owner.db.execute(sql`insert into platform_staff (user_id, role) values (${support}, 'support')`);
+    await owner.db.execute(sql`
+      insert into support_access_grants (tenant_id, staff_user_id, reason, expires_at)
+      values (${shop}, ${support}, 'Customer asked for help', now() + interval '30 minutes')`);
+    const asSupport = (q: ReturnType<typeof sql>) =>
+      withTenant(app.db, { userId: support, tenantId: shop }, (tx) => tx.execute(q));
+    expect(await asSupport(sql`select id from customer_aquariums where id = ${aquarium}`)).toHaveLength(0);
+    expect(await asSupport(sql`select id from customer_shop_links where id = ${link}`)).toHaveLength(0);
+    expect(await asSupport(sql`select id from aquarium_share_grants where link_id = ${link}`)).toHaveLength(
+      0,
+    );
+    const updated = await asShop(
+      sql`update customer_aquariums set name = 'Taken' where id = ${aquarium} returning id`,
+    );
+    expect(updated).toHaveLength(0);
+    await expect(
+      asShop(sql`
+        insert into customer_water_tests (owner_user_id, aquarium_id, measured_at, method)
+        values (${customer}, ${aquarium}, now(), 'meter')`),
+    ).rejects.toThrow();
+
+    // Ending the link ends the share.
+    await withUser(app.db, customer, (tx) =>
+      tx.execute(
+        sql`update customer_shop_links set status = 'ended', ended_by = 'customer' where id = ${link}`,
+      ),
+    );
+    expect(await seen()).toHaveLength(0);
+    const grants = await owner.db.execute<{ status: string }>(
+      sql`select status from aquarium_share_grants where link_id = ${link}`,
+    );
+    expect(grants.map((g) => g.status)).toEqual(['revoked']);
+  });
+});

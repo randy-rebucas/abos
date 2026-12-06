@@ -82,6 +82,10 @@ export const STATUS: Record<ErrorCode, number> = {
   ai_provider_error: 502,
   proposal_not_pending: 409,
   photo_unavailable: 409,
+  shop_code_invalid: 404,
+  shop_already_linked: 409,
+  link_not_active: 409,
+  customer_limit_reached: 409,
   internal_error: 500,
 };
 
@@ -161,6 +165,10 @@ const DEFAULT_MESSAGES: Partial<Record<ErrorCode, string>> = {
   ai_provider_error: 'The AI service is not answering right now. Try again shortly.',
   proposal_not_pending: 'This proposal has already been confirmed, rejected or has expired.',
   photo_unavailable: 'This photo has been used already or has expired. Upload it again.',
+  shop_code_invalid: 'No shop uses this code for the customer app. Check the code with the shop.',
+  shop_already_linked: 'You are already linked to this shop.',
+  link_not_active: 'This shop link has ended. Link to the shop again first.',
+  customer_limit_reached: 'You have reached the most you can add here. Remove one first.',
   not_found: 'Not found.',
   internal_error: 'Something went wrong.',
 };
@@ -205,6 +213,7 @@ const UNIQUE_CODES: Record<string, ErrorCode> = {
   species_listings_tenant_code_key: 'sku_taken',
   livestock_items_tenant_tag_key: 'code_taken',
   species_scientific_name_key: 'name_taken',
+  customer_shop_links_active_key: 'shop_already_linked',
 };
 
 interface PgLike {

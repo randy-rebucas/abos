@@ -146,6 +146,8 @@ A customer who uses the customer app owns their aquariums. A shop that serves th
 
 A maintenance company that registers a client's tank itself (the client has no app) owns that record as tenant data. If the client later joins the app, the tank can be linked to the client's account with their consent.
 
+As built in Milestone 10a (ADR-036): the customer's aquariums are separate from shop tanks (`customer_aquariums` and the rows under it, keyed by `owner_user_id`). Their water ranges come only from the published species they hold. A shop links through its code, and the customer shares chosen aquariums read-only; every shop read is logged for the customer. Ending a link revokes its shares.
+
 ## 10. Services
 
 Spec workflow (§3.9): request → quotation → approval → assignment → scheduled appointment → work record → readings and photos → service report → invoice. A recurring contract generates appointments from its schedule, and its billing follows the contract terms. A technician's visit can consume products from a van stock location, which writes ordinary inventory movements.

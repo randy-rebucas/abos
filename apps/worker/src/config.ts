@@ -20,6 +20,12 @@ const schema = z.object({
   S3_BUCKET: z.string().min(3).default('abos-dev'),
   S3_ACCESS_KEY_ID: z.string().optional(),
   S3_SECRET_ACCESS_KEY: z.string().optional(),
+  /** Push notifications to the customer app through Expo (ADR-036). Unset: in-app list only. */
+  PUSH_PROVIDER: z.enum(['expo']).optional(),
+  /** Expo access token, when the Expo project requires one for push. */
+  EXPO_ACCESS_TOKEN: z.string().optional(),
+  /** How often due customer reminders are sent. */
+  REMINDER_INTERVAL_MS: z.coerce.number().int().positive().default(60_000),
   /** How often expired AI photos and assistant threads are deleted. */
   PHOTO_PURGE_INTERVAL_MS: z.coerce
     .number()

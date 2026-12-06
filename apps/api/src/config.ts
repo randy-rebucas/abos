@@ -41,6 +41,8 @@ const schema = z.object({
   /** Voyage AI embeddings (D-7). Unset: knowledge search is by words only. */
   VOYAGE_API_KEY: z.string().optional(),
   VOYAGE_MODEL: z.enum(['voyage-3.5', 'voyage-3.5-lite']).default('voyage-3.5'),
+  /** Push notifications to the customer app (ADR-036). Unset: notifications stay in the in-app list. */
+  PUSH_PROVIDER: z.enum(['expo']).optional(),
   COOKIE_SECURE: z
     .enum(['true', 'false'])
     .optional()

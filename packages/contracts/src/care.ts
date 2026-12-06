@@ -225,6 +225,40 @@ export const tankParameterView = z.object({
 });
 export type TankParameterView = z.infer<typeof tankParameterView>;
 
+/** Species facts that hold a range for a water parameter. */
+export const SPECIES_RANGE_FACTS = {
+  temperature: 'temperature',
+  ph: 'ph',
+  gh: 'hardness',
+  salinity: 'salinity',
+} as const satisfies Partial<Record<WaterParameter, 'temperature' | 'ph' | 'hardness' | 'salinity'>>;
+
+type RangeSource = z.infer<typeof rangeSource>;
+
+/**
+ * Pure: the effective range of one parameter from its sources (ADR-030). Knowledge ranges
+ * (species and profile) intersect; when they do not overlap there is no range and a conflict. An
+ * override replaces the knowledge range. Used for shop tanks and customers' own aquariums.
+ */
+export function combineRanges(sources: readonly RangeSource[]): {
+  range: { min: number; max: number } | null;
+  basis: TankParameterView['basis'];
+  conflict: boolean;
+} {
+  const knowledge = sources.filter((s) => s.kind !== 'override');
+  let conflict = false;
+  let range: { min: number; max: number } | null = null;
+  if (knowledge.length > 0) {
+    const min = Math.max(...knowledge.map((s) => s.min));
+    const max = Math.min(...knowledge.map((s) => s.max));
+    if (min <= max) range = { min, max };
+    else conflict = true;
+  }
+  const override = sources.find((s) => s.kind === 'override');
+  if (override) return { range: { min: override.min, max: override.max }, basis: 'override', conflict };
+  return { range, basis: range ? 'knowledge' : 'none', conflict };
+}
+
 export const tankWater = z.object({
   tankId: uuid,
   profile: z

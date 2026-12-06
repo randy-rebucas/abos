@@ -7,6 +7,7 @@ import { loadWorkerConfig } from './config.js';
 import { emailFor } from './emails.js';
 import { embedOnce } from './embeddings.js';
 import { purgeConversationsOnce } from './conversations.js';
+import { ExpoPushSender, fireRemindersOnce, purgeNotificationsOnce } from './reminders.js';
 import { photoStoreFromConfig, purgePhotosOnce } from './photos.js';
 import { type DomainEventJob, EVENTS_QUEUE, relayOnce } from './relay.js';
 
@@ -76,11 +77,28 @@ async function purgeLoop() {
 async function conversationLoop() {
   while (!stopping) {
     try {
-      const n = await purgeConversationsOnce(db);
+      const n = (await purgeConversationsOnce(db)) + (await purgeNotificationsOnce(db));
       if (n === 0) await new Promise((r) => setTimeout(r, config.PHOTO_PURGE_INTERVAL_MS));
     } catch (err) {
       console.error('Conversation clean-up error:', err instanceof Error ? err.message : err);
       await new Promise((r) => setTimeout(r, config.PHOTO_PURGE_INTERVAL_MS));
+    }
+  }
+}
+
+const push = config.PUSH_PROVIDER === 'expo' ? new ExpoPushSender(config.EXPO_ACCESS_TOKEN) : null;
+async function reminderLoop() {
+  if (!push)
+    console.log(
+      'Push notifications are off: PUSH_PROVIDER is not set, so reminders go to the in-app list only.',
+    );
+  while (!stopping) {
+    try {
+      const n = await fireRemindersOnce(db, push);
+      if (n === 0) await new Promise((r) => setTimeout(r, config.REMINDER_INTERVAL_MS));
+    } catch (err) {
+      console.error('Reminder error:', err instanceof Error ? err.message : err);
+      await new Promise((r) => setTimeout(r, config.REMINDER_INTERVAL_MS));
     }
   }
 }
@@ -97,9 +115,10 @@ process.on('SIGINT', shutdown);
 process.on('SIGTERM', shutdown);
 
 console.log(
-  'ABOS worker started: outbox relay, domain-event consumers, knowledge embedder, AI photo and assistant thread clean-up.',
+  'ABOS worker started: outbox relay, domain-event consumers, knowledge embedder, AI photo and assistant thread clean-up, customer reminders.',
 );
 void relayLoop();
 void embedLoop();
 void purgeLoop();
 void conversationLoop();
+void reminderLoop();

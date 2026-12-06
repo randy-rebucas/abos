@@ -32,4 +32,5 @@ export * from './assistants.js';
 export * from './consultant.js';
 export * from './business-assistant.js';
 export * from './assistant-threads.js';
+export * from './customer-app.js';
 export * as pricing from './pos-pricing.js';

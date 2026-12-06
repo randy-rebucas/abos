@@ -103,52 +103,58 @@ export async function publishedSpecies(tx: Tx, id: string): Promise<Species | nu
   };
 }
 
+/** Published species by name, A to Z; anyone signed in may read published knowledge (ADR-028). */
+export async function searchPublishedSpecies(
+  tx: Tx,
+  q: z.infer<typeof speciesQuery>,
+): Promise<{ items: SpeciesSummary[]; nextCursor: string | null }> {
+  if (q.cursor !== undefined && !uuid.safeParse(q.cursor).success)
+    throw new AppError('validation_failed', 'Invalid cursor.');
+  const term = q.q ? `%${q.q.replace(/[\\%_]/g, (c) => `\\${c}`)}%` : null;
+  const name = sql`lower(v.data->'fields'->>'scientificName')`;
+  const rows = await tx.execute<{ id: string; version: number; data: SpeciesSnapshot; k: string }>(sql`
+      select s.id, v.version, v.data, ${name} as k
+      from species s
+      join knowledge_versions v on v.entity_type = 'species' and v.entity_id = s.id and v.version = s.published_version
+      where s.status = 'published'
+        ${q.group ? sql`and v.data->'fields'->>'group' = ${q.group}` : sql``}
+        ${
+          term
+            ? sql`and (v.data->'fields'->>'scientificName' ilike ${term}
+                   or exists (select 1 from jsonb_array_elements_text(v.data->'fields'->'commonNames') c(n)
+                              where c.n ilike ${term}))`
+            : sql``
+        }
+        ${
+          q.cursor
+            ? sql`and (${name}, s.id) > (select lower(v2.data->'fields'->>'scientificName'), s2.id
+                   from species s2 join knowledge_versions v2 on v2.entity_type = 'species'
+                     and v2.entity_id = s2.id and v2.version = s2.published_version
+                   where s2.id = ${q.cursor}::uuid)`
+            : sql``
+        }
+      order by ${name}, s.id
+      limit ${q.limit + 1}`);
+  const page = rows.slice(0, q.limit);
+  return {
+    items: page.map((r): SpeciesSummary => ({
+      id: r.id,
+      scientificName: r.data.fields.scientificName,
+      commonNames: r.data.fields.commonNames,
+      group: r.data.fields.group,
+      waterType: r.data.fields.waterType,
+      version: r.version,
+    })),
+    nextCursor: rows.length > q.limit ? (page.at(-1)?.id ?? null) : null,
+  };
+}
+
 @Injectable()
 export class SpeciesService {
   constructor(@Inject(TenantScope) private readonly scope: TenantScope) {}
 
   list(req: AppRequest, q: z.infer<typeof speciesQuery>) {
-    return this.scope.run(req, READ, async (tx) => {
-      if (q.cursor !== undefined && !uuid.safeParse(q.cursor).success)
-        throw new AppError('validation_failed', 'Invalid cursor.');
-      const term = q.q ? `%${q.q.replace(/[\\%_]/g, (c) => `\\${c}`)}%` : null;
-      const name = sql`lower(v.data->'fields'->>'scientificName')`;
-      const rows = await tx.execute<{ id: string; version: number; data: SpeciesSnapshot; k: string }>(sql`
-        select s.id, v.version, v.data, ${name} as k
-        from species s
-        join knowledge_versions v on v.entity_type = 'species' and v.entity_id = s.id and v.version = s.published_version
-        where s.status = 'published'
-          ${q.group ? sql`and v.data->'fields'->>'group' = ${q.group}` : sql``}
-          ${
-            term
-              ? sql`and (v.data->'fields'->>'scientificName' ilike ${term}
-                     or exists (select 1 from jsonb_array_elements_text(v.data->'fields'->'commonNames') c(n)
-                                where c.n ilike ${term}))`
-              : sql``
-          }
-          ${
-            q.cursor
-              ? sql`and (${name}, s.id) > (select lower(v2.data->'fields'->>'scientificName'), s2.id
-                     from species s2 join knowledge_versions v2 on v2.entity_type = 'species'
-                       and v2.entity_id = s2.id and v2.version = s2.published_version
-                     where s2.id = ${q.cursor}::uuid)`
-              : sql``
-          }
-        order by ${name}, s.id
-        limit ${q.limit + 1}`);
-      const page = rows.slice(0, q.limit);
-      return {
-        items: page.map((r): SpeciesSummary => ({
-          id: r.id,
-          scientificName: r.data.fields.scientificName,
-          commonNames: r.data.fields.commonNames,
-          group: r.data.fields.group,
-          waterType: r.data.fields.waterType,
-          version: r.version,
-        })),
-        nextCursor: rows.length > q.limit ? (page.at(-1)?.id ?? null) : null,
-      };
-    });
+    return this.scope.run(req, READ, (tx) => searchPublishedSpecies(tx, q));
   }
 
   get(req: AppRequest, id: string): Promise<Species> {

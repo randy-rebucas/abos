@@ -12,6 +12,7 @@
   },
   "dependencies": {
     "@abos/ai-sdk": "workspace:*",
+    "@abos/contracts": "workspace:*",
     "@abos/database": "workspace:*",
     "@abos/security": "workspace:*",
     "@aws-sdk/client-s3": "^3.1184.0",

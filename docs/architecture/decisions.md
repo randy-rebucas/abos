@@ -78,7 +78,7 @@ Amounts are `bigint` minor units plus an ISO 4217 code. Foreign-currency transac
 
 ## ADR-008: Customers own their app data; shops see it through share grants
 
-**Status:** Proposed
+**Status:** Accepted (built in Milestone 10a, see ADR-036; the CRM link with consent comes in 10b)
 
 Customer app accounts are platform-level identities that can relate to many shops. Aquariums, readings and livestock a customer records in the app belong to the customer, not to a tenant. A shop sees them only after the customer accepts a share grant, which the customer can revoke (spec §11). A tenant's CRM `customers` row is tenant data and can be linked to a customer account with the customer's consent.
 
@@ -476,3 +476,32 @@ A terminal can be set to sell offline (`pos_terminals.offline_enabled`). Such a 
 **Why:** the spec asks for plans from the shop's actual catalog and prices and for business answers that link to their reports. A model that writes prices or figures can be wrong in ways people would act on, so the model only chooses items and tools and writes words; prices, totals, stock, compatibility and every figure people see come from code and queries that are tested.
 
 **Consequences:** the consultant's summary, setup and maintenance statements are not checked for figures. Catalog ranking is by words, not meaning, so an item described differently from the question may not be offered. Supplier price comparison uses received unit costs without landed cost. Batch mortality is deaths over heads received in the period. Each business question costs up to two logged model calls. No real model call has been evaluated yet.
+
+## ADR-036: Customer app: customer-owned aquariums, link codes and read-only share grants
+
+**Status:** Accepted (Milestone 10a; owner decisions 2026-12-06: Milestone 10 split into 10a (accounts, owned aquariums, sharing, reminders, notifications, the Expo app) and 10b (AI in the app, purchase history and loyalty, the shop's web view of shared aquariums); customers use the same `users` table; a customer links to a shop with its code or QR and shares chosen aquariums read-only, revocably, every shop read logged for the customer, and linking to the shop's CRM record needs consent (10b); customer AI runs through a linked shop whose plan has the feature, on that shop's credits with a per-customer cap (10b), with no AI without a linked shop and the compatibility rules free)
+
+Implements ADR-008.
+
+- **Identity:** a customer is an ordinary account in `users` (same sign-in, verification and sessions). Native apps get the refresh token in the response body (`tokenDelivery: 'body'`) and keep it in the device's secure storage. Customer routes are under `/me/…` and run in `CustomerScope` (`withUser`, no tenant); linking a shop and sharing need a confirmed email.
+- **Customer-owned data:** `customer_aquariums`, `customer_aquarium_equipment`, `customer_aquarium_inhabitants`, `customer_water_tests` and `customer_water_readings`, `customer_maintenance_logs`, `customer_reminders`, `user_notifications`, `push_devices`. They carry `owner_user_id` and no `tenant_id`; RLS gives the owner full access and nobody else any. Rows under an aquarium have a composite foreign key `(aquarium_id, owner_user_id)`, so a row can never sit under someone else's aquarium. Audit rows have no tenant.
+- **Water ranges:** inhabitants may name a published species; the aquarium's ranges are the intersection of those species' published facts (`combineRanges`, now shared from contracts with tanks). Without published knowledge there is no range. No shop water profile applies to a home aquarium.
+- **Linking:** a shop with the `customer_aquariums` plan feature and `customer_app.manage` creates a link code (8 characters without look-alikes, shown as XXXX-XXXX and as a QR code of `abos-customer://link-shop?code=…`). The customer looks it up (the shop's name only, through `app_shop_by_link_code`), then links: `customer_shop_links`, one active link per customer and shop. Either side can end a link (active → ended only); ending it revokes its shares, and a shop ending it notifies the customer.
+- **Sharing:** `aquarium_share_grants`, made only by the aquarium's owner on their own active link, revoked only by the owner (active → revoked). A shop reads a shared aquarium through `GET /customer-app/aquariums/:id` with `customer_aquariums.read`. The SECURITY DEFINER function `app_aquarium_shared` checks an active grant on an active link, the permission and the plan feature, and a real membership of the shop. Every read inserts an `aquarium_share_reads` row (insert-only) and an audit row; the customer sees them as the access log. Shops never write customer rows.
+- **Support access:** platform support's read-only access to a tenant (ADR-020) does not include `customer_aquariums.read` (`app_my_permissions` leaves it out), and the read helpers require a real membership: customers shared with the shop, not with ABOS.
+- **Reminders:** a schedule is every N days from a start date, at up to six local times, in the device's IANA time zone. `nextReminderDue` (contracts) is pure code shared by the API and the worker, correct across daylight-saving changes. The worker fires due reminders through `app_customer_reminders_due` and `app_customer_reminder_fire` (refused to any caller with a user context): it writes a `user_notifications` row and moves `next_due_at`. Marking a maintenance reminder done logs the task on the aquarium.
+- **Notifications and push:** the in-app inbox always receives them. Push goes through Expo's push service when `PUSH_PROVIDER=expo` (optional `EXPO_ACCESS_TOKEN`); devices register an Expo push token, and tokens Expo reports as unregistered are disabled. Without a provider the API says `pushConfigured: false` and nothing is faked. Notifications are deleted after 90 days.
+- **Customer app:** `apps/mobile-customer`, Expo SDK 58 with expo-router: sign-in and registration, aquariums (equipment, livestock and plants with species search, water tests, maintenance), sharing, linking (typed code, QR scan, app link), reminders, inbox, account. It imports only `@abos/contracts`.
+- **Web-admin:** Settings → Customer app shows the link code and QR, replaces the code, lists linked customers with what they share, and ends a link. The shop's view of a shared aquarium comes in 10b; its API is built.
+- **Module:** `apps/api/src/customer-app/` may import only common code and the species search; nothing imports it (dependency-cruiser).
+
+**Why:** the spec's customer app (§11) needs data the customer owns even though they buy from several shops, and a shop that helps them needs to see the aquarium. Keeping the customer's rows out of every tenant and reading them only through a definer function with an access log makes the share the only path, checked by the database and visible to the customer.
+
+**Consequences:**
+
+- A shop sees only the aquariums shared with it, not the customer's other shops.
+- A code that leaks lets anyone with an account link to the shop, which shares nothing by itself; the shop can replace the code and end links.
+- Reminders fire within the worker's interval (one minute by default).
+- Push needs an EAS project id in the app build and the provider set on the server.
+- The app has no offline capture, no date pickers (typed dates and times) and no two-step sign-in. Accounts that use MFA are sent to the web.
+- There is no account deletion yet.

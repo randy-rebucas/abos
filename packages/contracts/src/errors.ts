@@ -84,6 +84,10 @@ export const ERROR_CODES = [
   'ai_provider_error',
   'proposal_not_pending',
   'photo_unavailable',
+  'shop_code_invalid',
+  'shop_already_linked',
+  'link_not_active',
+  'customer_limit_reached',
   'internal_error',
 ] as const;
 

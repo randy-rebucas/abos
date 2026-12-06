@@ -21,8 +21,9 @@ The spec's seven phases (spec §18), split into milestones that each end in work
 | 8b | AI identification | 4 | Fish identification from photos, compatibility explanations worded by the model, their evaluation sets | M8a |
 | 9a | AI assistants: care and health | 4 | Chat threads, care assistant and health assistant with cited answers, health observation proposals, their evaluation sets | M8 |
 | 9b | AI assistants: consultant and business | 4 | Aquarium consultant over the catalog and the compatibility engine, business assistant over analytics read models | M9a |
-| 10 | Customer ecosystem | 5 | Customer mobile app, owned aquariums and share grants, reminders, notifications, loyalty in the app | M9 |
-| 11 | Commerce and services | 5 | Storefront, orders, shipping rules, online payments, service requests, quotations, contracts, technician app flows, service reports | M10, D-3 |
+| 10a | Customer ecosystem core | 5 | Customer accounts, owned aquariums, shop links and share grants, reminders, notifications and push, the Expo customer app | M9 |
+| 10b | Customer AI and history | 5 | AI in the app through a linked shop, purchase history and loyalty, CRM link with consent, the shop's web view of shared aquariums | M10a |
+| 11 | Commerce and services | 5 | Storefront, orders, shipping rules, online payments, service requests, quotations, contracts, technician app flows, service reports | M10b, D-3 |
 | 12 | IoT | 6 | Device gateway, MQTT, device identity, telemetry and rollups, confirmed alerts, commands with safety limits | M7, D-6 |
 | 13 | Production hardening | 7 | Load tests, security review, backups and restore drills, disaster recovery, billing validation, monitoring, docs, localization | all |
 
@@ -294,3 +295,22 @@ Decisions confirmed with the owner on 2026-12-06: the shopping list prints, down
 
 - The spec's tool names are grouped into six tools (`species_profitability`, `batch_mortality`, `restock_candidates`, `supplier_prices`, `receivables_aging`, `cash_after_expenses`); they query the ledgers directly, as the reports do, rather than separate read models.
 - The consultant uses the shared compatibility check (`livestock/compatibility.ts`), which now accepts a planned tank in place of a real one.
+
+## Milestone 10a: customer ecosystem core (done 2026-12-06)
+
+Built as planned with the changes below; see ADR-036 and the Milestone 10a section of [../STATE.md](../STATE.md).
+
+Decisions confirmed with the owner on 2026-12-06: Milestone 10 split into 10a (core) and 10b (AI in the app, purchase history and loyalty, the shop's web view); customers in the same `users` table; a shop code or QR to link, chosen aquariums shared read-only and revocably with every shop read logged for the customer; customer AI only through a linked shop with the feature, on its credits with a per-customer cap.
+
+1. **Customer-owned data:** aquariums with equipment, livestock and plants (published species optional), water tests with ranges from published species facts, maintenance logs; owner-only RLS, no tenant.
+2. **Linking and sharing:** shop link codes and QR, customer links (either side can end them), read-only share grants, the shop's read API with an access log the customer sees.
+3. **Reminders and notifications:** schedules in the device's time zone, fired by the worker into the in-app inbox and, when configured, Expo push.
+4. **Customer app:** `apps/mobile-customer` (Expo SDK 58, expo-router).
+5. **Web-admin:** Settings → Customer app (code, QR, linked customers, end a link).
+
+### What changed from this plan
+
+- The shop's read API for a shared aquarium is built in 10a; its web-admin page moves to 10b with the CRM link.
+- Platform support access to a tenant leaves out customer aquariums (customers shared with the shop, not with ABOS).
+- The app has no offline capture yet; the spec's offline capture is for staff mobile.
+

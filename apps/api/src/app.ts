@@ -111,6 +111,15 @@ import { OpenApiController } from './openapi/openapi.controller.js';
 import { LocationsController, LocationsService } from './tenancy/locations.js';
 import { MembersController, MembersService } from './tenancy/members.js';
 import { TenantsController, TenantsService } from './tenancy/tenants.js';
+import { CustomerAquariumsController, CustomerAquariumsService } from './customer-app/aquariums.js';
+import { CustomerScope } from './customer-app/common.js';
+import {
+  CustomerNotificationsController,
+  CustomerNotificationsService,
+} from './customer-app/notifications.js';
+import { CustomerRemindersController, CustomerRemindersService } from './customer-app/reminders.js';
+import { ShopCustomerAppController, ShopCustomerAppService } from './customer-app/shop.js';
+import { CustomerShopsController, CustomerShopsService } from './customer-app/shops.js';
 
 export const API_PREFIX = 'api/v1';
 
@@ -195,6 +204,11 @@ class AppModule {
         AssistantsController,
         LivestockPhotosController,
         PlatformAiController,
+        CustomerAquariumsController,
+        CustomerShopsController,
+        CustomerRemindersController,
+        CustomerNotificationsController,
+        ShopCustomerAppController,
       ],
       providers: [
         { provide: CONFIG, useValue: config },
@@ -284,6 +298,12 @@ class AppModule {
         BusinessAssistantService,
         LivestockPhotosService,
         PlatformAiService,
+        CustomerScope,
+        CustomerAquariumsService,
+        CustomerShopsService,
+        CustomerRemindersService,
+        CustomerNotificationsService,
+        ShopCustomerAppService,
         // Order matters: authentication first, then rate limits (which key on the user).
         { provide: APP_GUARD, useClass: AuthGuard },
         { provide: APP_GUARD, useClass: RateLimitGuard },

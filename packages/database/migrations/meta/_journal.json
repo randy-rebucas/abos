@@ -246,6 +246,20 @@
       "when": 1796520274478,
       "tag": "0034_ai_consultant_business",
       "breakpoints": true
+    },
+    {
+      "idx": 35,
+      "version": "7",
+      "when": 1796525281706,
+      "tag": "0035_customer_app",
+      "breakpoints": true
+    },
+    {
+      "idx": 36,
+      "version": "7",
+      "when": 1796525283560,
+      "tag": "0036_customer_app_security",
+      "breakpoints": true
     }
   ]
 }

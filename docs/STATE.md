@@ -4,7 +4,7 @@ Where the build stands, so work can resume in any session. Update this file at t
 
 - **Spec:** [spec/abos-spec.md](spec/abos-spec.md) (verbatim from the owner). Interpretations and gaps: [spec/spec-notes.md](spec/spec-notes.md).
 - **Plan:** [architecture/roadmap.md](architecture/roadmap.md), milestone by milestone.
-- **Last updated:** 2026-12-06, Milestone 9b (aquarium consultant and business assistant) done. Next: Milestone 10 (customer ecosystem: mobile app, owned aquariums and share grants).
+- **Last updated:** 2026-12-06, Milestone 10a (customer ecosystem core) done. Next: Milestone 10b (AI in the customer app through a linked shop, purchase history and loyalty, CRM link with consent, the shop's web view of shared aquariums).
 
 ## Milestone status
 
@@ -27,7 +27,9 @@ Where the build stands, so work can resume in any session. Update this file at t
 | 8b | AI identification: photos, identification, batch photo history, worded compatibility explanations, recorded and live evaluation | Done (2026-12-05) |
 | 9a | AI assistants: care and health (chat threads, cited answers, health observation proposals) | Done (2026-12-05) |
 | 9b | AI assistants: aquarium consultant and business assistant | Done (2026-12-06) |
-| 10–13 | See roadmap | Not started |
+| 10a | Customer ecosystem core: customer accounts, owned aquariums, share grants, reminders, notifications, Expo customer app | Done (2026-12-06) |
+| 10b | Customer ecosystem: AI in the customer app, purchase history and loyalty, shop view of shared aquariums | Not started |
+| 11–13 | See roadmap | Not started |
 
 ## Decisions confirmed
 
@@ -56,6 +58,7 @@ Where the build stands, so work can resume in any session. Update this file at t
 | 2026-12-05 | Milestone 8b: identification takes up to four photos and no video; photos are kept 90 days (24 hours if unused) and copied into a batch's photo history only on request; species the model names but nobody has published are shown, marked "no published knowledge"; evaluation in two tiers, recorded answers in `pnpm test` and licensed photos against the real model on request (ADR-033). |
 | 2026-12-05 | Milestone 9 is split: 9a chat threads, the care assistant and the health assistant (answers only from published knowledge and the business's documents, with citations); 9b the aquarium consultant (the business's catalog and prices) and the business assistant (read-only report tools). Assistants are for shop staff in web-admin only; customers get them with the mobile app in Milestone 10. Chat threads are deleted 180 days after their last message (the request log keeps cost and tokens, not the text). The health assistant may propose a health observation that a person with `health.record` confirms; it never proposes a treatment, medication or dose. |
 | 2026-12-06 | Milestone 9b: the aquarium consultant suggests only species the business lists (out-of-stock ones marked, not hidden), prices everything from the catalog in code, and checks the stocking with the compatibility rules; its shopping list prints, downloads as CSV and loads into a POS cart that the cashier reviews (the AI writes nothing). The business assistant uses the same plan feature as the other assistants (`ai.assistants`), and each of its read-only tools also needs the permission and plan feature of the report it reads. "Money available after operating expenses" shows both the period's operating profit and the cash position (cash, bank and e-wallet less supplier and expense bills due within 30 days). |
+| 2026-12-06 | Milestone 10 is split: 10a customer accounts, owned aquariums (equipment, livestock, plants, water readings), share grants and shop links, feeding and maintenance reminders, notifications, and the Expo customer app for those; 10b AI identification, the care assistant and compatibility in the app, purchase history and loyalty, and the shop's view of shared aquariums in web-admin. Customers use the same `users` identity as staff (a person without a membership is just a customer); customer-owned rows are keyed by user with owner-only RLS, never by tenant. A customer links to a shop with the shop's code or QR and shares chosen aquariums read-only; the grant is revocable and every shop read is audited; linking to the shop's CRM customer needs the customer's consent. Customers' AI use goes through a linked shop whose plan has the customer-app feature, from that shop's credits with a per-customer monthly cap the shop sets; without a linked shop there is no AI; the rule-based compatibility check is free. |
 
 ## Open decisions
 
@@ -761,6 +764,65 @@ Known limits:
 - The POS draft lives in the browser tab's session storage only.
 - The Docker clock skew makes the e-journal test flaky. Restarting Docker Desktop resyncs the VM clock.
 
+## Milestone 10a: customer ecosystem core (2026-12-06)
+
+Built (ADR-036, which implements ADR-008; migrations 0035 tables and 0036 security):
+
+- **Contracts:**
+  - `customer-app.ts`: aquariums, equipment, inhabitants, water tests and maintenance; link codes (`LINK_CODE_ALPHABET`, `formatLinkCode`, `linkShopUrl`); shop links and shares; reminders with `nextReminderDue`, `zonedInstant` and `zonedDate`; notifications and push devices; the shop's views; `CUSTOMER_LIMITS`.
+  - `care.ts` now exports `combineRanges` and `SPECIES_RANGE_FACTS` (moved from `tanks/water.ts`, shared with customer aquariums).
+  - Permissions `customer_app.manage` (admin) and `customer_aquariums.read` (admin, branch manager, technician); errors `shop_code_invalid`, `shop_already_linked`, `link_not_active`, `customer_limit_reached`. The existing `customer_aquariums` plan feature (Professional and Business) gates the shop side.
+- **Database:**
+  - 13 tables. Customer-owned, with owner-only RLS and composite foreign keys to the aquarium and owner: `customer_aquariums`, `customer_aquarium_equipment`, `customer_aquarium_inhabitants`, `customer_water_tests`, `customer_water_readings`, `customer_maintenance_logs`, `customer_reminders`, `user_notifications`, `push_devices`. Shop side: `customer_app_settings`, `customer_shop_links`, `aquarium_share_grants`, `aquarium_share_reads` (insert-only).
+  - Functions:
+    - `app_aquarium_shared`, `app_shop_accepts_links`, `app_shop_by_link_code` and `app_my_linked_shops`.
+    - Guard triggers on links and grants: links go from active to ended only; ending one revokes its shares and, when the shop ended it, notifies the customer.
+    - The worker's `app_customer_reminders_due`, `app_customer_reminder_fire`, `app_push_device_disable` and `app_user_notifications_purge` (90 days); they refuse callers with a user context.
+    - `app_push_device_register`.
+  - `app_my_permissions` is redefined so platform support never gets `customer_aquariums.read`, and the read helpers and policies also require a real membership.
+- **API** (`apps/api/src/customer-app/`, tag `customer-app`; every route is in the OpenAPI document):
+  - `CustomerScope` (signed-in user, no tenant; `verified` for linking and sharing).
+  - `/me/aquariums`: CRUD, plus equipment, inhabitants (with `removedOn`), tests, maintenance, shares.
+  - `/me/shops`: lookup, link, unlink. Also `/me/share-access` and `/me/species`.
+  - `/me/reminders`: done marks a maintenance reminder by logging the task.
+  - `/me/notifications` (with `/read`) and `/me/push-devices`.
+  - Shop side `/customer-app/settings`, `settings/code`, `customers`, `customers/:linkId` (end a link), `aquariums/:id` (a read that writes the access log and an audit row).
+  - `searchPublishedSpecies` extracted from `knowledge/species.ts` for the app's species search.
+- **Worker:** `reminders.ts` fires due reminders every `REMINDER_INTERVAL_MS` (60 s) into notifications and, with `PUSH_PROVIDER=expo`, Expo push (chunks of 100, `EXPO_ACCESS_TOKEN` optional; `DeviceNotRegistered` disables the device). It also purges old notifications.
+- **Customer app** (`apps/mobile-customer`, Expo SDK 58.1, React Native 0.88, expo-router):
+  - Accounts: sign-in and registration. Accounts with MFA are told to use the web.
+  - Aquariums: list and detail, with water ranges and evaluations, livestock and plants (species search), equipment, recent tests and maintenance, and shares. Forms for new and edit, water test, maintenance, equipment and livestock; delete.
+  - Shops: share with a linked shop; link a shop by typed code, QR scan (expo-camera) or the `abos-customer://link-shop?code=…` app link; the access log.
+  - Reminders: list, new, done, pause and delete.
+  - Inbox with unread count and mark read.
+  - Account: email confirmation status and resend, push registration, sign out.
+  - The refresh token is kept in SecureStore. A tapped notification opens its aquarium.
+  - Pure helpers in `src/lib/client.ts` and `forms.ts`, with vitest tests.
+- **Web-admin:** Settings → Customer app (`/settings/customer-app`): the code and its QR code, create or replace the code, linked customers with their shared aquariums, end a link.
+- **Configuration:** `PUSH_PROVIDER` and `EXPO_ACCESS_TOKEN` in `.env.example`. The app reads `EXPO_PUBLIC_API_URL`.
+
+Checked:
+
+- `pnpm test`: 428 of 430 pass (bridge 5, ai-sdk 11, contracts 20, security 4, mobile-customer 7, database 33, API 330 of 332, worker 18). The two failures are the known clock-skew tests (`pos-offline` e-journal and `care` "counts deaths since the start…"). They also fail when run alone, with the Docker clock 1.2 s behind Windows. The worker suite was run on its own because the recursive run stops at the API package.
+- New tests:
+  - `packages/contracts/test/customer-app.test.ts` (8): reminder times across daylight-saving changes and in Tokyo, request rules, link codes.
+  - `packages/database/test/rls.test.ts` "customer-owned aquariums": owner only; nobody files rows under another person's aquarium; a shop reads only through an active share and never writes; platform support with a live grant sees nothing; ending a link revokes the share.
+  - `apps/api/test/customer-app.test.ts` (12).
+  - `apps/worker/test/reminders.test.ts` (6).
+  - `apps/mobile-customer/test/lib.test.ts` (7).
+- `pnpm typecheck` (mobile included), `pnpm depcheck` (no violations, with the new `customer-app-stands-apart` and `nothing-depends-on-customer-app` rules), `pnpm --filter @abos/web-admin build` and `pnpm --filter @abos/mobile-customer bundle:check` (Android bundle exported) pass. `expo install --check` is clean. `docs/api/openapi.json` regenerated.
+- The app was not run on a phone or emulator, and the web page was not driven in a browser.
+
+Known limits:
+
+- Push has not been sent for real: it needs an EAS project id in `app.json` (`extra.eas.projectId`), a development or store build, and `PUSH_PROVIDER=expo` on the worker.
+- The app has no two-step sign-in (MFA accounts are sent to the web), no password reset screen (use the web), no date or time pickers (typed YYYY-MM-DD and HH:MM), no offline capture and no tab icons.
+- No account deletion or data export yet.
+- The shop's web view of a shared aquarium, the CRM link with consent, purchase history, loyalty and AI in the app are 10b.
+- Reminders fire within the worker's interval. A reminder missed while the worker was down fires once and moves to the next time.
+- The dev database got the 0036 changes made during the session by hand (`psql`). A fresh `pnpm db:reset --yes` applies the final file.
+- The Docker clock skew makes two older tests fail; restarting Docker Desktop resyncs the VM clock.
+
 ## Environment facts (checked 2026-12-04)
 
 - To run: see "Commands" in [../CLAUDE.md](../CLAUDE.md). Docker Desktop must be running.
@@ -788,3 +850,4 @@ Known limits:
 | 2026-12-05 | Milestone 8b AI identification (up to 4 photos, no video; 90-day photo retention, copy into batch on request; unpublished species marked; recorded plus live evaluation tiers) | Code above, 374 tests pass; commit "Milestone 8b: AI identification" |
 | 2026-12-05 | Milestone 9a care and health assistants (Milestone 9 split 9a/9b; staff only in web-admin; threads deleted after 180 days; health may propose an observation, never a treatment) | Code above, 387 tests pass; commit "Milestone 9a: care and health assistants" |
 | 2026-12-06 | Milestone 9b aquarium consultant and business assistant (shopping list to print, CSV and POS draft; carried species only; ai.assistants plus per-tool permissions; operating profit and cash after bills side by side) | Code above, 394 of 396 tests pass (2 timing flakes, see known limits); commit "Milestone 9b: aquarium consultant and business assistant" |
+| 2026-12-06 | Milestone 10a customer ecosystem core (Milestone 10 split 10a/10b; customers in `users`; link code or QR, read-only revocable shares with an access log; customer AI later through a linked shop) | Code above, 428 of 430 tests pass (2 clock-skew flakes, see known limits); commit "Milestone 10a: customer ecosystem core" |
