@@ -2,15 +2,17 @@ import { hostname } from 'node:os';
 import { createDatabase } from '@abos/database';
 import mqtt from 'mqtt';
 import { loadGatewayConfig } from './config.js';
+import { expireCommands, publishPending } from './commands.js';
 import { createHookServer } from './hooks.js';
 import { handleMessage } from './ingest.js';
 
 /**
  * The ABOS device gateway (ADR-002, ADR-041): answers EMQX's login and topic checks, and reads every
- * device's telemetry and status messages from a shared subscription into the database.
+ * device's telemetry, status and command answers from a shared subscription into the database, and
+ * publishes pending device commands (Milestone 12b, ADR-042).
  */
 const config = loadGatewayConfig();
-const { db, close } = createDatabase(config.DATABASE_URL, { max: 8 });
+const { db, close, listen } = createDatabase(config.DATABASE_URL, { max: 8 });
 const log = (m: string) => console.log(`[gateway] ${m}`);
 
 const hooks = createHookServer({
@@ -36,10 +38,15 @@ const client = mqtt.connect(config.MQTT_URL, {
 client.on('connect', () => {
   const group = `$share/${config.MQTT_SHARE_GROUP}`;
   client.subscribe(
-    [`${group}/abos/+/devices/+/telemetry`, `${group}/abos/+/devices/+/status`],
+    [
+      `${group}/abos/+/devices/+/telemetry`,
+      `${group}/abos/+/devices/+/status`,
+      `${group}/abos/+/devices/+/commands/ack`,
+    ],
     { qos: 1 },
     (err) => (err ? log(`Subscribe failed: ${err.message}`) : log(`Connected to ${config.MQTT_URL}.`)),
   );
+  void sendCommands();
 });
 // A refused login (for example while EMQX cannot reach the hook server yet) ends mqtt.js's own retries.
 let retry: NodeJS.Timeout | undefined;
@@ -56,7 +63,10 @@ client.on('offline', () => log('MQTT offline; retrying.'));
 client.on('message', (topic, payload) => {
   handleMessage(db, topic, payload)
     .then((outcome) => {
-      if (outcome.kind === 'refused') log(`Refused a message on ${topic.slice(0, 200)}: ${outcome.reason}.`);
+      if (outcome.kind === 'ack')
+        log(`Device ${outcome.deviceId}: command ${outcome.commandId} ${outcome.status}.`);
+      else if (outcome.kind === 'refused')
+        log(`Refused a message on ${topic.slice(0, 200)}: ${outcome.reason}.`);
       else if (outcome.kind === 'telemetry' && outcome.rejected.length > 0)
         log(
           `Device ${outcome.deviceId}: ${outcome.accepted} stored, refused ${outcome.rejected
@@ -69,8 +79,42 @@ client.on('message', (topic, payload) => {
     );
 });
 
+// Commands: woken by NOTIFY device_commands, with a poll as a safety net; one run at a time.
+let sending: Promise<void> | undefined;
+let again = false;
+function sendCommands(): Promise<void> {
+  if (sending) {
+    again = true;
+    return sending;
+  }
+  sending = (async () => {
+    do {
+      again = false;
+      try {
+        const n = await publishPending(db, client, log);
+        if (n > 0) log(`Published ${n} command${n === 1 ? '' : 's'}.`);
+      } catch (err) {
+        log(`Publishing commands failed: ${err instanceof Error ? err.message : err}`);
+      }
+    } while (again);
+    sending = undefined;
+  })();
+  return sending;
+}
+listen('device_commands', () => void sendCommands()).catch((err: unknown) =>
+  log(`LISTEN failed (polling only): ${err instanceof Error ? err.message : err}`),
+);
+const poll = setInterval(() => void sendCommands(), 2000);
+const expiry = setInterval(() => {
+  expireCommands(db)
+    .then((n) => n > 0 && log(`Expired or failed ${n} unanswered command${n === 1 ? '' : 's'}.`))
+    .catch((err: unknown) => log(`Command expiry failed: ${err instanceof Error ? err.message : err}`));
+}, 10_000);
+
 async function shutdown() {
   clearTimeout(retry);
+  clearInterval(poll);
+  clearInterval(expiry);
   client.end();
   hooks.close();
   await close();

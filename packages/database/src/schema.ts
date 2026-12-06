@@ -6744,6 +6744,9 @@ export const devices = pgTable(
     lastFaultReason: text('last_fault_reason'),
     lastFaultMetric: text('last_fault_metric'),
     lastFaultAt: timestamp('last_fault_at', { withTimezone: true }),
+    /** The schedule configuration version the device acknowledged or reports running (Milestone 12b). */
+    configAppliedVersion: integer('config_applied_version'),
+    configAppliedAt: timestamp('config_applied_at', { withTimezone: true }),
     createdBy: userRef('created_by'),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
@@ -7006,5 +7009,216 @@ export const deviceAlerts = pgTable(
         and (${t.status} <> 'resolved' or ${t.resolutionNote} is not null)
         and (${t.status} = 'open' or ${t.acknowledgedAt} is not null or ${t.status} = 'resolved')`,
     ),
+  ],
+);
+
+// Equipment control (Milestone 12b, ADR-042) -------------------------------------------------------
+// Commands are created, delivered, acknowledged and expired only by the definer functions in
+// migration 0048; limits in CHECK constraints are the hard limits in packages/contracts/src/iot-control.ts.
+
+/** A light, feeder or pump a device controls, with its safety limits and its last reported state. */
+export const deviceOutputs = pgTable(
+  'device_outputs',
+  {
+    id: id(),
+    tenantId: tenantRef(),
+    deviceId: uuid('device_id').notNull(),
+    key: text('key').notNull(),
+    kind: text('kind').notNull(),
+    name: text('name').notNull(),
+    status: text('status').notNull().default('active'),
+    maxBrightness: integer('max_brightness'),
+    maxPortions: integer('max_portions'),
+    dailyPortions: integer('daily_portions'),
+    minSwitchSeconds: integer('min_switch_seconds'),
+    stateOn: boolean('state_on'),
+    stateBrightness: integer('state_brightness'),
+    override: boolean('override').notNull().default(false),
+    stateAt: timestamp('state_at', { withTimezone: true }),
+    createdBy: userRef('created_by'),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [
+    unique('device_outputs_tenant_id_key').on(t.tenantId, t.id),
+    uniqueIndex('device_outputs_key_key')
+      .on(t.deviceId, t.key)
+      .where(sql`${t.status} = 'active'`),
+    foreignKey({
+      name: 'device_outputs_device_fk',
+      columns: [t.tenantId, t.deviceId],
+      foreignColumns: [devices.tenantId, devices.id],
+    }),
+    check('device_outputs_kind_check', sql`${t.kind} in ('light','feeder','pump')`),
+    check('device_outputs_status_check', sql`${t.status} in ('active','removed')`),
+    check('device_outputs_key_check', sql`${t.key} ~ '^[a-z0-9_-]{1,32}$'`),
+    check(
+      'device_outputs_limits_check',
+      sql`case ${t.kind}
+        when 'light' then ${t.maxBrightness} between 1 and 100
+          and ${t.maxPortions} is null and ${t.dailyPortions} is null and ${t.minSwitchSeconds} is null
+        when 'feeder' then ${t.maxPortions} between 1 and 10 and ${t.dailyPortions} between 1 and 20
+          and ${t.maxPortions} <= ${t.dailyPortions} and ${t.maxBrightness} is null and ${t.minSwitchSeconds} is null
+        else ${t.minSwitchSeconds} between 30 and 3600
+          and ${t.maxBrightness} is null and ${t.maxPortions} is null and ${t.dailyPortions} is null end`,
+    ),
+    check(
+      'device_outputs_state_check',
+      sql`${t.stateBrightness} is null or ${t.stateBrightness} between 0 and 100`,
+    ),
+  ],
+);
+
+/** Schedules sent to a device, one insert-only row per version; the device runs them itself. */
+export const deviceConfigs = pgTable(
+  'device_configs',
+  {
+    id: id(),
+    tenantId: tenantRef(),
+    deviceId: uuid('device_id').notNull(),
+    version: integer('version').notNull(),
+    timezone: text('timezone').notNull(),
+    /** {lights: [{outputId, output, on, off, brightness}], feedings: [{outputId, output, at, portions}]} */
+    schedules: jsonb('schedules').notNull(),
+    commandId: uuid('command_id'),
+    createdBy: userRef('created_by'),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    unique('device_configs_tenant_id_key').on(t.tenantId, t.id),
+    unique('device_configs_version_key').on(t.deviceId, t.version),
+    foreignKey({
+      name: 'device_configs_device_fk',
+      columns: [t.tenantId, t.deviceId],
+      foreignColumns: [devices.tenantId, devices.id],
+    }),
+    check('device_configs_version_check', sql`${t.version} >= 1`),
+  ],
+);
+
+/** A command to a device: who or what asked, the delivery and the device's answer. */
+export const deviceCommands = pgTable(
+  'device_commands',
+  {
+    id: id(),
+    tenantId: tenantRef(),
+    deviceId: uuid('device_id').notNull(),
+    outputId: uuid('output_id'),
+    kind: text('kind').notNull(),
+    params: jsonb('params').notNull(),
+    source: text('source').notNull(),
+    ruleId: uuid('rule_id'),
+    alertId: uuid('alert_id'),
+    requestedBy: userRef('requested_by'),
+    status: text('status').notNull().default('pending'),
+    reason: text('reason'),
+    result: jsonb('result'),
+    expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
+    sentAt: timestamp('sent_at', { withTimezone: true }),
+    finishedAt: timestamp('finished_at', { withTimezone: true }),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    unique('device_commands_tenant_id_key').on(t.tenantId, t.id),
+    index('device_commands_device_idx').on(t.tenantId, t.deviceId, t.createdAt),
+    index('device_commands_output_idx').on(t.outputId, t.createdAt),
+    index('device_commands_open_idx')
+      .on(t.createdAt)
+      .where(sql`${t.status} in ('pending','sent')`),
+    foreignKey({
+      name: 'device_commands_device_fk',
+      columns: [t.tenantId, t.deviceId],
+      foreignColumns: [devices.tenantId, devices.id],
+    }),
+    foreignKey({
+      name: 'device_commands_output_fk',
+      columns: [t.tenantId, t.outputId],
+      foreignColumns: [deviceOutputs.tenantId, deviceOutputs.id],
+    }),
+    foreignKey({
+      name: 'device_commands_alert_fk',
+      columns: [t.tenantId, t.alertId],
+      foreignColumns: [deviceAlerts.tenantId, deviceAlerts.id],
+    }),
+    check(
+      'device_commands_kind_check',
+      sql`${t.kind} in ('light.set','feeder.dispense','pump.set','config.apply')`,
+    ),
+    check('device_commands_shape_check', sql`(${t.kind} = 'config.apply') = (${t.outputId} is null)`),
+    check('device_commands_source_check', sql`${t.source} in ('person','automation')`),
+    check(
+      'device_commands_status_check',
+      sql`${t.status} in ('pending','sent','acknowledged','rejected','failed','expired')`,
+    ),
+    check('device_commands_who_check', sql`(${t.source} = 'automation') = (${t.ruleId} is not null)`),
+  ],
+);
+
+/** A person's choice that a confirmed alert on a tank acts on equipment (12b: leak → pumps off). */
+export const automationRules = pgTable(
+  'automation_rules',
+  {
+    id: id(),
+    tenantId: tenantRef(),
+    tankId: uuid('tank_id').notNull(),
+    kind: text('kind').notNull(),
+    enabled: boolean('enabled').notNull(),
+    updatedBy: userRef('updated_by'),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [
+    unique('automation_rules_tenant_id_key').on(t.tenantId, t.id),
+    unique('automation_rules_tank_kind_key').on(t.tankId, t.kind),
+    foreignKey({
+      name: 'automation_rules_tank_fk',
+      columns: [t.tenantId, t.tankId],
+      foreignColumns: [tanks.tenantId, tanks.id],
+    }),
+    check('automation_rules_kind_check', sql`${t.kind} in ('leak_pumps_off')`),
+  ],
+);
+
+/** The firmware version a business approves for a device manufacturer and model. */
+export const firmwareApprovals = pgTable(
+  'firmware_approvals',
+  {
+    id: id(),
+    tenantId: tenantRef(),
+    manufacturer: text('manufacturer').notNull(),
+    model: text('model').notNull(),
+    version: text('version').notNull(),
+    note: text('note'),
+    approvedBy: userRef('approved_by'),
+    approvedAt: timestamp('approved_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    unique('firmware_approvals_tenant_id_key').on(t.tenantId, t.id),
+    uniqueIndex('firmware_approvals_model_key').on(
+      t.tenantId,
+      sql`lower(${t.manufacturer})`,
+      sql`lower(${t.model})`,
+    ),
+  ],
+);
+
+/** Every firmware version a device reported, in order (insert-only). */
+export const deviceFirmware = pgTable(
+  'device_firmware',
+  {
+    id: id(),
+    tenantId: tenantRef(),
+    deviceId: uuid('device_id').notNull(),
+    version: text('version').notNull(),
+    reportedAt: timestamp('reported_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    unique('device_firmware_tenant_id_key').on(t.tenantId, t.id),
+    index('device_firmware_device_idx').on(t.deviceId, t.reportedAt),
+    foreignKey({
+      name: 'device_firmware_device_fk',
+      columns: [t.tenantId, t.deviceId],
+      foreignColumns: [devices.tenantId, devices.id],
+    }),
   ],
 );

@@ -344,6 +344,26 @@ export interface EventPayloads {
     confirmation: string;
     readings: number;
     unverifiedSensor: boolean;
+    /** Switch-off commands the tank's leak rule sent (Milestone 12b; absent before migration 0048). */
+    pumpsOff?: number;
+  };
+  /**
+   * An automatic command was refused by the device, got no answer, or was never delivered (Milestone 12b,
+   * ADR-042). Written by app_device_command_failed in migration 0048, one per person who handles alerts.
+   */
+  'device_command.failed': {
+    commandId: string;
+    alertId: string | null;
+    email: string;
+    name: string;
+    shopName: string;
+    tankCode: string | null;
+    deviceId: string;
+    deviceName: string;
+    outputName: string | null;
+    kind: string;
+    status: 'rejected' | 'failed' | 'expired';
+    reason: string | null;
   };
 }
 

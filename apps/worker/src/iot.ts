@@ -1,3 +1,4 @@
+import { COMMAND_ACK_SECONDS } from '@abos/contracts';
 import type { Database } from '@abos/database';
 import { sql } from 'drizzle-orm';
 
@@ -28,4 +29,16 @@ export async function telemetryHousekeepingOnce(
     sql`select app_telemetry_retention(${rawDays}, ${hourlyDays}) as n`,
   );
   return { created: Number(created[0]?.n ?? 0), removed: Number(removed[0]?.n ?? 0) };
+}
+
+/**
+ * Device commands (Milestone 12b, ADR-042): fails sent commands with no answer within
+ * COMMAND_ACK_SECONDS and expires ones never delivered. The device gateway runs the same every
+ * 10 seconds; this keeps HTTP-only installations (no gateway) right. Returns how many it closed.
+ */
+export async function expireCommandsOnce(db: Database): Promise<number> {
+  const rows = await db.execute<{ n: number }>(
+    sql`select app_device_commands_expire(${COMMAND_ACK_SECONDS}) as n`,
+  );
+  return Number(rows[0]?.n ?? 0);
 }

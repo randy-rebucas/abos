@@ -235,9 +235,47 @@ export function emailFor(event: DomainEventJob, config: WorkerConfig): Email | n
     }
     case 'device_alert.opened':
       return deviceAlertEmail(event.payload, web);
+    case 'device_command.failed':
+      return commandFailedEmail(event.payload, web);
     default:
       return null;
   }
+}
+
+const COMMAND_FAILURES: Record<string, string> = {
+  no_ack: 'the device did not answer',
+  expired: 'it could not be delivered before it expired',
+};
+
+/**
+ * An automatic command (the leak rule) that did not take effect (Milestone 12b, ADR-042): the device
+ * refused it, did not answer, or never received it. Sent to each person who handles alerts at the branch.
+ */
+function commandFailedEmail(p: Record<string, unknown>, web: string): Email | null {
+  const email = typeof p.email === 'string' ? p.email : null;
+  if (!email) return null;
+  const tank = typeof p.tankCode === 'string' ? `tank ${p.tankCode}` : 'a tank';
+  const device = typeof p.deviceName === 'string' ? p.deviceName : 'a device';
+  const output = typeof p.outputName === 'string' ? p.outputName : 'an output';
+  const reason =
+    typeof p.reason === 'string' ? (COMMAND_FAILURES[p.reason] ?? `the device said: ${p.reason}`) : null;
+  const why =
+    p.status === 'rejected'
+      ? `the device refused it${reason && p.reason ? ` (${String(p.reason)})` : ''}`
+      : (reason ?? 'it did not complete');
+  return render(
+    email,
+    `Automatic switch-off failed: ${output} on ${tank}`,
+    `Hello ${String(p.name ?? '')},`,
+    [
+      `The leak rule at ${String(p.shopName ?? '')} tried to switch off ${output} on ${device} (${tank}), but ${why}.`,
+      'Treat the pump as still running: switch it off at the tank if it is safe to do so.',
+    ],
+    {
+      label: p.alertId ? 'Open the alert' : 'Open the device',
+      url: p.alertId ? `${web}/devices/alerts/${String(p.alertId)}` : `${web}/devices/${String(p.deviceId)}`,
+    },
+  );
 }
 
 /** A confirmed device alert (Milestone 12a, ADR-041), to each person who handles alerts at the branch. */
@@ -272,6 +310,11 @@ function deviceAlertEmail(p: Record<string, unknown>, web: string): Email | null
       greeting,
       [
         `${device} reports a leak at ${tank} (${shop}), confirmed by: ${confirmed}.`,
+        ...(typeof p.pumpsOff === 'number' && p.pumpsOff > 0
+          ? [
+              `The tank's leak rule sent a switch-off to ${p.pumpsOff} pump${p.pumpsOff === 1 ? '' : 's'}. The device page shows whether each one answered; switch them back on yourself once the tank is safe.`,
+            ]
+          : []),
         'Check the tank and its equipment now, then record what you did on the alert.',
       ],
       action,

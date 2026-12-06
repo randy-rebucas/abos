@@ -4,9 +4,13 @@ import { sql } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { loadWorkerConfig } from '../src/config.js';
 import { emailFor } from '../src/emails.js';
-import { checkFreshnessOnce, telemetryHousekeepingOnce } from '../src/iot.js';
+import { checkFreshnessOnce, expireCommandsOnce, telemetryHousekeepingOnce } from '../src/iot.js';
 
-/** Milestone 12a: "no data" alerts for quiet devices, telemetry partitions and retention, alert emails. */
+/**
+ * Milestone 12a: "no data" alerts for quiet devices, telemetry partitions and retention, alert emails.
+ * Milestone 12b: unanswered commands, the leak rule's switch-off in the leak email, and the email when an
+ * automatic switch-off fails.
+ */
 let app: DatabaseHandle;
 let owner: DatabaseHandle;
 let tenant: string;
@@ -121,6 +125,74 @@ describe('device freshness', () => {
       config,
     )!;
     expect(leak.subject).toBe('Leak detected at tank D-4');
+    expect(leak.text).not.toContain('switch-off');
+    const leakOff = emailFor(
+      {
+        id: '3',
+        tenantId: tenant,
+        type: 'device_alert.opened',
+        payload: { ...base, kind: 'leak', metric: 'leak', direction: 'high', pumpsOff: 2 },
+      },
+      config,
+    )!;
+    expect(leakOff.text).toContain('sent a switch-off to 2 pumps');
+    const failed = emailFor(
+      {
+        id: '4',
+        tenantId: tenant,
+        type: 'device_command.failed',
+        payload: {
+          commandId: 'c1',
+          alertId: 'a1',
+          email: 'staff@example.test',
+          name: 'Staff',
+          shopName: 'Reef Corner',
+          tankCode: 'D-4',
+          deviceId: 'd1',
+          deviceName: 'Controller',
+          outputName: 'Return pump',
+          kind: 'pump.set',
+          status: 'failed',
+          reason: 'no_ack',
+        },
+      },
+      config,
+    )!;
+    expect(failed.to).toBe('staff@example.test');
+    expect(failed.subject).toBe('Automatic switch-off failed: Return pump on tank D-4');
+    expect(failed.text).toContain('but the device did not answer');
+    expect(failed.text).toContain('Treat the pump as still running');
+  });
+});
+
+describe('device commands', () => {
+  it('fails sent commands with no answer and expires ones never sent', async () => {
+    await owner.db.execute(sql`update devices set kind = 'controller' where id = ${device}`);
+    const output = (
+      await owner.db.execute<{ id: string }>(sql`
+        insert into device_outputs (tenant_id, device_id, key, kind, name, max_brightness)
+        values (${tenant}, ${device}, 'light1', 'light', 'Light', 100) returning id`)
+    )[0]!.id;
+    const insert = (status: string, sentAgo: string | null, expiresIn: string) =>
+      owner.db
+        .execute<{ id: string }>(
+          sql`
+          insert into device_commands (tenant_id, device_id, output_id, kind, params, source, status, sent_at, expires_at)
+          values (${tenant}, ${device}, ${output}, 'light.set', '{"on": true}', 'person', ${status},
+            ${sentAgo === null ? null : sql`now() - ${sentAgo}::interval`}, now() + ${expiresIn}::interval)
+          returning id`,
+        )
+        .then((r) => r[0]!.id);
+    const unanswered = await insert('sent', '2 minutes', '1 minute');
+    const waiting = await insert('sent', '5 seconds', '2 minutes');
+    const lost = await insert('pending', null, '-1 second');
+    expect(await expireCommandsOnce(app.db)).toBeGreaterThanOrEqual(2);
+    const rows = await owner.db.execute<{ id: string; status: string; reason: string | null }>(sql`
+      select id, status, reason from device_commands where device_id = ${device}`);
+    const by = new Map(rows.map((r) => [r.id, [r.status, r.reason]]));
+    expect(by.get(unanswered)).toEqual(['failed', 'no_ack']);
+    expect(by.get(waiting)).toEqual(['sent', null]);
+    expect(by.get(lost)).toEqual(['expired', 'not_sent']);
   });
 });
 

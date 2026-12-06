@@ -4,6 +4,7 @@ import {
   DEVICE_KINDS,
   DEVICE_STATUSES,
   DEVICE_TRANSPORTS,
+  FIRMWARE_STATUSES,
   type CalibrationView,
   type Device,
   type IssuedCredential,
@@ -16,6 +17,7 @@ import { Copy } from 'lucide-react';
 import Link from 'next/link';
 import { useParams } from 'next/navigation';
 import { type FormEvent, type ReactNode, useState } from 'react';
+import { CommandLog, DeviceOutputs, DeviceSchedule } from '@/components/device-control';
 import { DeviceState } from '@/components/device-state';
 import { StatusBadge } from '@/components/status-badge';
 import { TelemetryChart } from '@/components/telemetry-chart';
@@ -110,7 +112,7 @@ function DeviceView({ device: d }: { device: Device }) {
                 ],
                 ['Sends by', DEVICE_TRANSPORTS[d.transport]],
                 ['"No data" after', `${d.staleAfterMinutes} minutes`],
-                ['Firmware', d.firmwareVersion ?? '—'],
+                ['Firmware', <Firmware key="f" device={d} />],
                 ['Manufacturer and model', [d.manufacturer, d.model].filter(Boolean).join(' ') || '—'],
                 ['Serial number', d.serialNumber ?? '—'],
               ]}
@@ -128,6 +130,10 @@ function DeviceView({ device: d }: { device: Device }) {
 
         <LatestReadings device={d} />
 
+        {!retired && <DeviceOutputs device={d} />}
+        {!retired && <DeviceSchedule device={d} />}
+        <CommandLog device={d} />
+
         <Card title="Readings over time">
           <TelemetryChart deviceId={d.id} metrics={metrics} />
         </Card>
@@ -137,6 +143,19 @@ function DeviceView({ device: d }: { device: Device }) {
         <Calibrations device={d} />
       </div>
     </>
+  );
+}
+
+/** The reported version against the approved one for its model (Settings › Firmware). */
+function Firmware({ device: d }: { device: Device }) {
+  const f = d.firmware;
+  const tone = { approved: 'success', differs: 'warn', no_approval: 'neutral', unknown: 'neutral' } as const;
+  return (
+    <span className="flex flex-wrap items-center gap-2">
+      <span>{f.reported ?? '—'}</span>
+      {f.status !== 'unknown' && <Badge tone={tone[f.status]}>{FIRMWARE_STATUSES[f.status]}</Badge>}
+      {f.status === 'differs' && f.approved && <span className="text-ink-muted">approved: {f.approved}</span>}
+    </span>
   );
 }
 

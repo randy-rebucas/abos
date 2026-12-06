@@ -1,6 +1,6 @@
 # IoT and POS hardware
 
-IoT is built in Phase 6 and the POS hardware foundation in Phase 2 (spec §18). Sensing (devices, credentials, telemetry, calibration, confirmed alerts) was built in Milestone 12a (ADR-041); commands and automation are Milestone 12b.
+IoT is built in Phase 6 and the POS hardware foundation in Phase 2 (spec §18). Sensing (devices, credentials, telemetry, calibration, confirmed alerts) was built in Milestone 12a (ADR-041); commands, schedules, the leak rule and firmware versions in Milestone 12b (ADR-042).
 
 ## 1. Aquarium devices
 
@@ -40,12 +40,14 @@ flowchart LR
 ### Alerts never fire on one reading
 A threshold alert needs a breach confirmed by N consecutive readings (default 3), or by a second sensor on the tank within 15 minutes, or by a person's water test within 120 minutes (spec §12; per-tenant settings). Only fresh readings count: under an hour old and the sensor's newest. The tank's effective thresholds for water metrics are the same as for water tests (species ∩ published water profile, or the tank's override; ADR-030); water level, flow and pump power use per-tank equipment limits. Without a range there is no alert. A cleared alert still waits for a person to resolve it with what was done.
 
-### Commands (Milestone 12b)
-- A command (light schedule, feeder trigger, pump state) is created through the API by a person with `iot.command.send` for that device. AI cannot create commands (spec §13).
-- Each device type declares safe limits (for example heater set point 18–32 °C). Commands outside them are refused in the API, and devices are expected to enforce their own limits too.
-- Commands carry an idempotency key and an expiry, wait for an acknowledgment, and are marked `failed` when none arrives.
-- Every device keeps a manual override: a local switch wins over the cloud, and the device reports the override.
-- Automatic rules that act on equipment (for example a pump turning off when a leak is detected) are configured explicitly by a person, show in the device's settings, and are logged.
+### Commands (Milestone 12b, ADR-042)
+- A controller device has **outputs**: lights (on/off, brightness), feeders (dispense portions) and pumps (on/off). Heaters are monitored only. Each output has safety limits inside hard limits: a light's highest brightness, a feeder's portions per feeding and per day (scheduled feedings included), a pump's least time between switches. The database refuses any command outside them, whoever sends it.
+- A person sends a command through the API with `iot.command.send` and an idempotency key. AI cannot create commands or rules (spec §13).
+- MQTT devices receive commands on `…/commands` from the gateway and answer on `…/commands/ack`; HTTP devices poll `GET /devices/:id/commands/pending` and answer `POST /devices/:id/commands/:commandId/ack`. A command with no answer within 30 seconds is marked `failed`; one never collected expires. A newer command for the same output replaces an unsent one.
+- A local switch wins over the cloud: while the device reports an override for an output, ABOS sends no person's command to it.
+- **Schedules** (light times, feedings) are sent as a versioned configuration and run on the device, so they continue without a connection. The device acknowledges each version; screens show the version it runs.
+- The one **automatic action** is a confirmed leak switching off the tank's pumps, when a person has turned the leak rule on for that tank. If the switch-off fails, the people who handle alerts are emailed. Nothing is switched on automatically.
+- **Firmware:** the version each device reports is kept as history and compared with the version approved for its manufacturer and model. ABOS does not install firmware.
 
 ## 2. POS hardware
 

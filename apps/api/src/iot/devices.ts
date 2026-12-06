@@ -54,6 +54,7 @@ import {
   summary,
   type SummaryRow,
 } from './common.js';
+import { firmwareOf, outputsOf } from './control.js';
 
 /**
  * Devices (spec §3.13; Milestone 12a, ADR-041): registration, credentials, the tank a device is on,
@@ -461,6 +462,8 @@ export class DevicesService {
         mqttUrl: this.config.MQTT_PUBLIC_URL ?? null,
         telemetryTopic: deviceTopic(ctx.tenantId, id, 'telemetry'),
         statusTopic: deviceTopic(ctx.tenantId, id, 'status'),
+        commandsTopic: deviceTopic(ctx.tenantId, id, 'commands'),
+        ackTopic: deviceTopic(ctx.tenantId, id, 'commands/ack'),
         httpUrl: `${api}/devices/${id}/telemetry`,
       },
       assignments: assignments.map((a) => ({
@@ -469,6 +472,8 @@ export class DevicesService {
         to: a.to_at ? iso(a.to_at) : null,
         byName: a.by_name,
       })),
+      outputs: await outputsOf(tx, ctx, id),
+      firmware: await firmwareOf(tx, ctx, id),
       createdAt: iso(r.created_at),
       updatedAt: iso(r.updated_at),
     };

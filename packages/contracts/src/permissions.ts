@@ -231,6 +231,11 @@ export const PERMISSIONS = {
       'Register devices, issue and revoke their credentials, place them on tanks, and set sensor limits and alert settings',
   },
   'iot.calibrate': { module: 'iot', description: 'Record sensor calibrations' },
+  'iot.command.send': {
+    module: 'iot',
+    description:
+      'Switch lights and pumps, run feeders and change their schedules, within each output’s safety limits',
+  },
   'iot.alerts.manage': {
     module: 'iot',
     description: 'Acknowledge and resolve device alerts with the action taken; receives alert emails',
@@ -327,6 +332,7 @@ export const SYSTEM_ROLES = {
       'iot.read',
       'iot.manage',
       'iot.calibrate',
+      'iot.command.send',
       'iot.alerts.manage',
     ],
   },
@@ -372,6 +378,7 @@ export const SYSTEM_ROLES = {
       'breeding.read',
       'iot.read',
       'iot.calibrate',
+      'iot.command.send',
       'iot.alerts.manage',
     ],
   },
@@ -420,6 +427,7 @@ export const SYSTEM_ROLES = {
       'knowledge.documents.manage',
       'iot.read',
       'iot.calibrate',
+      'iot.command.send',
       'iot.alerts.manage',
     ],
   },
@@ -441,6 +449,7 @@ export const SYSTEM_ROLES = {
       'services.perform',
       'iot.read',
       'iot.calibrate',
+      'iot.command.send',
     ],
   },
   breeder: {

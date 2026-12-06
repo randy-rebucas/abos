@@ -3434,6 +3434,113 @@ ROUTES.push(
     body: c.updateIotSettingsRequest,
     response: c.iotSettings,
   }),
+  // Equipment control (Milestone 12b, ADR-042)
+  iot(
+    'post',
+    '/devices/{id}/outputs',
+    'Add a light, feeder or pump the device controls, with its safety limits',
+    {
+      permission: 'iot.manage',
+      body: c.createOutputRequest,
+      response: c.deviceOutput,
+    },
+  ),
+  iot(
+    'patch',
+    '/devices/{id}/outputs/{outputId}',
+    'Rename an output, change its safety limits, or remove it',
+    {
+      permission: 'iot.manage',
+      body: c.updateOutputRequest,
+      response: c.deviceOutput.nullable(),
+    },
+  ),
+  iot(
+    'post',
+    '/devices/{id}/commands',
+    "Switch a light or pump, or run a feeder, within the output's safety limits; the device must acknowledge",
+    {
+      permission: 'iot.command.send',
+      body: c.sendCommandRequest,
+      response: c.deviceCommand,
+      idempotent: true,
+    },
+  ),
+  iot('get', '/devices/{id}/commands', "A device's commands, newest first", {
+    permission: IOT_READ,
+    query: c.commandQuery,
+    response: page(c.deviceCommand),
+  }),
+  iot('get', '/device-commands/{id}', 'One command and its delivery', {
+    permission: IOT_READ,
+    response: c.deviceCommand,
+  }),
+  iot(
+    'get',
+    '/devices/{id}/config',
+    "The device's latest light and feeding schedule and the version it runs",
+    {
+      permission: IOT_READ,
+      response: c.deviceConfig,
+    },
+  ),
+  iot('put', '/devices/{id}/config', 'Save a new schedule version and send it to the device, which runs it', {
+    permission: 'iot.command.send',
+    body: c.scheduleRequest,
+    response: c.deviceConfig,
+    idempotent: true,
+  }),
+  iot('get', '/tanks/{id}/automation', "Whether a confirmed leak switches the tank's pumps off", {
+    permission: IOT_READ,
+    response: c.tankAutomation,
+  }),
+  iot('put', '/tanks/{id}/automation', 'Turn the leak rule on or off for a tank', {
+    permission: 'iot.manage',
+    body: c.setTankAutomationRequest,
+    response: c.tankAutomation,
+  }),
+  iot('get', '/iot/firmware', 'Approved firmware versions per manufacturer and model', {
+    permission: IOT_READ,
+    response: z.object({ items: z.array(c.firmwareApproval) }),
+  }),
+  iot('put', '/iot/firmware', "Set a model's approved firmware version", {
+    permission: 'iot.manage',
+    body: c.setFirmwareApprovalRequest,
+    response: z.object({ items: z.array(c.firmwareApproval) }),
+  }),
+  iot('delete', '/iot/firmware/{id}', 'Remove an approved version', {
+    permission: 'iot.manage',
+    response: z.object({ items: z.array(c.firmwareApproval) }),
+  }),
+  {
+    method: 'post',
+    path: '/devices/{id}/status',
+    summary: 'A device reports its status, output states and manual overrides over HTTP',
+    tag: 'iot',
+    auth: 'device',
+    body: c.deviceStatusMessage,
+    response: z.object({ accepted: z.boolean() }),
+    status: 200,
+  },
+  {
+    method: 'get',
+    path: '/devices/{id}/commands/pending',
+    summary: 'An HTTP device fetches its commands; each is handed out once',
+    tag: 'iot',
+    auth: 'device',
+    response: z.object({ items: z.array(c.commandMessage) }),
+    status: 200,
+  },
+  {
+    method: 'post',
+    path: '/devices/{id}/commands/{commandId}/ack',
+    summary: 'A device answers a command: done or refused, with the output state',
+    tag: 'iot',
+    auth: 'device',
+    body: c.commandAck.omit({ id: true }),
+    response: c.ackResult,
+    status: 200,
+  },
 );
 
 function queryParams(s: z.ZodType) {

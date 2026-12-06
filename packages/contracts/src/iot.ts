@@ -2,6 +2,7 @@ import { z } from 'zod';
 import { WATER_PARAMETERS, type WaterParameter, readingEvaluation } from './care.js';
 import { isoDateTime, uuid } from './common.js';
 import { isoDate } from './inventory.js';
+import { deviceFirmware, deviceOutput } from './iot-control.js';
 
 /**
  * Aquarium devices (spec §3.13, §12 "Aquarium IoT"; Milestone 12a, ADR-041). A shop registers a
@@ -257,12 +258,37 @@ export const deviceStatusMessage = z.object({
   uptimeSeconds: z.number().int().min(0).optional(),
   battery: z.number().min(0).max(100).optional(),
   ip: z.string().trim().max(45).optional(),
+  /**
+   * Each output's state as the device sees it (Milestone 12b). `override: true` means a switch at the
+   * device is in control; ABOS then sends no person's command to that output.
+   */
+  outputs: z
+    .record(
+      z.string().regex(/^[a-z0-9_-]{1,32}$/),
+      z.object({
+        on: z.boolean().optional(),
+        brightness: z.number().int().min(0).max(100).optional(),
+        override: z.boolean().optional(),
+      }),
+    )
+    .refine((o) => Object.keys(o).length <= 16, 'At most 16 outputs')
+    .optional(),
+  /** The schedule configuration version the device is running (Milestone 12b). */
+  configVersion: z.number().int().min(0).optional(),
 });
 export type DeviceStatusMessage = z.infer<typeof deviceStatusMessage>;
 
-/** MQTT topics: a device publishes and subscribes only under its own id (spec §17). */
-export const DEVICE_TOPIC = /^abos\/([0-9a-f-]{36})\/devices\/([0-9a-f-]{36})\/(telemetry|status)$/;
-export function deviceTopic(tenantId: string, deviceId: string, kind: 'telemetry' | 'status'): string {
+/**
+ * MQTT topics a device publishes to, under its own id only (spec §17). It subscribes only to its own
+ * `…/commands` (Milestone 12b) and answers on `…/commands/ack`.
+ */
+export const DEVICE_TOPIC =
+  /^abos\/([0-9a-f-]{36})\/devices\/([0-9a-f-]{36})\/(telemetry|status|commands\/ack)$/;
+export function deviceTopic(
+  tenantId: string,
+  deviceId: string,
+  kind: 'telemetry' | 'status' | 'commands' | 'commands/ack',
+): string {
   return `abos/${tenantId}/devices/${deviceId}/${kind}`;
 }
 
@@ -403,11 +429,17 @@ export const device = deviceSummary.extend({
     mqttUrl: z.string().nullable(),
     telemetryTopic: z.string(),
     statusTopic: z.string(),
+    /** Subscribe here for commands; answer on ackTopic (Milestone 12b). */
+    commandsTopic: z.string(),
+    ackTopic: z.string(),
     httpUrl: z.string(),
   }),
   assignments: z.array(
     z.object({ tank: tankBrief, from: z.string(), to: z.string().nullable(), byName: z.string().nullable() }),
   ),
+  /** Lights, feeders and pumps the device controls (Milestone 12b). */
+  outputs: z.array(deviceOutput),
+  firmware: deviceFirmware,
   createdAt: z.string(),
   updatedAt: z.string(),
 });

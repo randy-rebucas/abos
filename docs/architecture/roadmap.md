@@ -27,7 +27,7 @@ The spec's seven phases (spec §18), split into milestones that each end in work
 | 11b | Commerce | 5 | Storefront, cart and checkout, PayMongo on the shop’s own account, pickup and delivery zones, order handling and tracking, handover at the till | M11a, D-3 |
 | 11c | Commerce: wholesale and app ordering | 5 | Wholesale ordering with price lists and credit, ordering from the customer app | M11b |
 | 12a | IoT sensing | 6 | EMQX and the device gateway, device identity and credentials, MQTT and HTTP telemetry, calibration, rollups and retention, freshness, confirmed alerts, charts | M7, D-6 |
-| 12b | IoT control | 6 | Commands with safety limits and acknowledgments, manual override reports, automation rules, remote configuration, firmware versions | M12a |
+| 12b | IoT control | 6 | Commands with safety limits and acknowledgments, manual override reports, automation rules, remote configuration, firmware versions (done) | M12a |
 | 13 | Production hardening | 7 | Load tests, security review, backups and restore drills, disaster recovery, billing validation, monitoring, docs, localization | all |
 
 Order can change: IoT (12) depends only on tanks (7) and could move earlier if a hardware partner is ready.
@@ -403,7 +403,20 @@ Decisions confirmed with the owner on 2026-12-06: D-6 EMQX, with logins and topi
 - An alert clears itself when readings return in range or data resumes, but a person still resolves it with a note.
 - Water level, flow and pump power are judged against per-tank equipment limits, because species knowledge has no range for them.
 
-## Milestone 12b: IoT control (next)
+## Milestone 12b: IoT control (done 2026-12-06)
 
-Commands with per-type safety limits, idempotency, expiry and acknowledgment; manual override reports from devices; automation rules configured by a person (for example a pump off on a confirmed leak); remote configuration; firmware versions. Open decisions to confirm first: which device types and commands come first, and whether automation rules may act without a person confirming each time.
+Built as planned; see ADR-042 and the Milestone 12b section of [../STATE.md](../STATE.md).
 
+Decisions confirmed with the owner on 2026-12-06 (D-12): lights, feeders and pumps first, heaters monitored only; the one automatic action is a confirmed leak switching the tank's pumps off; schedules run on the device as versioned configuration; firmware versions tracked against an approved version, without over-the-air updates.
+
+1. **Outputs and limits:** outputs per device with safety limits inside hard limits, checked in the database.
+2. **Commands:** permission, idempotency key, manual override, supersede, delivery over MQTT and HTTP, acknowledgment, failure and expiry.
+3. **Schedules:** versioned configuration delivered as a command; the version the device runs.
+4. **Leak rule:** per tank, off by default; pumps off on a confirmed leak; email when it fails.
+5. **Firmware:** reported history and approved versions.
+6. **Screens:** equipment controls, schedule editor, command log, approved firmware, the leak rule switch; the simulator answers commands.
+
+### What changed from this plan
+
+- Per-type limits became per-output limits inside hard limits, since two lights on one tank can need different maximums.
+- Pump interval limits apply to people only; an automatic switch-off is never held back.

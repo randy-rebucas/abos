@@ -1,4 +1,5 @@
 import {
+  commandAck,
   DEVICE_TOPIC,
   deviceStatusMessage,
   normalizeTelemetry,
@@ -19,6 +20,7 @@ export type MessageOutcome =
       rejected: { metric: string; reason: RejectReason }[];
     }
   | { kind: 'status'; deviceId: string }
+  | { kind: 'ack'; deviceId: string; commandId: string; status: string }
   | { kind: 'refused'; reason: 'topic' | 'device' | 'size' | 'invalid_message' };
 
 /**
@@ -36,7 +38,12 @@ export async function handleMessage(
 ): Promise<MessageOutcome> {
   const m = DEVICE_TOPIC.exec(topic);
   if (!m) return { kind: 'refused', reason: 'topic' };
-  const [, tenantId, deviceId, kind] = m as unknown as [string, string, string, 'telemetry' | 'status'];
+  const [, tenantId, deviceId, kind] = m as unknown as [
+    string,
+    string,
+    string,
+    'telemetry' | 'status' | 'commands/ack',
+  ];
   if (payload.length > MAX_MESSAGE_BYTES) return { kind: 'refused', reason: 'size' };
 
   return withAnonymous(db, async (tx) => {
@@ -50,6 +57,15 @@ export async function handleMessage(
       body = JSON.parse(payload.toString('utf8'));
     } catch {
       body = undefined;
+    }
+
+    if (kind === 'commands/ack') {
+      const parsed = commandAck.safeParse(body);
+      if (!parsed.success) return { kind: 'refused', reason: 'invalid_message' } as const;
+      const rows = await tx.execute<{ status: string }>(sql`
+        select app_device_command_ack(${deviceId}::uuid, ${parsed.data.id}::uuid,
+          ${JSON.stringify(parsed.data)}::jsonb) as status`);
+      return { kind: 'ack', deviceId, commandId: parsed.data.id, status: rows[0]!.status } as const;
     }
 
     if (kind === 'status') {

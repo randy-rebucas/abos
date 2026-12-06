@@ -106,6 +106,9 @@ export const ERROR_CODES = [
   'buyer_exists',
   'device_unauthorized',
   'device_not_assigned',
+  'output_overridden',
+  'safety_limit',
+  'device_offline',
   'internal_error',
 ] as const;
 

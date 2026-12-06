@@ -36,6 +36,7 @@ import { LivestockSettingsController, LivestockSettingsService } from './livesto
 import { TanksController, TanksService } from './tanks/tanks.js';
 import { WaterController, WaterService } from './tanks/water.js';
 import { DeviceAlertsController, DeviceAlertsService } from './iot/alerts.js';
+import { DeviceControlController, DeviceControlService } from './iot/control.js';
 import { DevicesController, DevicesService } from './iot/devices.js';
 import { DeviceIngestController } from './iot/ingest.js';
 import { MaintenanceController, MaintenanceService } from './tanks/maintenance.js';
@@ -203,6 +204,7 @@ class AppModule {
         DevicesController,
         DeviceIngestController,
         DeviceAlertsController,
+        DeviceControlController,
         MaintenanceController,
         WaterProfilesController,
         ObservationsController,
@@ -313,6 +315,7 @@ class AppModule {
         WaterService,
         DevicesService,
         DeviceAlertsService,
+        DeviceControlService,
         MaintenanceService,
         WaterProfilesService,
         ObservationsService,

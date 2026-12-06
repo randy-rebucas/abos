@@ -104,6 +104,9 @@ export const STATUS: Record<ErrorCode, number> = {
   buyer_exists: 409,
   device_unauthorized: 401,
   device_not_assigned: 409,
+  output_overridden: 409,
+  safety_limit: 422,
+  device_offline: 409,
   internal_error: 500,
 };
 
@@ -206,6 +209,10 @@ const DEFAULT_MESSAGES: Partial<Record<ErrorCode, string>> = {
   wholesale_unavailable: 'You are not set up to order for a business at this shop.',
   device_unauthorized: 'The device id or secret is wrong, or the device is not active.',
   device_not_assigned: 'Place the device on a tank first.',
+  output_overridden:
+    'Someone switched this output by hand at the device; ABOS does not override a local switch.',
+  safety_limit: 'Refused: this is outside the output’s safety limits.',
+  device_offline: 'The device is disabled or retired, or the business has no IoT in its plan.',
   not_found: 'Not found.',
   internal_error: 'Something went wrong.',
 };

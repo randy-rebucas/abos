@@ -4,6 +4,7 @@ import { createDatabase, type DatabaseHandle, withUser } from '@abos/database';
 import { hashToken } from '@abos/security';
 import { sql } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { expireCommands, publishPending } from '../src/commands.js';
 import { createHookServer } from '../src/hooks.js';
 import { handleMessage } from '../src/ingest.js';
 
@@ -111,6 +112,9 @@ describe('EMQX hooks', () => {
     expect(await may(`abos/${tenant}/devices/${otherDevice}/telemetry`)).toBe('deny');
     expect(await may(`abos/${otherTenant}/devices/${deviceId}/telemetry`)).toBe('deny');
     expect(await may(`abos/${tenant}/devices/${deviceId}/commands`)).toBe('deny');
+    expect(await may(`abos/${tenant}/devices/${deviceId}/commands/ack`)).toBe('allow');
+    expect(await may(`abos/${tenant}/devices/${otherDevice}/commands`, 'subscribe')).toBe('deny');
+    expect(await may(`abos/${tenant}/devices/${otherDevice}/commands/ack`)).toBe('deny');
     expect(await may('#', 'subscribe')).toBe('deny');
   });
 });
@@ -176,5 +180,90 @@ describe('messages', () => {
       kind: 'refused',
       reason: 'size',
     });
+  });
+});
+
+describe('commands (Milestone 12b)', () => {
+  const published: { topic: string; message: Record<string, unknown> }[] = [];
+  const publisher = {
+    connected: true,
+    publish(topic: string, message: string, _o: { qos: 1 }, cb: (e?: Error) => void) {
+      published.push({ topic, message: JSON.parse(message) as Record<string, unknown> });
+      cb();
+    },
+  };
+  let outputId: string;
+  let commandId: string;
+
+  beforeAll(async () => {
+    await owner.db.execute(sql`update devices set status = 'active' where id = ${deviceId}`);
+    const o = await owner.db.execute<{ id: string }>(sql`
+      insert into device_outputs (tenant_id, device_id, key, kind, name, max_brightness)
+      values (${tenant}, ${deviceId}, 'light1', 'light', 'Light', 100) returning id`);
+    outputId = o[0]!.id;
+  });
+
+  it('publishes each pending command once, to the device’s own topic', async () => {
+    const c = await owner.db.execute<{ id: string }>(sql`
+      insert into device_commands (tenant_id, device_id, output_id, kind, params, source, expires_at)
+      values (${tenant}, ${deviceId}, ${outputId}, 'light.set', '{"on": true, "brightness": 50}', 'person',
+        now() + interval '2 minutes') returning id`);
+    commandId = c[0]!.id;
+    expect(await publishPending(app.db, { ...publisher, connected: false })).toBe(0);
+    expect(await publishPending(app.db, publisher)).toBe(1);
+    expect(published).toEqual([
+      {
+        topic: `abos/${tenant}/devices/${deviceId}/commands`,
+        message: expect.objectContaining({
+          id: commandId,
+          kind: 'light.set',
+          output: 'light1',
+          params: { on: true, brightness: 50 },
+        }),
+      },
+    ]);
+    expect(await publishPending(app.db, publisher)).toBe(0);
+  });
+
+  it('stores the device’s answer from its ack topic, and only its own', async () => {
+    const topic = (d = deviceId) => `abos/${tenant}/devices/${d}/commands/ack`;
+    expect(
+      await handleMessage(
+        app.db,
+        topic(otherDevice),
+        Buffer.from(JSON.stringify({ id: commandId, result: 'done' })),
+      ),
+    ).toEqual({ kind: 'refused', reason: 'device' });
+    expect(
+      await handleMessage(app.db, topic(), Buffer.from(JSON.stringify({ id: 'x', result: 'done' }))),
+    ).toEqual({
+      kind: 'refused',
+      reason: 'invalid_message',
+    });
+    expect(
+      await handleMessage(
+        app.db,
+        topic(),
+        Buffer.from(JSON.stringify({ id: commandId, result: 'done', state: { on: true, brightness: 50 } })),
+      ),
+    ).toEqual({ kind: 'ack', deviceId, commandId, status: 'acknowledged' });
+    const rows = await owner.db.execute<{ state_on: boolean; state_brightness: number }>(sql`
+      select state_on, state_brightness from device_outputs where id = ${outputId}`);
+    expect(rows[0]).toEqual({ state_on: true, state_brightness: 50 });
+  });
+
+  it('fails a sent command that gets no answer', async () => {
+    const c = await owner.db.execute<{ id: string }>(sql`
+      insert into device_commands (tenant_id, device_id, output_id, kind, params, source, expires_at)
+      values (${tenant}, ${deviceId}, ${outputId}, 'light.set', '{"on": false}', 'person',
+        now() + interval '2 minutes') returning id`);
+    await publishPending(app.db, publisher);
+    await owner.db.execute(
+      sql`update device_commands set sent_at = now() - interval '1 minute' where id = ${c[0]!.id}`,
+    );
+    expect(await expireCommands(app.db)).toBeGreaterThanOrEqual(1);
+    const rows = await owner.db.execute<{ status: string; reason: string }>(sql`
+      select status, reason from device_commands where id = ${c[0]!.id}`);
+    expect(rows[0]).toEqual({ status: 'failed', reason: 'no_ack' });
   });
 });

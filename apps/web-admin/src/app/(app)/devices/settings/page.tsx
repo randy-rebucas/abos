@@ -1,11 +1,23 @@
 'use client';
 
-import type { IotSettings } from '@abos/contracts';
+import type { FirmwareApproval, IotSettings } from '@abos/contracts';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { type FormEvent, useEffect, useState } from 'react';
-import { Alert, Button, Card, Field, Input, Loading, PageHeader } from '@/components/ui';
+import {
+  Alert,
+  Button,
+  Card,
+  EmptyState,
+  Field,
+  Input,
+  Loading,
+  PageHeader,
+  Table,
+  Td,
+} from '@/components/ui';
 import { api, errorMessage, failureMessage } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
+import { formatDateTime } from '@/lib/format';
 import { useIotAccess } from '@/lib/iot';
 
 const FIELDS = [
@@ -110,6 +122,137 @@ export default function IotSettingsPage() {
           )}
         </form>
       </Card>
+      <div className="mt-6">
+        <FirmwareApprovals />
+      </div>
     </>
+  );
+}
+
+/**
+ * The firmware version approved for each manufacturer and model (Milestone 12b, ADR-042). ABOS does not
+ * update firmware; it records what each device reports and shows where it differs from the approved one.
+ */
+function FirmwareApprovals() {
+  const access = useIotAccess();
+  const tenantId = useAuth().tenant?.tenant.id;
+  const qc = useQueryClient();
+  const doc = useQuery({
+    queryKey: ['iot-firmware', tenantId],
+    queryFn: () => api<{ items: FirmwareApproval[] }>('/iot/firmware'),
+  });
+  const [manufacturer, setManufacturer] = useState('');
+  const [model, setModel] = useState('');
+  const [version, setVersion] = useState('');
+  const [note, setNote] = useState('');
+  const [error, setError] = useState<string | null>(null);
+  const done = (x: { items: FirmwareApproval[] }) => {
+    qc.setQueryData(['iot-firmware', tenantId], x);
+    void qc.invalidateQueries({ queryKey: ['device', tenantId] });
+    setError(null);
+  };
+  const save = useMutation({
+    mutationFn: () =>
+      api<{ items: FirmwareApproval[] }>('/iot/firmware', {
+        method: 'PUT',
+        body: {
+          manufacturer: manufacturer.trim(),
+          model: model.trim(),
+          version: version.trim(),
+          note: note.trim() || null,
+        },
+      }),
+    onSuccess: (x) => {
+      done(x);
+      setManufacturer('');
+      setModel('');
+      setVersion('');
+      setNote('');
+    },
+    onError: (e) => setError(failureMessage(e)),
+  });
+  const remove = useMutation({
+    mutationFn: (a: FirmwareApproval) => {
+      if (!window.confirm(`Stop approving ${a.version} for ${a.manufacturer} ${a.model}?`))
+        throw new Error('Kept.');
+      return api<{ items: FirmwareApproval[] }>(`/iot/firmware/${a.id}`, { method: 'DELETE' });
+    },
+    onSuccess: done,
+    onError: (e) => setError(failureMessage(e)),
+  });
+  function submit(e: FormEvent) {
+    e.preventDefault();
+    save.mutate();
+  }
+  return (
+    <Card
+      title="Approved firmware"
+      description="The version you have checked for each device model. Device pages show when a device reports a different one. ABOS does not install firmware."
+    >
+      <div className="space-y-4">
+        {doc.isLoading ? (
+          <Loading />
+        ) : doc.isError || !doc.data ? (
+          <Alert>{errorMessage(doc.error)}</Alert>
+        ) : doc.data.items.length === 0 ? (
+          <EmptyState title="No approved versions">
+            Devices show their reported version without a comparison until one is approved for their model.
+          </EmptyState>
+        ) : (
+          <Table head={['Manufacturer and model', 'Approved version', 'Devices on it', 'Approved', '']}>
+            {doc.data.items.map((a) => (
+              <tr key={a.id}>
+                <Td>
+                  {a.manufacturer} {a.model}
+                  {a.note && <span className="block text-xs text-ink-muted">{a.note}</span>}
+                </Td>
+                <Td className="font-mono text-sm">{a.version}</Td>
+                <Td className="tabular-nums">
+                  {a.onApproved} of {a.devices}
+                </Td>
+                <Td className="text-ink-muted">
+                  {formatDateTime(a.approvedAt)}
+                  {a.approvedByName ? `, ${a.approvedByName}` : ''}
+                </Td>
+                <Td>
+                  {access.manage && (
+                    <Button variant="ghost" onClick={() => remove.mutate(a)}>
+                      Remove
+                    </Button>
+                  )}
+                </Td>
+              </tr>
+            ))}
+          </Table>
+        )}
+        {access.manage && (
+          <form onSubmit={submit} className="space-y-3">
+            <div className="grid gap-3 md:grid-cols-4">
+              <Field label="Manufacturer">
+                <Input
+                  value={manufacturer}
+                  required
+                  maxLength={80}
+                  onChange={(e) => setManufacturer(e.target.value)}
+                />
+              </Field>
+              <Field label="Model">
+                <Input value={model} required maxLength={80} onChange={(e) => setModel(e.target.value)} />
+              </Field>
+              <Field label="Version" hint="Compared exactly with what the device reports.">
+                <Input value={version} required maxLength={40} onChange={(e) => setVersion(e.target.value)} />
+              </Field>
+              <Field label="Note">
+                <Input value={note} maxLength={500} onChange={(e) => setNote(e.target.value)} />
+              </Field>
+            </div>
+            <Button type="submit" variant="secondary" busy={save.isPending}>
+              Approve version
+            </Button>
+          </form>
+        )}
+        {error && <Alert>{error}</Alert>}
+      </div>
+    </Card>
   );
 }

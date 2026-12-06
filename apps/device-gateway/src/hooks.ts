@@ -22,8 +22,8 @@ type Verdict = { result: 'allow' | 'deny'; is_superuser?: boolean };
  * - A device signs in with its id as both client id and user name, and its secret as the password
  *   (checked as a hash by app_device_authenticate: active credential, active device, active business
  *   with the iot plan feature).
- * - A device may publish only to its own telemetry and status topics, and subscribe only to its own
- *   commands topic (used from Milestone 12b), so it cannot impersonate another device (spec §17).
+ * - A device may publish only to its own telemetry, status and commands/ack topics, and subscribe only
+ *   to its own commands topic (Milestone 12b), so it cannot impersonate another device (spec §17).
  */
 export function createHookServer(opts: HookOptions): Server {
   const log = opts.log ?? (() => undefined);
@@ -107,8 +107,9 @@ export async function authorize(
   const allowed =
     action === 'publish'
       ? topic === deviceTopic(tenant, username, 'telemetry') ||
-        topic === deviceTopic(tenant, username, 'status')
-      : action === 'subscribe' && topic === `abos/${tenant}/devices/${username}/commands`;
+        topic === deviceTopic(tenant, username, 'status') ||
+        topic === deviceTopic(tenant, username, 'commands/ack')
+      : action === 'subscribe' && topic === deviceTopic(tenant, username, 'commands');
   if (!allowed) log(`Refused ${action} on "${topic.slice(0, 200)}" for device ${username}.`);
   return { result: allowed ? 'allow' : 'deny' };
 }

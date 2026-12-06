@@ -1,6 +1,6 @@
 'use client';
 
-import { LIMIT_METRICS, METRICS, type Metric, type TankSensors } from '@abos/contracts';
+import { LIMIT_METRICS, METRICS, type Metric, type TankAutomation, type TankSensors } from '@abos/contracts';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import Link from 'next/link';
 import { type FormEvent, useState } from 'react';
@@ -10,7 +10,7 @@ import { EVALUATION_TEXT } from '@/lib/care';
 import { formatDateTime } from '@/lib/format';
 import { formatMetric, formatMetricRange, metricName, useIotAccess } from '@/lib/iot';
 import { DeviceState } from './device-state';
-import { Alert, Badge, Button, Card, Field, Input, Loading } from './ui';
+import { Alert, Badge, Button, Card, Checkbox, Field, Input, Loading } from './ui';
 
 /** The devices on a tank with their latest readings, its open alerts and its equipment limits (Milestone 12a). */
 export function TankSensorsSection({ tankId }: { tankId: string }) {
@@ -125,9 +125,63 @@ export function TankSensorsSection({ tankId }: { tankId: string }) {
               </dl>
             )}
           </div>
+          <LeakRule tankId={tankId} />
         </div>
       )}
     </Card>
+  );
+}
+
+/**
+ * The tank's one automatic action (Milestone 12b, ADR-042): a confirmed leak alert switches off every
+ * pump on the tank's devices. Off until a person who manages devices turns it on.
+ */
+function LeakRule({ tankId }: { tankId: string }) {
+  const access = useIotAccess();
+  const tenantId = useAuth().tenant?.tenant.id;
+  const qc = useQueryClient();
+  const doc = useQuery({
+    queryKey: ['tank-automation', tenantId, tankId],
+    queryFn: () => api<TankAutomation>(`/tanks/${tankId}/automation`),
+  });
+  const [error, setError] = useState<string | null>(null);
+  const save = useMutation({
+    mutationFn: (leakPumpsOff: boolean) => {
+      if (
+        leakPumpsOff &&
+        !window.confirm(
+          'When a leak is confirmed on this tank, ABOS will switch off its pumps without asking. Someone must switch them back on. Turn this on?',
+        )
+      )
+        throw new Error('Left off.');
+      return api<TankAutomation>(`/tanks/${tankId}/automation`, { method: 'PUT', body: { leakPumpsOff } });
+    },
+    onSuccess: (x) => {
+      setError(null);
+      qc.setQueryData(['tank-automation', tenantId, tankId], x);
+    },
+    onError: (e) => setError(failureMessage(e)),
+  });
+  const a = doc.data;
+  if (!a) return null;
+  return (
+    <div className="space-y-2 border-t border-line pt-4">
+      <h3 className="text-sm font-semibold">Leak rule</h3>
+      <Checkbox
+        label="Switch pumps off on a confirmed leak"
+        description={`${a.pumps === 0 ? 'No pump is set up on this tank’s devices yet.' : `${a.pumps} pump${a.pumps === 1 ? '' : 's'} on this tank.`} A single reading never triggers it; the leak must be confirmed. Nothing else is switched automatically.`}
+        checked={a.leakPumpsOff}
+        disabled={!access.manage || save.isPending}
+        onChange={(e) => save.mutate(e.target.checked)}
+      />
+      {a.updatedAt && (
+        <p className="text-xs text-ink-muted">
+          Changed {formatDateTime(a.updatedAt)}
+          {a.updatedByName ? ` by ${a.updatedByName}` : ''}.
+        </p>
+      )}
+      {error && <Alert>{error}</Alert>}
+    </div>
   );
 }
 
