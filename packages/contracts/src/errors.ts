@@ -88,6 +88,10 @@ export const ERROR_CODES = [
   'shop_already_linked',
   'link_not_active',
   'customer_limit_reached',
+  'customer_ai_off',
+  'customer_ai_cap_reached',
+  'crm_link_exists',
+  'crm_link_not_open',
   'internal_error',
 ] as const;
 

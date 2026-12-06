@@ -4,7 +4,7 @@ Where the build stands, so work can resume in any session. Update this file at t
 
 - **Spec:** [spec/abos-spec.md](spec/abos-spec.md) (verbatim from the owner). Interpretations and gaps: [spec/spec-notes.md](spec/spec-notes.md).
 - **Plan:** [architecture/roadmap.md](architecture/roadmap.md), milestone by milestone.
-- **Last updated:** 2026-12-06, Milestone 10a (customer ecosystem core) done. Next: Milestone 10b (AI in the customer app through a linked shop, purchase history and loyalty, CRM link with consent, the shop's web view of shared aquariums).
+- **Last updated:** 2026-12-06, Milestone 10b done (customer AI and history). Next: Milestone 11 (commerce and services).
 
 ## Milestone status
 
@@ -28,7 +28,7 @@ Where the build stands, so work can resume in any session. Update this file at t
 | 9a | AI assistants: care and health (chat threads, cited answers, health observation proposals) | Done (2026-12-05) |
 | 9b | AI assistants: aquarium consultant and business assistant | Done (2026-12-06) |
 | 10a | Customer ecosystem core: customer accounts, owned aquariums, share grants, reminders, notifications, Expo customer app | Done (2026-12-06) |
-| 10b | Customer ecosystem: AI in the customer app, purchase history and loyalty, shop view of shared aquariums | Not started |
+| 10b | Customer ecosystem: AI in the customer app, purchase history and loyalty, shop view of shared aquariums | Done (2026-12-06) |
 | 11–13 | See roadmap | Not started |
 
 ## Decisions confirmed
@@ -59,6 +59,7 @@ Where the build stands, so work can resume in any session. Update this file at t
 | 2026-12-05 | Milestone 9 is split: 9a chat threads, the care assistant and the health assistant (answers only from published knowledge and the business's documents, with citations); 9b the aquarium consultant (the business's catalog and prices) and the business assistant (read-only report tools). Assistants are for shop staff in web-admin only; customers get them with the mobile app in Milestone 10. Chat threads are deleted 180 days after their last message (the request log keeps cost and tokens, not the text). The health assistant may propose a health observation that a person with `health.record` confirms; it never proposes a treatment, medication or dose. |
 | 2026-12-06 | Milestone 9b: the aquarium consultant suggests only species the business lists (out-of-stock ones marked, not hidden), prices everything from the catalog in code, and checks the stocking with the compatibility rules; its shopping list prints, downloads as CSV and loads into a POS cart that the cashier reviews (the AI writes nothing). The business assistant uses the same plan feature as the other assistants (`ai.assistants`), and each of its read-only tools also needs the permission and plan feature of the report it reads. "Money available after operating expenses" shows both the period's operating profit and the cash position (cash, bank and e-wallet less supplier and expense bills due within 30 days). |
 | 2026-12-06 | Milestone 10 is split: 10a customer accounts, owned aquariums (equipment, livestock, plants, water readings), share grants and shop links, feeding and maintenance reminders, notifications, and the Expo customer app for those; 10b AI identification, the care assistant and compatibility in the app, purchase history and loyalty, and the shop's view of shared aquariums in web-admin. Customers use the same `users` identity as staff (a person without a membership is just a customer); customer-owned rows are keyed by user with owner-only RLS, never by tenant. A customer links to a shop with the shop's code or QR and shares chosen aquariums read-only; the grant is revocable and every shop read is audited; linking to the shop's CRM customer needs the customer's consent. Customers' AI use goes through a linked shop whose plan has the customer-app feature, from that shop's credits with a per-customer monthly cap the shop sets; without a linked shop there is no AI; the rule-based compatibility check is free. |
+| 2026-12-06 | Milestone 10b: the shop proposes the link between a linked app customer and its CRM customer record and the customer approves or declines it in the app (either side can end it); once linked, the app shows every past sale of that record at that shop (receipts with lines, returns, points), hidden again if the link ends; loyalty in the app is the balance and history per shop plus a member QR the cashier scans at the POS to attach the customer; customer AI (identification, care assistant, worded compatibility) is off until the shop turns it on in Settings → Customer app with a per-customer monthly cap (suggested 50 credits), and with several linked shops the customer picks the shop per question. |
 
 ## Open decisions
 
@@ -823,6 +824,53 @@ Known limits:
 - The dev database got the 0036 changes made during the session by hand (`psql`). A fresh `pnpm db:reset --yes` applies the final file.
 - The Docker clock skew makes two older tests fail; restarting Docker Desktop resyncs the VM clock.
 
+## Milestone 10b: customer AI and history (2026-12-06)
+
+Built (ADR-037; migrations 0037 tables and 0038 security):
+
+- **Contracts:**
+  - `customer-shop.ts` (new): customer AI settings (`CUSTOMER_AI_DEFAULT_CAP` 50, `CUSTOMER_AI_MAX_CAP`, `CUSTOMER_AI_FEATURES`), CRM links, member codes (`memberCode`, `formatMemberCode`, `isMemberCode`), member card, purchases and receipts, loyalty, AI access per shop, customer identification, care threads and aquarium compatibility, and the shop-side views.
+  - `compatibility.ts`: `compatibilityFacts` and `usedCitations`, shared by the shop's and the customer's checks.
+  - `identification.ts`: `finalizeIdentification` takes an `audience`; customers get a health notice that points to their shop or a veterinarian instead of a health observation.
+  - Notification kind `crm_link`; assistant source link type `aquarium`; errors `customer_ai_off`, `customer_ai_cap_reached`, `crm_link_exists`, `crm_link_not_open`.
+- **Database:**
+  - Tables: `customer_crm_links` (shop side, RLS for the customer and members with `customer_aquariums.read` or `customer_app.manage`; no direct writes), and owner-only `customer_ai_photos`, `customer_identifications`, `customer_ai_conversations`, `customer_ai_messages`. `customer_app_settings` gains `ai_enabled` (default off) and `ai_monthly_cap_credits` (default 50); `ai_requests` gains `channel`.
+  - Functions: `app_crm_link_propose`, `app_crm_link_decide`, `app_crm_link_end`, `app_crm_link_new_member_code`, `app_crm_record_label`, `app_customer_by_member_code`, `app_my_crm_customer`, `app_my_purchases`, `app_my_purchase`, `app_my_loyalty`, `app_customer_ai_access`, `app_customer_ai_record`, `app_customer_ai_month`. `app_guard_shop_link` now also closes CRM links; `app_ai_photos_claim` and `app_ai_conversations_purge` also cover customers' photos and threads.
+  - Triggers: customer photos only under `users/<owner>/ai-photos/` and never moved to another result; deleting an identification expires its photos; thread expiry as for shop threads.
+- **API** (`apps/api/src/customer-app/`; every route is in the OpenAPI document):
+  - `ai-runner.ts`: `CustomerAiRunner` (platform switches and gateway, the shop's access and cap, call outside the transaction, request logged on the shop with `channel = customer_app`).
+  - `identify.ts`: `/me/identification-photos`, `/me/identifications` (create, list, read, delete).
+  - `care.ts`: `/me/care/threads` (start, follow up, list, read, delete); published knowledge by words only plus the customer's aquarium records.
+  - `compatibility.ts`: `/me/aquariums/:id/compatibility` (free rules) and `/explain` (worded, on a shop's credits).
+  - `history.ts`: `/me/crm-links/:id/decision`, `DELETE /me/crm-links/:id`, `/me/shops/:linkId/member-card` (read, replace), `purchases`, `purchases/:saleId`, `loyalty`.
+  - Shop side: `PATCH /customer-app/settings` (AI switch and cap), `POST /customer-app/customers/:linkId/crm-link`, `DELETE /customer-app/crm-links/:id`; the customer list carries the CRM link; the settings view carries AI use this month.
+  - The till's customer search (`crm/customers.ts`) recognises a member code.
+  - `livestock/compatibility.ts` exports `wordExplanation` and `explanationView`; `livestock/identification.ts` has a customer prompt (`identify-customer-v1`).
+- **Web-admin:** Settings → Customer app: customer AI switch, cap and use this month; CRM link per linked customer (propose with a record picker, withdraw, unlink); shared aquarium names open the new read-only page `/settings/customer-app/aquariums/[id]` (no background refetch, so the customer's access log is not padded). The till's customer box attaches a customer on a member-card scan.
+- **Customer app:** shop detail (approve or decline a record request, unlink), purchases and receipts, points, member card QR with replace; AI hub with a shop picker and plain reasons when AI is unavailable; identification (up to 4 photos, history, delete); care assistant threads with cited sources; compatibility check for an aquarium with "Explain in plain words". New dependencies `expo-image-picker`, `react-native-svg`, `react-native-qrcode-svg`. Helpers in `src/lib/shop.ts` and `ai.ts`.
+- **Module rule:** `customer-app-stands-apart` now allows `ai/runner`, `knowledge/documents`, `livestock/identification` and `livestock/compatibility`.
+
+Checked:
+
+- `pnpm test` parts: 459 of 461 pass (bridge 5, ai-sdk 11, contracts 26, security 4, mobile-customer 19, database 35, API 339 of 341, worker 20). The two failures are the known clock-skew tests (`pos-offline` e-journal and `care` "counts deaths since the start…").
+- New tests:
+  - `apps/api/test/customer-shop.test.ts` (9): CRM link propose, decide, end; history and loyalty only while linked; member code at the till; AI off by default, cap reached, request billed to the shop; identification, care and compatibility with a fake gateway.
+  - `packages/database/test/rls.test.ts` "customer records and customer AI (ADR-037)" (2): no direct writes, only the proposed customer decides, no reads of the shop's tables, member code inside the shop only, AI rows owner-only, billing only through one's own link.
+  - `apps/worker/test/photos.test.ts` and `conversations.test.ts`: customer photos and threads purged.
+  - `packages/contracts/test/customer-shop.test.ts` (5) and `apps/mobile-customer/test/shop.test.ts`.
+- `pnpm typecheck`, `pnpm depcheck` (no violations), `pnpm --filter @abos/web-admin build`, `pnpm --filter @abos/mobile-customer bundle:check` and Prettier pass. `docs/api/openapi.json` regenerated.
+- Not run on a phone or emulator, and the web pages were not driven in a browser.
+
+Known limits:
+
+- Customers get no health assistant; the care assistant uses words-only search of published knowledge, without the shop's documents or embeddings.
+- Only reminders are pushed to phones; CRM link notices stay in the in-app inbox.
+- The app reads one shop from `GET /me/shops` (no single-shop endpoint).
+- The record picker in web-admin finds active records only.
+- Purchase history shows only sales on the linked record.
+- The dev database got 0038's `app_my_loyalty` and `app_crm_record_label` by hand (`psql`) during the session; a fresh `pnpm db:reset --yes` applies the final file.
+- The Docker clock skew still makes two older tests fail.
+
 ## Environment facts (checked 2026-12-04)
 
 - To run: see "Commands" in [../CLAUDE.md](../CLAUDE.md). Docker Desktop must be running.
@@ -851,3 +899,4 @@ Known limits:
 | 2026-12-05 | Milestone 9a care and health assistants (Milestone 9 split 9a/9b; staff only in web-admin; threads deleted after 180 days; health may propose an observation, never a treatment) | Code above, 387 tests pass; commit "Milestone 9a: care and health assistants" |
 | 2026-12-06 | Milestone 9b aquarium consultant and business assistant (shopping list to print, CSV and POS draft; carried species only; ai.assistants plus per-tool permissions; operating profit and cash after bills side by side) | Code above, 394 of 396 tests pass (2 timing flakes, see known limits); commit "Milestone 9b: aquarium consultant and business assistant" |
 | 2026-12-06 | Milestone 10a customer ecosystem core (Milestone 10 split 10a/10b; customers in `users`; link code or QR, read-only revocable shares with an access log; customer AI later through a linked shop) | Code above, 428 of 430 tests pass (2 clock-skew flakes, see known limits); commit "Milestone 10a: customer ecosystem core" |
+| 2026-12-06 | Milestone 10b customer AI and history (shop proposes CRM link, customer approves; all past sales of the record; balance, history and member QR; customer AI off until the shop enables it, 50-credit default cap, shop picked per question) | Code above, 459 of 461 tests pass (2 clock-skew flakes, see known limits); commit "Milestone 10b: customer AI and history" |

@@ -14,6 +14,7 @@ import {
 import {
   cursorQuery,
   linkShopRequest,
+  type MyShop,
   type Species,
   speciesQuery,
   type ShopLink,
@@ -28,7 +29,9 @@ import { AppError } from '../common/errors.js';
 import type { AppRequest } from '../common/request.js';
 import { ZodPipe } from '../common/zod.pipe.js';
 import { publishedSpecies, searchPublishedSpecies } from '../knowledge/species.js';
+import { shopAiAccess } from './ai-runner.js';
 import { type CustomerCtx, customerAudit, CustomerScope, idCursor, iso, isoOrNull } from './common.js';
+import { myCrmLink } from './history.js';
 
 /**
  * A customer's links to shops (ADR-036): found by the shop's code, made by the customer with a
@@ -86,8 +89,22 @@ export class CustomerShopsService {
     });
   }
 
-  list(req: AppRequest) {
-    return this.scope.run(req, async (tx, ctx) => ({ items: await linksOf(tx, ctx) }));
+  /** The customer's links, each with its customer-record link and whether the shop's AI is open to them. */
+  list(req: AppRequest): Promise<{ items: MyShop[] }> {
+    return this.scope.run(req, async (tx, ctx) => {
+      const items: MyShop[] = [];
+      for (const l of await linksOf(tx, ctx)) {
+        const active = l.status === 'active';
+        items.push({
+          ...l,
+          crm: active ? await myCrmLink(tx, ctx, l.id) : null,
+          ai: active
+            ? await shopAiAccess(tx, l.id)
+            : { available: false, reason: 'link_not_active', capCredits: null, usedCredits: 0 },
+        });
+      }
+      return { items };
+    });
   }
 
   link(req: AppRequest, code: string): Promise<ShopLink> {

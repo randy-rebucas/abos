@@ -1,5 +1,5 @@
 import { Body, Controller, HttpCode, Inject, Injectable, Post, Req } from '@nestjs/common';
-import { AiError } from '@abos/ai-sdk';
+import { AiError, type Effort, type ModelGateway, type Usage } from '@abos/ai-sdk';
 import {
   COMPATIBILITY_CHECKS,
   COMPATIBILITY_RULES,
@@ -12,8 +12,10 @@ import {
   type ModelCompatibilityExplanation,
   type CompatibilityResult,
   type CompatibilitySubject,
+  compatibilityFacts,
   compatibilityRequest,
   evaluateCompatibility,
+  usedCitations,
   type Species,
 } from '@abos/contracts';
 import type { Tx } from '@abos/database';
@@ -59,8 +61,7 @@ export class CompatibilityService {
    */
   explain(req: AppRequest, input: z.infer<typeof compatibilityRequest>): Promise<CompatibilityExplanation> {
     type Prepared = { result: CompatibilityResult; refs: ExplanationCheckRef[] };
-    type Worded = { output: ModelCompatibilityExplanation; model: string };
-    return this.ai.run<Prepared, Worded, CompatibilityExplanation>(
+    return this.ai.run<Prepared, WordedExplanation, CompatibilityExplanation>(
       req,
       CHECK_PERMISSIONS,
       'compatibility_explanation',
@@ -73,64 +74,12 @@ export class CompatibilityService {
           const result = await this.checkIn(tx, ctx, input);
           return { result, refs: explanationChecks(result) };
         },
-        call: async ({ result, refs }, clearance) => {
-          const facts = {
-            verdict: result.verdict,
-            verdictLabel: COMPATIBILITY_VERDICTS[result.verdict],
-            tank: result.tank
-              ? {
-                  name: result.tank.name,
-                  waterType: result.tank.waterType,
-                  volumeLiters: result.tank.volumeLiters,
-                }
-              : null,
-            subjects: result.subjects.map((s) => ({
-              name: s.name,
-              scientificName: s.scientificName,
-              quantity: s.quantity,
-              alreadyInTank: s.inTank,
-              publishedKnowledge: s.speciesId !== null,
-            })),
-            checks: refs.map((r) => ({
-              id: r.id,
-              about: r.subjects.join(' + '),
-              check: COMPATIBILITY_CHECKS[r.check],
-              status: r.status,
-              message: r.message,
-            })),
-          };
-          const res = await this.ai.gateway.generate({
-            model: clearance.model!,
-            system: EXPLAIN_SYSTEM_PROMPT,
-            content: [{ type: 'text', text: JSON.stringify(facts, null, 1) }],
-            schema: modelCompatibilityExplanation,
-            maxTokens: 3000,
-            ...(clearance.effort ? { effort: clearance.effort } : {}),
-          });
-          const problems = explanationProblems(result.verdict, refs, res.output);
-          if (problems.length > 0)
-            throw new AiError('ai_output_invalid', `Explanation refused: ${problems.join('; ')}`, res.usage);
-          return { value: { output: res.output, model: res.usage.model }, usage: res.usage };
-        },
-        finish: async (_tx, _ctx, worded, requestId, { result, refs }) => {
-          const byId = new Map(refs.map((r) => [r.id, r]));
-          return {
-            result,
-            explanation: {
-              summary: worded.output.summary,
-              points: worded.output.points.map((p) => ({
-                text: p.text,
-                checks: [...new Set(p.checks)].map((id) => {
-                  const r = byId.get(id)!;
-                  return { id, check: r.check, status: r.status, subjects: r.subjects, message: r.message };
-                }),
-              })),
-              missingKnowledge: worded.output.missingKnowledge,
-              model: worded.model,
-              aiRequestId: requestId,
-            },
-          };
-        },
+        call: ({ result, refs }, clearance) =>
+          wordExplanation(this.ai.gateway, clearance, { ...result, tank: result.tank }, refs),
+        finish: async (_tx, _ctx, worded, requestId, { result, refs }) => ({
+          result,
+          explanation: { ...explanationView(worded, refs), aiRequestId: requestId },
+        }),
       },
     );
   }
@@ -194,22 +143,7 @@ export async function compatibilityIn(
         key,
         name: label,
         quantity,
-        facts: sp
-          ? {
-              group: sp.group,
-              waterType: sp.waterType,
-              temperature: sp.temperature,
-              ph: sp.ph,
-              hardness: sp.hardness,
-              salinity: sp.salinity,
-              diet: sp.diet,
-              temperament: sp.temperament,
-              adultSizeCm: sp.adultSizeCm,
-              minTankLiters: sp.minTankLiters,
-              minGroupSize: sp.minGroupSize,
-              reefSafe: sp.reefSafe,
-            }
-          : null,
+        facts: compatibilityFacts(sp),
       },
       view: {
         key,
@@ -247,15 +181,9 @@ export async function compatibilityIn(
     tank ? { waterType: tank.waterType, volumeLiters: tank.volumeLiters } : planned,
   );
 
-  // Citations for exactly the facts the checks read.
-  const used = new Set<string>();
-  for (const c of [...result.pairs, ...result.subjects].flatMap((r) => r.checks)) {
-    for (const f of c.facts) used.add(`${f.subject}|${f.fact}`);
-  }
-  const citations = built.flatMap((b) =>
-    (b.species?.citations ?? [])
-      .filter((c) => used.has(`${b.subject.key}|${c.fact}`))
-      .map((c) => ({ ...c, subject: b.subject.key })),
+  const citations = usedCitations(
+    result,
+    built.map((b) => ({ key: b.subject.key, species: b.species })),
   );
   return {
     verdict: result.verdict,
@@ -265,6 +193,83 @@ export async function compatibilityIn(
     subjectChecks: result.subjects,
     citations,
     rules: { ...COMPATIBILITY_RULES },
+  };
+}
+
+/** A model's wording of the rules' result (see EXPLAIN_SYSTEM_PROMPT). */
+export interface WordedExplanation {
+  output: ModelCompatibilityExplanation;
+  model: string;
+}
+
+/**
+ * Asks the model to word a result and refuses the answer unless it repeats the verdict, cites real
+ * checks and covers every conflict. Shared with the customer app (Milestone 10b), whose "tank" is a
+ * customer's aquarium.
+ */
+export async function wordExplanation(
+  gateway: ModelGateway,
+  clearance: { model: string | null; effort: Effort | null },
+  result: {
+    verdict: CompatibilityResult['verdict'];
+    tank: { name: string; waterType: string; volumeLiters: number | null } | null;
+    subjects: CompatibilityResult['subjects'];
+  },
+  refs: ExplanationCheckRef[],
+): Promise<{ value: WordedExplanation; usage: Usage }> {
+  if (!gateway.language) throw new AppError('provider_not_configured');
+  const facts = {
+    verdict: result.verdict,
+    verdictLabel: COMPATIBILITY_VERDICTS[result.verdict],
+    tank: result.tank
+      ? { name: result.tank.name, waterType: result.tank.waterType, volumeLiters: result.tank.volumeLiters }
+      : null,
+    subjects: result.subjects.map((s) => ({
+      name: s.name,
+      scientificName: s.scientificName,
+      quantity: s.quantity,
+      alreadyInTank: s.inTank,
+      publishedKnowledge: s.speciesId !== null,
+    })),
+    checks: refs.map((r) => ({
+      id: r.id,
+      about: r.subjects.join(' + '),
+      check: COMPATIBILITY_CHECKS[r.check],
+      status: r.status,
+      message: r.message,
+    })),
+  };
+  const res = await gateway.generate({
+    model: clearance.model!,
+    system: EXPLAIN_SYSTEM_PROMPT,
+    content: [{ type: 'text', text: JSON.stringify(facts, null, 1) }],
+    schema: modelCompatibilityExplanation,
+    maxTokens: 3000,
+    ...(clearance.effort ? { effort: clearance.effort } : {}),
+  });
+  const problems = explanationProblems(result.verdict, refs, res.output);
+  if (problems.length > 0)
+    throw new AiError('ai_output_invalid', `Explanation refused: ${problems.join('; ')}`, res.usage);
+  return { value: { output: res.output, model: res.usage.model }, usage: res.usage };
+}
+
+/** What people see of a worded explanation: each point with the checks it explains. */
+export function explanationView(
+  worded: WordedExplanation,
+  refs: ExplanationCheckRef[],
+): Omit<CompatibilityExplanation['explanation'], 'aiRequestId'> {
+  const byId = new Map(refs.map((r) => [r.id, r]));
+  return {
+    summary: worded.output.summary,
+    points: worded.output.points.map((p) => ({
+      text: p.text,
+      checks: [...new Set(p.checks)].map((id) => {
+        const r = byId.get(id)!;
+        return { id, check: r.check, status: r.status, subjects: r.subjects, message: r.message };
+      }),
+    })),
+    missingKnowledge: worded.output.missingKnowledge,
+    model: worded.model,
   };
 }
 

@@ -75,7 +75,7 @@ export const assistantSource = z.object({
   /** A record this source is about, for a link. */
   link: z
     .object({
-      type: z.enum(['tank', 'batch', 'species', 'observation', 'water', 'product', 'listing']),
+      type: z.enum(['tank', 'batch', 'species', 'observation', 'water', 'product', 'listing', 'aquarium']),
       id: uuid,
     })
     .nullable(),

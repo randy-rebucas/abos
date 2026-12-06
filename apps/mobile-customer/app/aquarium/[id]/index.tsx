@@ -156,6 +156,16 @@ export default function AquariumScreen() {
           variant="secondary"
           onPress={() => router.push(`/aquarium/${id}/inhabitant`)}
         />
+        <Button
+          title="Check compatibility"
+          variant="secondary"
+          onPress={() => router.push(`/aquarium/${id}/compatibility`)}
+        />
+        <Button
+          title="Identify a fish or ask about care"
+          variant="secondary"
+          onPress={() => router.push(`/ai`)}
+        />
       </Card>
 
       <Card title="Equipment">

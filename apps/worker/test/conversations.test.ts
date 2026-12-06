@@ -73,3 +73,30 @@ describe('assistant thread clean-up', () => {
     });
   });
 });
+
+describe('customer care thread clean-up (ADR-037)', () => {
+  it('deletes customers’ threads 180 days after their last message, with their messages', async () => {
+    while ((await purgeConversationsOnce(app.db)) > 0);
+    const make = async (lastMessage: string) => {
+      const id = (
+        await owner.db.execute<{ id: string }>(sql`
+          insert into customer_ai_conversations (owner_user_id, shop_tenant_id, title, last_message_at, expires_at)
+          values (${user}, ${tenant}, 'Feeding', now() - ${lastMessage}::interval, now()) returning id`)
+      )[0]!.id;
+      await owner.db.execute(sql`
+        insert into customer_ai_messages (owner_user_id, conversation_id, role, text)
+        values (${user}, ${id}, 'user', 'How often?')`);
+      return id;
+    };
+    const old = await make('181 days');
+    const recent = await make('179 days');
+    expect(await purgeConversationsOnce(app.db)).toBe(1);
+    const left = await owner.db.execute<{ id: string }>(
+      sql`select id from customer_ai_conversations where id in (${old}, ${recent})`,
+    );
+    expect(left.map((r) => r.id)).toEqual([recent]);
+    expect(
+      (await owner.db.execute(sql`select 1 from customer_ai_messages where conversation_id = ${old}`)).length,
+    ).toBe(0);
+  });
+});

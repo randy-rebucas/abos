@@ -27,7 +27,8 @@ export default function Inbox() {
 
   function open(n: NotificationView) {
     if (!n.readAt) void mark.run({ ids: [n.id] });
-    if (n.data.aquariumId) router.push(`/aquarium/${n.data.aquariumId}`);
+    if (n.kind === 'crm_link' && n.data.linkId) router.push(`/shops/${n.data.linkId}`);
+    else if (n.data.aquariumId) router.push(`/aquarium/${n.data.aquariumId}`);
     else if (n.kind === 'shop_link') router.push('/shops');
     else if (n.data.reminderId) router.push('/reminders');
   }

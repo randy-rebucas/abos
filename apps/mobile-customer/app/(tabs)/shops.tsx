@@ -1,7 +1,6 @@
-import type { ShopLink } from '@abos/contracts';
-import { useQuery } from '@tanstack/react-query';
 import { useRouter } from 'expo-router';
 import { Alert } from 'react-native';
+import { useShops } from '../../src/components/ai-shop';
 import { Badge, Button, Card, Empty, Loading, Muted, Notice, Screen } from '../../src/components/ui';
 import { api } from '../../src/lib/api';
 import { errorText } from '../../src/lib/client';
@@ -10,7 +9,7 @@ import { keys, useAction } from '../../src/lib/hooks';
 
 export default function Shops() {
   const router = useRouter();
-  const q = useQuery({ queryKey: keys.shops, queryFn: () => api<{ items: ShopLink[] }>('/me/shops') });
+  const q = useShops();
   const unlink = useAction(
     (id: string) => api(`/me/shops/${id}`, { method: 'DELETE' }),
     [keys.shops, keys.aquariums],
@@ -30,13 +29,31 @@ export default function Shops() {
         </Empty>
       ) : null}
       {active.map((l) => (
-        <Card key={l.id} title={l.shop.name} right={<Badge tone="brand" text="Linked" />}>
+        <Card
+          key={l.id}
+          title={l.shop.name}
+          right={
+            l.crm?.status === 'proposed' ? (
+              <Badge tone="warn" text="Record request" />
+            ) : (
+              <Badge tone="brand" text="Linked" />
+            )
+          }
+        >
           <Muted>Linked {formatDate(l.linkedAt)}</Muted>
           <Muted>
             {l.sharedAquariums.length > 0
               ? `Can read: ${l.sharedAquariums.map((a) => a.name).join(', ')}`
               : 'No aquariums shared. Open an aquarium to share it.'}
           </Muted>
+          {l.crm?.status === 'proposed' ? (
+            <Muted>The shop asks to link your customer record. Open the shop to approve or decline.</Muted>
+          ) : null}
+          <Button
+            title={l.crm?.status === 'linked' ? 'Purchases, points and member card' : 'Open'}
+            variant="secondary"
+            onPress={() => router.push(`/shops/${l.id}`)}
+          />
           <Button
             title="Unlink"
             variant="danger"

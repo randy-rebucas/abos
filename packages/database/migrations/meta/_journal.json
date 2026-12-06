@@ -260,6 +260,20 @@
       "when": 1796525283560,
       "tag": "0036_customer_app_security",
       "breakpoints": true
+    },
+    {
+      "idx": 37,
+      "version": "7",
+      "when": 1796529625406,
+      "tag": "0037_customer_history_ai",
+      "breakpoints": true
+    },
+    {
+      "idx": 38,
+      "version": "7",
+      "when": 1796529660069,
+      "tag": "0038_customer_history_ai_security",
+      "breakpoints": true
     }
   ]
 }

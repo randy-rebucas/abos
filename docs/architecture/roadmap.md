@@ -314,3 +314,20 @@ Decisions confirmed with the owner on 2026-12-06: Milestone 10 split into 10a (c
 - Platform support access to a tenant leaves out customer aquariums (customers shared with the shop, not with ABOS).
 - The app has no offline capture yet; the spec's offline capture is for staff mobile.
 
+
+## Milestone 10b: customer AI and history (done 2026-12-06)
+
+Built as planned with the changes below; see ADR-037 and the Milestone 10b section of [../STATE.md](../STATE.md).
+
+Decisions confirmed with the owner on 2026-12-06: the shop proposes the CRM link and the customer approves it in the app; once linked, the app shows every past sale of that record; loyalty is balance, history and a member QR for the till; customer AI is off until the shop turns it on with a per-customer monthly cap (suggested 50 credits), and the customer picks the shop per question.
+
+1. **CRM link with consent:** proposals from the shop, decisions in the app, either side can end it.
+2. **History and loyalty:** purchases, receipts and points through definer functions; a member code and QR the till finds.
+3. **Customer AI:** identification, the care assistant and worded compatibility on a linked shop's credits with a per-customer cap; the compatibility rules for a home aquarium are free.
+4. **Web-admin:** customer AI settings, CRM link actions and the shared aquarium view.
+5. **Customer app:** shop pages with history, loyalty and member card, AI screens with the shop picker.
+
+### What changed from this plan
+
+- Customers get identification, the care assistant and compatibility; the health assistant stays shop-only.
+- The customer care assistant searches published knowledge by words only, without the shop's documents.

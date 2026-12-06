@@ -36,6 +36,8 @@ function sourceHref(s: AssistantSource): string | null {
     case 'listing':
       return `/livestock/listings/${s.link.id}`;
     case 'product':
+    // Customer aquariums are cited only in customers' own app threads, never in staff threads.
+    case 'aquarium':
       return null;
   }
 }

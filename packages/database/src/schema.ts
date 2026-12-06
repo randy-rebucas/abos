@@ -4702,11 +4702,17 @@ export const aiRequests = pgTable(
     /** What the request was about, such as a knowledge document. */
     subjectType: text('subject_type'),
     subjectId: uuid('subject_id'),
+    /** Who asked: the business's staff, or a customer in the app on the shop's credits (Milestone 10b). */
+    channel: text('channel').notNull().default('business'),
     createdAt: createdAt(),
   },
   (t) => [
     unique('ai_requests_tenant_id_key').on(t.tenantId, t.id),
     index('ai_requests_tenant_created_idx').on(t.tenantId, t.createdAt),
+    index('ai_requests_customer_idx')
+      .on(t.tenantId, t.userId, t.createdAt)
+      .where(sql`${t.channel} = 'customer_app'`),
+    check('ai_requests_channel_check', sql`${t.channel} in ('business','customer_app')`),
     check('ai_requests_status_check', sql`${t.status} in ('succeeded','failed','refused','invalid_output')`),
     check(
       'ai_requests_counts_check',
@@ -5344,7 +5350,7 @@ export const userNotifications = pgTable(
   (t) => [
     index('user_notifications_user_idx').on(t.userId, t.id),
     index('user_notifications_created_idx').on(t.createdAt),
-    check('user_notifications_kind_check', sql`${t.kind} in ('reminder','shop_link','system')`),
+    check('user_notifications_kind_check', sql`${t.kind} in ('reminder','shop_link','crm_link','system')`),
   ],
 );
 
@@ -5377,12 +5383,17 @@ export const customerAppSettings = pgTable(
     tenantId: tenantRef(),
     linkCode: text('link_code').notNull(),
     rotatedAt: timestamp('rotated_at', { withTimezone: true }).notNull().defaultNow(),
+    /** Customer AI on this shop's credits (Milestone 10b): off until the shop turns it on. */
+    aiEnabled: boolean('ai_enabled').notNull().default(false),
+    /** Credits each customer may use per month. */
+    aiMonthlyCapCredits: integer('ai_monthly_cap_credits').notNull().default(50),
     createdAt: createdAt(),
   },
   (t) => [
     unique('customer_app_settings_tenant_id_key').on(t.tenantId, t.id),
     unique('customer_app_settings_tenant_key').on(t.tenantId),
     unique('customer_app_settings_link_code_key').on(t.linkCode),
+    check('customer_app_settings_ai_cap_check', sql`${t.aiMonthlyCapCredits} between 1 and 10000`),
   ],
 );
 
@@ -5473,5 +5484,186 @@ export const aquariumShareReads = pgTable(
       columns: [t.tenantId, t.grantId],
       foreignColumns: [aquariumShareGrants.tenantId, aquariumShareGrants.id],
     }).onDelete('cascade'),
+  ],
+);
+
+// Milestone 10b: CRM links, customer AI ------------------------------------------------------------
+
+/**
+ * Which of the shop's customer records a linked app customer is (ADR-037). The shop proposes, the
+ * customer approves or declines; either side ends it. Changed only through app_crm_link_* functions.
+ */
+export const customerCrmLinks = pgTable(
+  'customer_crm_links',
+  {
+    id: id(),
+    tenantId: tenantRef(),
+    linkId: uuid('link_id').notNull(),
+    userId: uuid('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    customerId: uuid('customer_id').notNull(),
+    status: text('status').notNull().default('proposed'),
+    proposedBy: userRef('proposed_by'),
+    proposedAt: timestamp('proposed_at', { withTimezone: true }).notNull().defaultNow(),
+    decidedAt: timestamp('decided_at', { withTimezone: true }),
+    endedAt: timestamp('ended_at', { withTimezone: true }),
+    endedBy: text('ended_by'),
+    /** The member card's code while linked. */
+    memberCode: text('member_code'),
+  },
+  (t) => [
+    unique('customer_crm_links_tenant_id_key').on(t.tenantId, t.id),
+    uniqueIndex('customer_crm_links_open_link_key')
+      .on(t.tenantId, t.linkId)
+      .where(sql`${t.status} in ('proposed','linked')`),
+    uniqueIndex('customer_crm_links_open_customer_key')
+      .on(t.tenantId, t.customerId)
+      .where(sql`${t.status} in ('proposed','linked')`),
+    unique('customer_crm_links_member_code_key').on(t.memberCode),
+    index('customer_crm_links_user_idx').on(t.userId),
+    foreignKey({
+      name: 'customer_crm_links_link_fk',
+      columns: [t.tenantId, t.linkId],
+      foreignColumns: [customerShopLinks.tenantId, customerShopLinks.id],
+    }).onDelete('cascade'),
+    foreignKey({
+      name: 'customer_crm_links_customer_fk',
+      columns: [t.tenantId, t.customerId],
+      foreignColumns: [customers.tenantId, customers.id],
+    }),
+    check(
+      'customer_crm_links_status_check',
+      sql`${t.status} in ('proposed','linked','declined','withdrawn','ended')`,
+    ),
+    check('customer_crm_links_member_check', sql`(${t.status} = 'linked') = (${t.memberCode} is not null)`),
+    check(
+      'customer_crm_links_ended_check',
+      sql`(${t.status} = 'ended') = (${t.endedBy} is not null and ${t.endedBy} in ('customer','shop'))`,
+    ),
+  ],
+);
+
+/**
+ * A customer's photo for AI identification: theirs, not the shop's (stored under users/<id>/). Kept
+ * 24 hours unused, 90 days once used; the worker deletes the file and marks the row.
+ */
+export const customerAiPhotos = pgTable(
+  'customer_ai_photos',
+  {
+    id: id(),
+    ownerUserId: ownerRef(),
+    storageKey: text('storage_key').notNull(),
+    sizeBytes: integer('size_bytes').notNull(),
+    width: integer('width').notNull(),
+    height: integer('height').notNull(),
+    sha256: text('sha256').notNull(),
+    /** Set once, when an identification uses it (no foreign key: deleting an identification expires its photos). */
+    identificationId: uuid('identification_id'),
+    expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
+    deletedAt: timestamp('deleted_at', { withTimezone: true }),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    unique('customer_ai_photos_storage_key').on(t.storageKey),
+    index('customer_ai_photos_owner_idx').on(t.ownerUserId, t.id),
+    index('customer_ai_photos_identification_idx').on(t.identificationId),
+    index('customer_ai_photos_due_idx')
+      .on(t.expiresAt)
+      .where(sql`${t.deletedAt} is null`),
+    check('customer_ai_photos_size_check', sql`${t.sizeBytes} > 0 and ${t.width} > 0 and ${t.height} > 0`),
+    check(
+      'customer_ai_photos_key_check',
+      sql`${t.storageKey} like 'users/' || ${t.ownerUserId}::text || '/ai-photos/%'`,
+    ),
+  ],
+);
+
+/** A customer's identification, paid by a linked shop's credits; insert-only, the owner may delete it. */
+export const customerIdentifications = pgTable(
+  'customer_identifications',
+  {
+    id: id(),
+    ownerUserId: ownerRef(),
+    /** The shop whose credits paid (its request log has the cost). */
+    shopTenantId: uuid('shop_tenant_id').references(() => tenants.id, { onDelete: 'set null' }),
+    aiRequestId: uuid('ai_request_id'),
+    aquariumId: uuid('aquarium_id').references(() => customerAquariums.id, { onDelete: 'set null' }),
+    status: text('status').notNull(),
+    topScientificName: text('top_scientific_name'),
+    topConfidence: numeric('top_confidence', { precision: 4, scale: 3 }),
+    photoCount: integer('photo_count').notNull(),
+    waterType: text('water_type'),
+    notes: text('notes'),
+    model: text('model').notNull(),
+    promptVersion: text('prompt_version').notNull(),
+    result: jsonb('result').notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    index('customer_identifications_owner_idx').on(t.ownerUserId, t.createdAt),
+    check(
+      'customer_identifications_status_check',
+      sql`${t.status} in ('likely','uncertain','not_identified')`,
+    ),
+    check(
+      'customer_identifications_water_check',
+      sql`${t.waterType} is null or ${t.waterType} in ('freshwater','brackish','marine')`,
+    ),
+    check('customer_identifications_photos_check', sql`${t.photoCount} between 1 and 4`),
+  ],
+);
+
+/** A customer's care-assistant thread; answered by one linked shop's AI. Deleted 180 days after its last message. */
+export const customerAiConversations = pgTable(
+  'customer_ai_conversations',
+  {
+    id: id(),
+    ownerUserId: ownerRef(),
+    shopTenantId: uuid('shop_tenant_id').references(() => tenants.id, { onDelete: 'set null' }),
+    linkId: uuid('link_id'),
+    aquariumId: uuid('aquarium_id').references(() => customerAquariums.id, { onDelete: 'set null' }),
+    speciesId: uuid('species_id').references(() => species.id, { onDelete: 'set null' }),
+    title: text('title').notNull(),
+    messageCount: integer('message_count').notNull().default(0),
+    lastMessageAt: timestamp('last_message_at', { withTimezone: true }).notNull().defaultNow(),
+    expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    unique('customer_ai_conversations_id_owner_key').on(t.id, t.ownerUserId),
+    index('customer_ai_conversations_owner_idx').on(t.ownerUserId, t.lastMessageAt),
+    index('customer_ai_conversations_due_idx').on(t.expiresAt),
+    check('customer_ai_conversations_count_check', sql`${t.messageCount} between 0 and 40`),
+  ],
+);
+
+export const customerAiMessages = pgTable(
+  'customer_ai_messages',
+  {
+    id: id(),
+    ownerUserId: ownerRef(),
+    conversationId: uuid('conversation_id').notNull(),
+    role: text('role').notNull(),
+    text: text('text'),
+    answer: jsonb('answer'),
+    sources: jsonb('sources').notNull().default([]),
+    aiRequestId: uuid('ai_request_id'),
+    promptVersion: text('prompt_version'),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    index('customer_ai_messages_conversation_idx').on(t.conversationId, t.createdAt),
+    foreignKey({
+      name: 'customer_ai_messages_conversation_fk',
+      columns: [t.conversationId, t.ownerUserId],
+      foreignColumns: [customerAiConversations.id, customerAiConversations.ownerUserId],
+    }).onDelete('cascade'),
+    check('customer_ai_messages_role_check', sql`${t.role} in ('user','assistant')`),
+    check(
+      'customer_ai_messages_shape_check',
+      sql`(${t.role} = 'user' and ${t.text} is not null and ${t.answer} is null)
+        or (${t.role} = 'assistant' and ${t.text} is null and ${t.answer} is not null)`,
+    ),
   ],
 );

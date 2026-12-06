@@ -54,6 +54,11 @@ export default function Aquariums() {
         </Card>
       ) : null}
       <Button title="Add an aquarium" onPress={() => router.push('/aquarium/new')} />
+      <Button
+        title="Identify a fish or ask about care"
+        variant="secondary"
+        onPress={() => router.push('/ai')}
+      />
       <Muted>Your aquariums are private. A shop sees one only if you share it.</Muted>
     </Screen>
   );

@@ -19,8 +19,16 @@
       [
         "expo-camera",
         {
-          "cameraPermission": "The camera scans a shop's QR code to link your aquariums to that shop.",
+          "cameraPermission": "The camera scans a shop’s QR code to link your aquariums, and takes photos of a fish to identify it.",
           "recordAudioAndroid": false
+        }
+      ],
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": "Choose photos of a fish to identify it.",
+          "cameraPermission": "Take photos of a fish to identify it.",
+          "microphonePermission": false
         }
       ],
       [

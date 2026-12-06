@@ -1,6 +1,6 @@
 'use client';
 
-import type { PosCustomer, Quote } from '@abos/contracts';
+import { isMemberCode, type PosCustomer, type Quote } from '@abos/contracts';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { CloudOff, Search, UserPlus, UserRound, X } from 'lucide-react';
 import { useEffect, useState } from 'react';
@@ -13,6 +13,7 @@ import { formatMoney } from '@/lib/format';
 
 /**
  * The customer on a sale at the till: search by name, phone, email or code, or add one quickly.
+ * A scanned customer-app member card (Milestone 10b) attaches its customer on Enter.
  * Online only; offline the till sells without a customer record (ADR-023, Milestone 5a).
  */
 export function TillCustomer({
@@ -134,13 +135,30 @@ export function TillCustomer({
           <Input
             type="search"
             aria-label="Find a customer"
-            placeholder="Customer: name, phone, email or code"
+            placeholder="Customer: name, phone, code or member card"
             className="pl-8"
             value={text}
-            onChange={(e) => setText(e.target.value)}
+            onChange={(e) => {
+              setText(e.target.value);
+              if (error) setError(null);
+            }}
             onKeyDown={(e) => {
               if (e.key === 'Enter') {
                 e.preventDefault();
+                const term = text.trim();
+                // A scanner types the member code and Enter faster than the search runs: look it up now.
+                if (isMemberCode(term)) {
+                  api<{ items: PosCustomer[] }>('/pos/customers', { query: { q: term, limit: 2 } }).then(
+                    (r) => {
+                      if (r.items.length === 1 && r.items[0]) {
+                        setText('');
+                        onChange(r.items[0]);
+                      } else setError('No customer has this member card. Ask the customer to check the app.');
+                    },
+                    (err) => setError(failureMessage(err)),
+                  );
+                  return;
+                }
                 if (items.length === 1 && items[0]) onChange(items[0]);
               }
             }}
@@ -159,6 +177,7 @@ export function TillCustomer({
           <UserPlus className="size-4" aria-hidden /> New customer
         </Button>
       </div>
+      {error && !adding && <Alert>{error}</Alert>}
       {q && !adding && (
         <div className="rounded-md border border-line">
           {results.isError ? (

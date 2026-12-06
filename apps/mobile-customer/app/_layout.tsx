@@ -22,13 +22,14 @@ function Gate() {
     if (status === 'signed_in' && PUBLIC.has(first)) router.replace('/');
   }, [status, first, router]);
 
-  // A tapped notification opens the aquarium (or the inbox) it is about.
+  // A tapped notification opens the shop, the aquarium or the inbox it is about.
   useEffect(() => {
     if (status !== 'signed_in') return;
     const sub = Notifications.addNotificationResponseReceivedListener((r) => {
       const data = r.notification.request.content.data as Record<string, unknown> | undefined;
       const aquariumId = typeof data?.aquariumId === 'string' ? data.aquariumId : null;
-      router.push(aquariumId ? `/aquarium/${aquariumId}` : '/inbox');
+      const linkId = typeof data?.linkId === 'string' ? data.linkId : null;
+      router.push(linkId ? `/shops/${linkId}` : aquariumId ? `/aquarium/${aquariumId}` : '/inbox');
     });
     return () => sub.remove();
   }, [status, router]);
@@ -65,6 +66,19 @@ function Gate() {
       <Stack.Screen name="reminder/new" options={{ title: 'New reminder' }} />
       <Stack.Screen name="shops/link" options={{ title: 'Link a shop' }} />
       <Stack.Screen name="shops/access" options={{ title: 'Shop access log' }} />
+      <Stack.Screen name="shops/[linkId]/index" options={{ title: 'Shop' }} />
+      <Stack.Screen name="shops/[linkId]/purchases" options={{ title: 'Purchases' }} />
+      <Stack.Screen name="shops/[linkId]/purchase/[saleId]" options={{ title: 'Receipt' }} />
+      <Stack.Screen name="shops/[linkId]/points" options={{ title: 'Points' }} />
+      <Stack.Screen name="shops/[linkId]/card" options={{ title: 'Member card' }} />
+      <Stack.Screen name="aquarium/[id]/compatibility" options={{ title: 'Compatibility' }} />
+      <Stack.Screen name="ai/index" options={{ title: 'AI from your shop' }} />
+      <Stack.Screen name="ai/identify" options={{ title: 'Identify a fish' }} />
+      <Stack.Screen name="ai/identifications" options={{ title: 'Identifications' }} />
+      <Stack.Screen name="ai/identification/[id]" options={{ title: 'Identification' }} />
+      <Stack.Screen name="ai/care/index" options={{ title: 'Your questions' }} />
+      <Stack.Screen name="ai/care/new" options={{ title: 'Ask about care' }} />
+      <Stack.Screen name="ai/care/[id]" options={{ title: 'Question' }} />
     </Stack>
   );
 }

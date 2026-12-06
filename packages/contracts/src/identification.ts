@@ -181,6 +181,9 @@ const SEVERAL_NOTICE =
   'Several species look alike in these photos, so more than one candidate is shown. Clearer photos of the whole body, the fins and the colours from the side help to tell them apart.';
 const HEALTH_NOTICE =
   'Identification does not assess health. Notes about health or treatment were left out; record a health observation instead.';
+/** The keeper's wording in the customer app (Milestone 10b): no shop records to point to. */
+const CUSTOMER_HEALTH_NOTICE =
+  'Identification does not assess health. Notes about health or treatment were left out; ask your shop or an aquatic veterinarian about health.';
 const POOR_NOTICE = 'The photos are not clear enough for a confident identification.';
 
 const WATER_LABEL = { freshwater: 'freshwater', brackish: 'brackish water', marine: 'marine' } as const;
@@ -198,7 +201,9 @@ const WATER_LABEL = { freshwater: 'freshwater', brackish: 'brackish water', mari
 export function finalizeIdentification(
   output: ModelIdentification,
   lookup: (normalizedName: string) => Species | null,
-  environment: { waterType: z.infer<typeof waterType> | null } = { waterType: null },
+  environment: { waterType: z.infer<typeof waterType> | null; audience?: 'shop' | 'customer' } = {
+    waterType: null,
+  },
 ): IdentificationOutcome {
   const R = IDENTIFICATION_RULES;
   let removed = 0;
@@ -291,7 +296,8 @@ export function finalizeIdentification(
   if (status === 'uncertain' && candidates.length > 1) limitations.push(SEVERAL_NOTICE);
   if (output.imageQuality === 'poor') limitations.push(POOR_NOTICE);
   for (const l of output.limitations) if (keep(l) && !limitations.includes(l)) limitations.push(l);
-  if (removed > 0) limitations.push(HEALTH_NOTICE);
+  if (removed > 0)
+    limitations.push(environment.audience === 'customer' ? CUSTOMER_HEALTH_NOTICE : HEALTH_NOTICE);
 
   return {
     status,

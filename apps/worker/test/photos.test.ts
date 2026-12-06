@@ -67,3 +67,20 @@ describe('AI photo clean-up', () => {
     expect(await purgePhotosOnce(app.db, { remove: async () => {} })).toBe(0);
   });
 });
+
+describe('customer AI photo clean-up (ADR-037)', () => {
+  it('claims customers’ expired photos too, under their owner’s key', async () => {
+    while ((await purgePhotosOnce(app.db, { remove: async () => {} })) > 0);
+    const key = `users/${user}/ai-photos/${randomUUID()}.jpg`;
+    const rows = await owner.db.execute<{ id: string }>(sql`
+      insert into customer_ai_photos (owner_user_id, storage_key, size_bytes, width, height, sha256, expires_at)
+      values (${user}, ${key}, 100, 400, 300, 'x', now() - interval '1 minute') returning id`);
+    const removed: string[] = [];
+    expect(await purgePhotosOnce(app.db, { remove: async (k) => void removed.push(k) })).toBe(1);
+    expect(removed).toEqual([key]);
+    const left = await owner.db.execute<{ deleted: boolean }>(
+      sql`select deleted_at is not null as deleted from customer_ai_photos where id = ${rows[0]!.id}`,
+    );
+    expect(left[0]!.deleted).toBe(true);
+  });
+});

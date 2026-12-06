@@ -1446,11 +1446,16 @@ ROUTES.push(
     permission: 'customers.manage',
     status: 204,
   }),
-  crm('get', '/pos/customers', 'Find a customer at the till, with points and available credit', {
-    permission: ['pos.sell', 'customers.read'],
-    query: c.posCustomerQuery,
-    response: z.object({ items: z.array(c.posCustomer) }),
-  }),
+  crm(
+    'get',
+    '/pos/customers',
+    'Find a customer at the till (by code, name, phone, email or a scanned customer-app member code), with points and available credit',
+    {
+      permission: ['pos.sell', 'customers.read'],
+      query: c.posCustomerQuery,
+      response: z.object({ items: z.array(c.posCustomer) }),
+    },
+  ),
   crm('post', '/pos/customers', 'Quickly add a customer at the till', {
     permission: ['pos.sell', 'customers.manage'],
     body: c.quickCustomerRequest,
@@ -2654,9 +2659,12 @@ ROUTES.push(
     query: c.shopLookupQuery,
     response: c.shopPreview,
   }),
-  me('get', '/me/shops', 'Your shop links, with the aquariums shared with each', {
-    response: c.shopLinkList,
-  }),
+  me(
+    'get',
+    '/me/shops',
+    'Your shop links, with the aquariums shared with each, your customer record there and whether its AI is open to you',
+    { response: c.myShopList },
+  ),
   me(
     'post',
     '/me/shops',
@@ -2667,6 +2675,79 @@ ROUTES.push(
     },
   ),
   me('delete', '/me/shops/{id}', 'End a shop link; its shares end with it', {}),
+  me(
+    'post',
+    '/me/crm-links/{id}/decision',
+    "Approve or decline a shop's request to link your customer record there",
+    { status: 200, body: c.decideCrmLinkRequest, response: c.crmDecisionResult },
+  ),
+  me('delete', '/me/crm-links/{id}', 'End the link to your customer record at a shop', {}),
+  me('get', '/me/shops/{linkId}/member-card', 'Your member card at a shop: the code the cashier scans', {
+    response: c.memberCard,
+  }),
+  me('post', '/me/shops/{linkId}/member-card', 'Replace your member code (the old one stops working)', {
+    status: 200,
+    response: c.memberCard,
+  }),
+  me('get', '/me/shops/{linkId}/purchases', 'Your purchases at a shop, newest first', {
+    query: c.purchaseQuery,
+    response: c.purchasePage,
+  }),
+  me('get', '/me/shops/{linkId}/purchases/{saleId}', 'One purchase with its lines, payments and returns', {
+    response: c.purchaseDetail,
+  }),
+  me('get', '/me/shops/{linkId}/loyalty', 'Your points at a shop, with their history', {
+    query: c.cursorQuery,
+    response: c.myLoyalty,
+  }),
+  me(
+    'post',
+    '/me/identification-photos',
+    'Upload a photo for identification (the body is the file: JPEG, PNG or WebP, at most 10 MB); it is re-encoded without metadata and deleted after 24 hours unless used',
+    { upload: c.AI_PHOTO_TYPES, response: c.aiPhoto },
+  ),
+  me('post', '/me/identifications', "Identify a fish or plant from photos, on a linked shop's AI credits", {
+    body: c.customerIdentifyRequest,
+    response: c.customerIdentification,
+  }),
+  me('get', '/me/identifications', 'Your identifications, newest first', {
+    query: c.cursorQuery,
+    response: c.customerIdentificationPage,
+  }),
+  me('get', '/me/identifications/{id}', 'An identification with its photos', {
+    response: c.customerIdentification,
+  }),
+  me('delete', '/me/identifications/{id}', 'Delete an identification and its photos', {}),
+  me('get', '/me/care/threads', 'Your care assistant conversations, newest first', {
+    query: c.cursorQuery,
+    response: c.customerThreadPage,
+  }),
+  me('post', '/me/care/threads', "Ask the care assistant a new question, on a linked shop's AI credits", {
+    body: c.customerCareStartRequest,
+    response: c.customerThread,
+  }),
+  me('get', '/me/care/threads/{id}', 'A care conversation with its sources', { response: c.customerThread }),
+  me('post', '/me/care/threads/{id}/messages', 'Ask a follow-up question in a conversation', {
+    body: c.customerCareFollowUpRequest,
+    response: c.customerThread,
+  }),
+  me('delete', '/me/care/threads/{id}', 'Delete a care conversation', {}),
+  me(
+    'post',
+    '/me/aquariums/{id}/compatibility',
+    "Check the aquarium's livestock, and species you might add, with the compatibility rules (free)",
+    { status: 200, body: c.aquariumCompatibilityRequest, response: c.aquariumCompatibility },
+  ),
+  me(
+    'post',
+    '/me/aquariums/{id}/compatibility/explain',
+    "The same check worded in plain language, on a linked shop's AI credits",
+    {
+      status: 200,
+      body: c.aquariumCompatibilityExplainRequest,
+      response: c.aquariumCompatibilityExplanation,
+    },
+  ),
   me('get', '/me/share-access', 'Every time a shop opened one of your shared aquariums', {
     query: c.cursorQuery,
     response: c.shareAccessPage,
@@ -2713,23 +2794,54 @@ ROUTES.push(
     },
   ),
   me('delete', '/me/push-devices/{id}', 'Stop push notifications to a device', {}),
-  shopApp('get', '/customer-app/settings', "The shop's customer app link code and counts", {
-    permission: SHOP_READ,
-    response: c.customerAppSettings,
-  }),
+  shopApp(
+    'get',
+    '/customer-app/settings',
+    "The shop's customer app link code, counts and customer AI settings",
+    {
+      permission: SHOP_READ,
+      response: c.customerAppSettingsView,
+    },
+  ),
+  shopApp(
+    'patch',
+    '/customer-app/settings',
+    "Switch customer AI on or off and set each customer's monthly cap in AI credits",
+    {
+      permission: 'customer_app.manage',
+      body: c.updateCustomerAppSettingsRequest,
+      response: c.customerAppSettingsView,
+    },
+  ),
+  shopApp(
+    'post',
+    '/customer-app/customers/{linkId}/crm-link',
+    'Propose one of your customer records to a linked customer; they approve or decline it in the app',
+    {
+      permission: ['customer_app.manage', 'customers.read'],
+      body: c.proposeCrmLinkRequest,
+      response: c.shopCrmLink,
+    },
+  ),
+  shopApp(
+    'delete',
+    '/customer-app/crm-links/{id}',
+    'Withdraw an unanswered request or end a customer record link (the customer is told)',
+    { permission: 'customer_app.manage', status: 200, response: c.shopCrmLink },
+  ),
   shopApp(
     'post',
     '/customer-app/settings/code',
     'Create or replace the link code (the old code stops working; links stay)',
     {
       permission: 'customer_app.manage',
-      response: c.customerAppSettings,
+      response: c.customerAppSettingsView,
     },
   ),
   shopApp('get', '/customer-app/customers', 'Customers linked to the shop, with the aquariums each shares', {
     permission: SHOP_READ,
     query: c.linkedCustomerQuery,
-    response: c.linkedCustomerPage,
+    response: c.linkedCustomerViewPage,
   }),
   shopApp(
     'delete',

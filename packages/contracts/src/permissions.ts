@@ -91,7 +91,8 @@ export const PERMISSIONS = {
   },
   'customer_aquariums.read': {
     module: 'crm',
-    description: 'See linked customer app users and the aquariums they share with the shop (each view is logged)',
+    description:
+      'See linked customer app users and the aquariums they share with the shop (each view is logged)',
   },
   'price_lists.manage': {
     module: 'crm',
@@ -177,7 +178,8 @@ export const PERMISSIONS = {
   },
   'ai.assist': {
     module: 'ai',
-    description: 'Ask the care and health assistants (uses AI credits); confirming a health observation they propose also needs health.record',
+    description:
+      'Ask the care and health assistants (uses AI credits); confirming a health observation they propose also needs health.record',
   },
   'ai.proposals.read': {
     module: 'ai',

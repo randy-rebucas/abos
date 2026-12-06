@@ -505,3 +505,27 @@ Implements ADR-008.
 - Push needs an EAS project id in the app build and the provider set on the server.
 - The app has no offline capture, no date pickers (typed dates and times) and no two-step sign-in. Accounts that use MFA are sent to the web.
 - There is no account deletion yet.
+
+## ADR-037: Customer AI and history: AI on a linked shop's credits, CRM links by consent, member codes
+
+**Status:** Accepted (Milestone 10b; owner decisions 2026-12-06: the shop proposes the CRM link and the customer approves or declines it in the app, either side can end it; once linked the app shows every past sale of that record, hidden again when the link ends; loyalty in the app is balance, history and a member QR the cashier scans; customer AI is off until the shop turns it on with a per-customer monthly cap, suggested 50 credits, and the customer picks the shop per question)
+
+Builds on ADR-008, ADR-032, ADR-033, ADR-034 and ADR-036.
+
+- **CRM link:** `customer_crm_links` ties a customer's shop link to one record in the shop's `customers` (proposed → linked or declined; proposed → withdrawn; linked → ended; one open link per shop link and per record). Nobody writes the table directly: `app_crm_link_propose` (needs `customer_app.manage` and `customers.read`; notifies the customer), `app_crm_link_decide` (only the customer it was proposed to), `app_crm_link_end` (the customer, or a member with `customer_app.manage`). Ending the shop link closes its CRM link.
+- **Member code:** accepting a link gives it a member code, `M` and 12 characters from the link-code alphabet (`memberCode`, shown as M-XXXX-XXXX-XXXX). The app shows it as a QR that holds the code; the till's customer search recognises a code (`isMemberCode`) and finds the record with `app_customer_by_member_code`, inside the current shop only. The customer can replace the code. Ending the link clears it.
+- **History and loyalty:** the customer reads a linked record only through definer functions that check the caller's own linked CRM link: `app_my_purchases` (pages of sales), `app_my_purchase` (a receipt with lines, payments and returns), `app_my_loyalty` (balance, value, points expiring within 30 days, history) and `app_crm_record_label` (code and name). They return no notes, credit limits or other staff fields. Policies on the shop's tables are unchanged, so a customer never reads `customers` or `sales` directly.
+- **Customer AI:** identification, the care assistant and the worded compatibility explanation. The rule-based compatibility check on a home aquarium is free and needs no shop. `CustomerAiRunner` (`customer-app/ai-runner.ts`) clears a call through the platform's switches and the gateway from `ai/runner`, then `app_customer_ai_access`: an active link of the caller's own, the shop's `ai_enabled`, its plan feature, its monthly `ai_credits`, and the customer's monthly cap at that shop (`customer_ai_off`, `customer_ai_cap_reached`). The model call runs outside any transaction; `app_customer_ai_record` logs it in the shop's `ai_requests` with `channel = 'customer_app'` and the customer as user, so it counts against the shop's credits and appears in its usage.
+- **What the model sees:** published species knowledge and the customer's own aquarium records, never the shop's business data or documents. The customer care assistant retrieves global knowledge by words only (no embeddings call). The same pure rules decide what people see as in the shop (`finalizeIdentification`, `finalizeCareAnswer`, `explanationProblems`): cited statements, no medication, doses or definitive diagnosis. There is no health assistant for customers.
+- **Customer AI data:** `customer_ai_photos` (re-encoded without metadata, stored under `users/<owner>/ai-photos/`, 24 h unused and 90 days used, deleted by the worker's existing photo purge), `customer_identifications`, `customer_ai_conversations` and `customer_ai_messages` (expire 180 days after the last message, purged by the worker's existing thread purge). They are owned by the customer with owner-only RLS; the shop whose credits paid for a result is recorded but cannot read it.
+- **Shop side:** Settings → Customer app turns customer AI on and sets the cap (`PATCH /customer-app/settings`), proposes and ends CRM links, and opens shared aquariums in a web view.
+- **Module:** `customer-app` may now also import `ai/runner` (the gateway token and switches), `knowledge/documents` (retrieval), and `livestock/identification` and `livestock/compatibility` (prompts and wording helpers). It still reads no business data through them.
+
+**Why:** the customer owns the app data but the shop pays for the model and owns the sales records. Putting the billing check and the history reads in definer functions keyed by the customer's own links keeps both sides' rows out of the other's reach, and the customer's consent is a row the database checks, not a client flag.
+
+**Consequences:**
+
+- A customer with no linked shop that has AI turned on gets only the free compatibility rules.
+- A shop sees its customers' AI use as credits and request rows, not their questions or photos.
+- Purchase history covers the linked record only; sales made without a customer, or on another record, do not appear.
+- Ending the link hides the history again; nothing is copied to the customer.

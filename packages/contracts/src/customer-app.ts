@@ -440,6 +440,7 @@ export function nextReminderDue(s: ReminderSchedule, after: Date): Date {
 export const NOTIFICATION_KINDS = {
   reminder: 'Reminder',
   shop_link: 'Shop link',
+  crm_link: 'Customer record',
   system: 'ABOS',
 } as const;
 export type NotificationKind = keyof typeof NOTIFICATION_KINDS;

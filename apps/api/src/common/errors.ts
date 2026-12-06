@@ -86,6 +86,10 @@ export const STATUS: Record<ErrorCode, number> = {
   shop_already_linked: 409,
   link_not_active: 409,
   customer_limit_reached: 409,
+  customer_ai_off: 403,
+  customer_ai_cap_reached: 402,
+  crm_link_exists: 409,
+  crm_link_not_open: 409,
   internal_error: 500,
 };
 
@@ -169,6 +173,11 @@ const DEFAULT_MESSAGES: Partial<Record<ErrorCode, string>> = {
   shop_already_linked: 'You are already linked to this shop.',
   link_not_active: 'This shop link has ended. Link to the shop again first.',
   customer_limit_reached: 'You have reached the most you can add here. Remove one first.',
+  customer_ai_off: 'This shop does not offer AI in the customer app.',
+  customer_ai_cap_reached:
+    "You have used this month's AI allowance at this shop. It renews at the start of next month.",
+  crm_link_exists: 'This customer already has a linked or pending customer record at this shop.',
+  crm_link_not_open: 'This customer record request is no longer open.',
   not_found: 'Not found.',
   internal_error: 'Something went wrong.',
 };

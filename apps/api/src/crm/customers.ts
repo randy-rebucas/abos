@@ -26,6 +26,7 @@ import {
   updateAddressRequest,
   updateCustomerRequest,
   uuid,
+  memberCode,
 } from '@abos/contracts';
 import { appendAudit, type Tx } from '@abos/database';
 import { sql } from 'drizzle-orm';
@@ -283,6 +284,17 @@ export class CustomersService {
       req,
       ['pos.sell', 'customers.read'],
       async (tx, ctx) => {
+        // A scanned or typed member card from the customer app (Milestone 10b) finds that customer only.
+        const member = memberCode.safeParse(q.q);
+        if (member.success) {
+          const found = await tx.execute<{ id: string | null }>(
+            sql`select app_customer_by_member_code(${member.data}) as id`,
+          );
+          const id = found[0]?.id;
+          return {
+            items: id ? [await this.posCustomer(tx, ctx, id, await hasFeature(tx, 'wholesale'))] : [],
+          };
+        }
         const term = likeOf(q.q);
         const rows = await tx.execute<{ id: string }>(sql`
           select c.id from customers c

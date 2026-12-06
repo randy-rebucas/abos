@@ -1,5 +1,5 @@
 import { useQueryClient } from '@tanstack/react-query';
-import { useCallback, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { errorText } from './client';
 
 /**
@@ -45,4 +45,22 @@ export const keys = {
   shops: ['shops'] as const,
   access: ['share-access'] as const,
   notifications: ['notifications'] as const,
+  purchases: (linkId: string) => ['shops', linkId, 'purchases'] as const,
+  purchase: (linkId: string, saleId: string) => ['shops', linkId, 'purchases', saleId] as const,
+  loyalty: (linkId: string) => ['shops', linkId, 'loyalty'] as const,
+  memberCard: (linkId: string) => ['shops', linkId, 'member-card'] as const,
+  identifications: ['identifications'] as const,
+  identification: (id: string) => ['identifications', id] as const,
+  careThreads: ['care-threads'] as const,
+  careThread: (id: string) => ['care-threads', id] as const,
 };
+
+/** The value after it stopped changing for `ms`, for searches as the person types. */
+export function useDebounced<T>(value: T, ms: number): T {
+  const [v, setV] = useState(value);
+  useEffect(() => {
+    const t = setTimeout(() => setV(value), ms);
+    return () => clearTimeout(t);
+  }, [value, ms]);
+  return v;
+}

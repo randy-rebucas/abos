@@ -112,7 +112,15 @@ import { LocationsController, LocationsService } from './tenancy/locations.js';
 import { MembersController, MembersService } from './tenancy/members.js';
 import { TenantsController, TenantsService } from './tenancy/tenants.js';
 import { CustomerAquariumsController, CustomerAquariumsService } from './customer-app/aquariums.js';
+import { CustomerAiRunner } from './customer-app/ai-runner.js';
+import { CustomerCareController, CustomerCareService } from './customer-app/care.js';
 import { CustomerScope } from './customer-app/common.js';
+import {
+  CustomerCompatibilityController,
+  CustomerCompatibilityService,
+} from './customer-app/compatibility.js';
+import { CustomerHistoryController, CustomerHistoryService } from './customer-app/history.js';
+import { CustomerIdentifyController, CustomerIdentifyService } from './customer-app/identify.js';
 import {
   CustomerNotificationsController,
   CustomerNotificationsService,
@@ -209,6 +217,10 @@ class AppModule {
         CustomerRemindersController,
         CustomerNotificationsController,
         ShopCustomerAppController,
+        CustomerHistoryController,
+        CustomerIdentifyController,
+        CustomerCareController,
+        CustomerCompatibilityController,
       ],
       providers: [
         { provide: CONFIG, useValue: config },
@@ -304,6 +316,11 @@ class AppModule {
         CustomerRemindersService,
         CustomerNotificationsService,
         ShopCustomerAppService,
+        CustomerAiRunner,
+        CustomerHistoryService,
+        CustomerIdentifyService,
+        CustomerCareService,
+        CustomerCompatibilityService,
         // Order matters: authentication first, then rate limits (which key on the user).
         { provide: APP_GUARD, useClass: AuthGuard },
         { provide: APP_GUARD, useClass: RateLimitGuard },

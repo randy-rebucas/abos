@@ -31,6 +31,8 @@ export interface Tokens {
 export interface RequestOptions {
   method?: 'GET' | 'POST' | 'PATCH' | 'PUT' | 'DELETE';
   body?: unknown;
+  /** A file sent as the body itself (a photo), instead of JSON. */
+  file?: { data: Blob; contentType: string };
   query?: Record<string, string | number | undefined>;
   /** No token: sign-in, registration, password reset. */
   anonymous?: boolean;
@@ -73,10 +75,14 @@ export function createApiClient(opts: {
         method: o.method ?? 'GET',
         headers: {
           Accept: 'application/json',
-          ...(o.body !== undefined ? { 'Content-Type': 'application/json' } : {}),
+          ...(o.file
+            ? { 'Content-Type': o.file.contentType }
+            : o.body !== undefined
+              ? { 'Content-Type': 'application/json' }
+              : {}),
           ...(token ? { Authorization: `Bearer ${token}` } : {}),
         },
-        body: o.body !== undefined ? JSON.stringify(o.body) : undefined,
+        body: o.file ? o.file.data : o.body !== undefined ? JSON.stringify(o.body) : undefined,
       });
     } catch {
       throw new ApiError('network_error', 'Cannot reach ABOS. Check your connection and try again.', 0);

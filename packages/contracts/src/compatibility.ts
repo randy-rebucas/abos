@@ -3,6 +3,7 @@ import { uuid } from './common.js';
 import {
   citationView,
   diet,
+  type Species,
   type SpeciesFact,
   type SpeciesFields,
   speciesFact,
@@ -591,6 +592,41 @@ export function evaluateCompatibility(
     pairs,
     subjects: results,
   };
+}
+
+/** The facts the rules read, from a published species (null when there is none). */
+export function compatibilityFacts(sp: Species | null): CompatibilityFacts | null {
+  if (!sp) return null;
+  return {
+    group: sp.group,
+    waterType: sp.waterType,
+    temperature: sp.temperature,
+    ph: sp.ph,
+    hardness: sp.hardness,
+    salinity: sp.salinity,
+    diet: sp.diet,
+    temperament: sp.temperament,
+    adultSizeCm: sp.adultSizeCm,
+    minTankLiters: sp.minTankLiters,
+    minGroupSize: sp.minGroupSize,
+    reefSafe: sp.reefSafe,
+  };
+}
+
+/** Citations for exactly the facts the checks of an evaluation read, per subject key. */
+export function usedCitations(
+  evaluation: Pick<CompatibilityEvaluation, 'pairs' | 'subjects'>,
+  subjects: readonly { key: string; species: Pick<Species, 'citations'> | null }[],
+): (z.infer<typeof citationView> & { subject: string })[] {
+  const used = new Set<string>();
+  for (const c of [...evaluation.pairs, ...evaluation.subjects].flatMap((r) => r.checks)) {
+    for (const f of c.facts) used.add(`${f.subject}|${f.fact}`);
+  }
+  return subjects.flatMap((b) =>
+    (b.species?.citations ?? [])
+      .filter((c) => used.has(`${b.key}|${c.fact}`))
+      .map((c) => ({ ...c, subject: b.key })),
+  );
 }
 
 // API schemas ---------------------------------------------------------------------------------------

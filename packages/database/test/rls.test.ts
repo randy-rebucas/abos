@@ -483,3 +483,246 @@ describe('customer-owned aquariums (ADR-036)', () => {
     expect(grants.map((g) => g.status)).toEqual(['revoked']);
   });
 });
+
+/** Rejects with a database error whose message (the AB000 code) contains `code`. */
+async function failsWith(p: Promise<unknown>, code: string): Promise<void> {
+  const e = (await p.then(
+    () => null,
+    (x: unknown) => x,
+  )) as { message?: string; cause?: { message?: string } } | null;
+  expect(e, `expected ${code}`).not.toBeNull();
+  expect(String(e?.cause?.message ?? e?.message)).toContain(code);
+}
+
+describe('customer records and customer AI (ADR-037)', () => {
+  it('changes record links only through their functions, each side only its own steps', async () => {
+    const customer = await makeUser();
+    const stranger = await makeUser();
+    const shopOwner = await makeUser();
+    const shop = await createTenant(shopOwner);
+    await owner.db.execute(
+      sql`insert into customer_app_settings (tenant_id, link_code) values (${shop}, ${`Q${randomUUID().slice(0, 7).toUpperCase()}`})`,
+    );
+    const link = await withUser(app.db, customer, async (tx) => {
+      const l = await tx.execute<{ id: string }>(sql`
+        insert into customer_shop_links (tenant_id, user_id) values (${shop}, ${customer}) returning id`);
+      return l[0]!.id;
+    });
+    const record = (
+      await owner.db.execute<{ id: string }>(sql`
+        insert into customers (tenant_id, code, name, notes) values (${shop}, 'C-9001', 'Record', 'Internal note')
+        returning id`)
+    )[0]!.id;
+    const asShop = <T>(q: ReturnType<typeof sql>) =>
+      withTenant(app.db, { userId: shopOwner, tenantId: shop }, (tx) =>
+        tx.execute<T & Record<string, unknown>>(q),
+      );
+
+    // No direct writes for anyone.
+    await expect(
+      asShop(
+        sql`insert into customer_crm_links (tenant_id, link_id, user_id, customer_id) values (${shop}, ${link}, ${customer}, ${record})`,
+      ),
+    ).rejects.toThrow();
+    const proposed = (
+      await asShop<{ id: string }>(sql`select app_crm_link_propose(${link}, ${record}) as id`)
+    )[0]!.id;
+    await expect(
+      withUser(app.db, customer, (tx) =>
+        tx.execute(
+          sql`update customer_crm_links set status = 'linked', member_code = 'MXXXX' where id = ${proposed}`,
+        ),
+      ),
+    ).rejects.toThrow();
+
+    // Only the customer it was proposed to answers; the record's sales stay closed until then.
+    await failsWith(
+      withUser(app.db, stranger, (tx) =>
+        tx.execute(sql`select app_crm_link_decide(${proposed}, true, 'MSTRANGER0000')`),
+      ),
+      'not_found',
+    );
+    await failsWith(
+      withUser(app.db, customer, (tx) => tx.execute(sql`select * from app_my_purchases(${link}, null, 10)`)),
+      'not_found',
+    );
+    await withUser(app.db, customer, (tx) =>
+      tx.execute(sql`select app_crm_link_decide(${proposed}, true, 'MABCDEFGHJKMN')`),
+    );
+
+    // Linked: the customer reads through the functions only, never the shop's tables or notes.
+    const label = await withUser(app.db, customer, (tx) =>
+      tx.execute<{ code: string; name: string }>(sql`select * from app_crm_record_label(${proposed})`),
+    );
+    expect(label[0]).toMatchObject({ code: 'C-9001', name: 'Record' });
+    expect(
+      await withUser(app.db, customer, (tx) =>
+        tx.execute(sql`select id from customers where id = ${record}`),
+      ),
+    ).toHaveLength(0);
+    const loyalty = await withUser(app.db, customer, (tx) =>
+      tx.execute<{ l: Record<string, unknown> }>(sql`select app_my_loyalty(${link}, null, 10) as l`),
+    );
+    expect(loyalty[0]!.l).toMatchObject({ points: 0, items: [] });
+    expect(JSON.stringify(loyalty[0]!.l)).not.toContain('Internal note');
+    await failsWith(
+      withUser(app.db, stranger, (tx) => tx.execute(sql`select app_my_loyalty(${link}, null, 10)`)),
+      'not_found',
+    );
+
+    // The till finds the record by its member code only inside the shop.
+    const found = await asShop<{ id: string | null }>(
+      sql`select app_customer_by_member_code('MABCDEFGHJKMN') as id`,
+    );
+    expect(found[0]!.id).toBe(record);
+    const rival = await makeUser();
+    const rivalShop = await createTenant(rival);
+    const elsewhere = await withTenant(app.db, { userId: rival, tenantId: rivalShop }, (tx) =>
+      tx.execute<{ id: string | null }>(sql`select app_customer_by_member_code('MABCDEFGHJKMN') as id`),
+    );
+    expect(elsewhere[0]!.id).toBeNull();
+
+    // A member without customer_app.manage cannot end it; the customer can.
+    const clerk = await makeUser();
+    await addMember(shop, clerk);
+    await failsWith(
+      withTenant(app.db, { userId: clerk, tenantId: shop }, (tx) =>
+        tx.execute(sql`select app_crm_link_end(${proposed}, 'shop')`),
+      ),
+      'forbidden',
+    );
+    await withUser(app.db, customer, (tx) =>
+      tx.execute(sql`select app_crm_link_end(${proposed}, 'customer')`),
+    );
+    const after = await owner.db.execute<{ status: string; member_code: string | null }>(
+      sql`select status, member_code from customer_crm_links where id = ${proposed}`,
+    );
+    expect(after[0]).toMatchObject({ status: 'ended', member_code: null });
+  });
+
+  it('keeps customers’ AI rows private, and bills a shop only through a link of the caller’s own', async () => {
+    const customer = await makeUser();
+    const stranger = await makeUser();
+    const shopOwner = await makeUser();
+    const shop = await createTenant(shopOwner);
+    await owner.db.execute(
+      sql`insert into customer_app_settings (tenant_id, link_code) values (${shop}, ${`P${randomUUID().slice(0, 7).toUpperCase()}`})`,
+    );
+    const link = await withUser(app.db, customer, async (tx) => {
+      const l = await tx.execute<{ id: string }>(sql`
+        insert into customer_shop_links (tenant_id, user_id) values (${shop}, ${customer}) returning id`);
+      return l[0]!.id;
+    });
+    const asShop = <T>(q: ReturnType<typeof sql>) =>
+      withTenant(app.db, { userId: shopOwner, tenantId: shop }, (tx) =>
+        tx.execute<T & Record<string, unknown>>(q),
+      );
+
+    // Off by default; the shop's switch turns it on.
+    const access = () =>
+      withUser(app.db, customer, (tx) =>
+        tx.execute<{ reason: string | null }>(sql`select reason from app_customer_ai_access(${link}, null)`),
+      );
+    expect((await access())[0]!.reason).toBe('customer_ai_off');
+    await asShop(sql`update customer_app_settings set ai_enabled = true where tenant_id = ${shop}`);
+    expect((await access())[0]!.reason).toBeNull();
+    expect(
+      (
+        await withUser(app.db, stranger, (tx) =>
+          tx.execute<{ reason: string }>(sql`select reason from app_customer_ai_access(${link}, null)`),
+        )
+      )[0]!.reason,
+    ).toBe('link_not_active');
+
+    // The request log: only through the function, only on one's own link, always channel customer_app.
+    await expect(
+      withUser(app.db, customer, (tx) =>
+        tx.execute(sql`
+          insert into ai_requests (tenant_id, user_id, feature, provider, model, status)
+          values (${shop}, ${customer}, 'identification', 'anthropic', 'claude-opus-5-5', 'succeeded')`),
+      ),
+    ).rejects.toThrow();
+    const entry = JSON.stringify({
+      feature: 'identification',
+      provider: 'anthropic',
+      model: 'claude-opus-5-5',
+      status: 'succeeded',
+      costMicros: 20000,
+    });
+    await failsWith(
+      withUser(app.db, stranger, (tx) =>
+        tx.execute(sql`select app_customer_ai_record(${link}, ${entry}::jsonb)`),
+      ),
+      'not_found',
+    );
+    await failsWith(
+      withUser(app.db, customer, (tx) =>
+        tx.execute(
+          sql`select app_customer_ai_record(${link}, ${JSON.stringify({ feature: 'business_assistant', provider: 'x', model: 'y', status: 'succeeded' })}::jsonb)`,
+        ),
+      ),
+      'validation_failed',
+    );
+    await withUser(app.db, customer, (tx) =>
+      tx.execute(sql`select app_customer_ai_record(${link}, ${entry}::jsonb)`),
+    );
+    const billed = await owner.db.execute<{ channel: string; user_id: string }>(
+      sql`select channel, user_id from ai_requests where tenant_id = ${shop}`,
+    );
+    expect(billed).toEqual([{ channel: 'customer_app', user_id: customer }]);
+    // A cap of 1 credit (10 000 micros) is now used up for this customer.
+    await asShop(sql`update customer_app_settings set ai_monthly_cap_credits = 1 where tenant_id = ${shop}`);
+    expect((await access())[0]!.reason).toBe('customer_ai_cap_reached');
+
+    // Photos, identifications and threads are the customer's alone.
+    const { photo, ident, thread } = await withUser(app.db, customer, async (tx) => {
+      const p = await tx.execute<{ id: string }>(sql`
+        insert into customer_ai_photos (owner_user_id, storage_key, size_bytes, width, height, sha256, expires_at)
+        values (${customer}, ${`users/${customer}/ai-photos/a.jpg`}, 10, 400, 300, 'x', now() + interval '1 day') returning id`);
+      const i = await tx.execute<{ id: string }>(sql`
+        insert into customer_identifications (owner_user_id, shop_tenant_id, status, photo_count, model, prompt_version, result)
+        values (${customer}, ${shop}, 'likely', 1, 'claude-opus-5-5', 'identify-customer-v1', '{}') returning id`);
+      await tx.execute(
+        sql`update customer_ai_photos set identification_id = ${i[0]!.id} where id = ${p[0]!.id}`,
+      );
+      const c = await tx.execute<{ id: string }>(sql`
+        insert into customer_ai_conversations (owner_user_id, shop_tenant_id, link_id, title, expires_at)
+        values (${customer}, ${shop}, ${link}, 'Feeding', now()) returning id`);
+      return { photo: p[0]!.id, ident: i[0]!.id, thread: c[0]!.id };
+    });
+    // A photo's file must live under its owner's key; a used photo cannot move to another result.
+    await expect(
+      withUser(app.db, customer, (tx) =>
+        tx.execute(sql`
+          insert into customer_ai_photos (owner_user_id, storage_key, size_bytes, width, height, sha256, expires_at)
+          values (${customer}, ${`users/${stranger}/ai-photos/b.jpg`}, 10, 400, 300, 'x', now())`),
+      ),
+    ).rejects.toThrow();
+    await failsWith(
+      withUser(app.db, customer, (tx) =>
+        tx.execute(
+          sql`update customer_ai_photos set identification_id = ${randomUUID()} where id = ${photo}`,
+        ),
+      ),
+      'photo_unavailable',
+    );
+    for (const [table, id] of [
+      ['customer_ai_photos', photo],
+      ['customer_identifications', ident],
+      ['customer_ai_conversations', thread],
+    ] as const) {
+      expect(await asShop(sql`select id from ${sql.raw(table)} where id = ${id}`)).toHaveLength(0);
+      expect(
+        await withUser(app.db, stranger, (tx) =>
+          tx.execute(sql`select id from ${sql.raw(table)} where id = ${id}`),
+        ),
+      ).toHaveLength(0);
+    }
+    // Deleting the identification expires its photo for the worker.
+    await withUser(app.db, customer, (tx) =>
+      tx.execute(sql`delete from customer_identifications where id = ${ident}`),
+    );
+    const claimed = await owner.db.execute<{ id: string }>(sql`select id from app_ai_photos_claim(500)`);
+    expect(claimed.map((c) => c.id)).toContain(photo);
+  });
+});

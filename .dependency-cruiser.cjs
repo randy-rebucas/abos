@@ -87,12 +87,13 @@ module.exports = {
     {
       name: 'customer-app-stands-apart',
       comment:
-        'Customer data is owned by the customer, not a shop (ADR-008, ADR-036): the customer app module reads published species knowledge and nothing else of the business modules, and no business module reads customer data except through it.',
+        'Customer data is owned by the customer, not a shop (ADR-008, ADR-036): the customer app module reads published species knowledge and nothing else of the business modules, and no business module reads customer data except through it. Customer AI (Milestone 10b, ADR-037) reuses the platform switches and gateway token from ai/runner, published-knowledge retrieval, and the identification and compatibility prompts and wording helpers; it reads no business data through them.',
       severity: 'error',
       from: { path: '^apps/api/src/customer-app' },
       to: {
         path: '^apps/api/src/(identity|tenancy|access|audit|billing|catalog|platform|inventory|procurement|imports|pos|crm|finance|knowledge|tanks|livestock|aquatic-health|breeding|ai|assistants)',
-        pathNot: '^apps/api/src/knowledge/species\\.ts$',
+        pathNot:
+          '^apps/api/src/(knowledge/(species|documents)|ai/runner|livestock/(identification|compatibility))\\.ts$',
       },
     },
     {
