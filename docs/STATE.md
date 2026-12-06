@@ -4,7 +4,7 @@ Where the build stands, so work can resume in any session. Update this file at t
 
 - **Spec:** [spec/abos-spec.md](spec/abos-spec.md) (verbatim from the owner). Interpretations and gaps: [spec/spec-notes.md](spec/spec-notes.md).
 - **Plan:** [architecture/roadmap.md](architecture/roadmap.md), milestone by milestone.
-- **Last updated:** 2026-12-06, Milestone 10b done (customer AI and history). Next: Milestone 11 (commerce and services).
+- **Last updated:** 2026-12-06, Milestone 11a (aquarium services) done and committed. Next: Milestone 11b (commerce); confirm D-3 (payment gateway) first.
 
 ## Milestone status
 
@@ -29,7 +29,9 @@ Where the build stands, so work can resume in any session. Update this file at t
 | 9b | AI assistants: aquarium consultant and business assistant | Done (2026-12-06) |
 | 10a | Customer ecosystem core: customer accounts, owned aquariums, share grants, reminders, notifications, Expo customer app | Done (2026-12-06) |
 | 10b | Customer ecosystem: AI in the customer app, purchase history and loyalty, shop view of shared aquariums | Done (2026-12-06) |
-| 11–13 | See roadmap | Not started |
+| 11a | Aquarium services: requests, quotations, technicians, appointments, service reports, contracts, staff app for technicians, billing through the till | Done (2026-12-06) |
+| 11b | Commerce: storefront, cart, orders, delivery and pickup, shipping rules, online payments (D-3) | Not started |
+| 12–13 | See roadmap | Not started |
 
 ## Decisions confirmed
 
@@ -60,6 +62,7 @@ Where the build stands, so work can resume in any session. Update this file at t
 | 2026-12-06 | Milestone 9b: the aquarium consultant suggests only species the business lists (out-of-stock ones marked, not hidden), prices everything from the catalog in code, and checks the stocking with the compatibility rules; its shopping list prints, downloads as CSV and loads into a POS cart that the cashier reviews (the AI writes nothing). The business assistant uses the same plan feature as the other assistants (`ai.assistants`), and each of its read-only tools also needs the permission and plan feature of the report it reads. "Money available after operating expenses" shows both the period's operating profit and the cash position (cash, bank and e-wallet less supplier and expense bills due within 30 days). |
 | 2026-12-06 | Milestone 10 is split: 10a customer accounts, owned aquariums (equipment, livestock, plants, water readings), share grants and shop links, feeding and maintenance reminders, notifications, and the Expo customer app for those; 10b AI identification, the care assistant and compatibility in the app, purchase history and loyalty, and the shop's view of shared aquariums in web-admin. Customers use the same `users` identity as staff (a person without a membership is just a customer); customer-owned rows are keyed by user with owner-only RLS, never by tenant. A customer links to a shop with the shop's code or QR and shares chosen aquariums read-only; the grant is revocable and every shop read is audited; linking to the shop's CRM customer needs the customer's consent. Customers' AI use goes through a linked shop whose plan has the customer-app feature, from that shop's credits with a per-customer monthly cap the shop sets; without a linked shop there is no AI; the rule-based compatibility check is free. |
 | 2026-12-06 | Milestone 10b: the shop proposes the link between a linked app customer and its CRM customer record and the customer approves or declines it in the app (either side can end it); once linked, the app shows every past sale of that record at that shop (receipts with lines, returns, points), hidden again if the link ends; loyalty in the app is the balance and history per shop plus a member QR the cashier scans at the POS to attach the customer; customer AI (identification, care assistant, worded compatibility) is off until the shop turns it on in Settings → Customer app with a per-customer monthly cap (suggested 50 credits), and with several linked shops the customer picks the shop per question. |
+| 2026-12-06 | Milestone 11 is split: 11a aquarium services, 11b commerce (storefront, orders, delivery, online payments; D-3 is decided at the start of 11b). Services are a new `services` plan feature in Professional and up. Technicians work in a new Expo staff app (`apps/mobile-staff`, technician jobs only for now) that records work, readings, photos and products used offline and syncs when back online, with conflicts flagged. A finished job or a contract period is billed through the till: it becomes a bill waiting at the POS, and the cashier charges it (cash, card, e-wallet or the customer’s credit account), so the BIR invoice, VAT and journals are the POS’s. |
 
 ## Open decisions
 
@@ -67,7 +70,7 @@ Each lists the recommended default. Confirm or change it before the milestone th
 
 | ID | Question | Recommended | Needed by |
 |---|---|---|---|
-| D-3 | Payment gateway for card and e-wallet payments, the storefront, and online subscription payments (the POS records payments meanwhile) | Research PayMongo, Xendit, Maya and GCash before the storefront (M11) | M11 |
+| D-3 | Payment gateway for card and e-wallet payments, the storefront, and online subscription payments (the POS records payments meanwhile) | Research PayMongo, Xendit, Maya and GCash before the storefront (M11b) | M11b |
 | D-6 | MQTT broker (EMQX or Mosquitto) and device credentials (password or client certificate) | EMQX with per-device passwords at first, certificates for commercial gateways | M12 |
 | D-9 | Hosting and region (for example a Singapore region for Philippine latency) | Decide before the first deployment, by M13 at the latest | M13 |
 | D-11 | Launch prices in PHP for each plan, and whether annual billing has a discount | Owner sets them in the control plane before the first paying tenant | Before launch |
@@ -871,6 +874,92 @@ Known limits:
 - The dev database got 0038's `app_my_loyalty` and `app_crm_record_label` by hand (`psql`) during the session; a fresh `pnpm db:reset --yes` applies the final file.
 - The Docker clock skew still makes two older tests fail.
 
+## Milestone 11a: aquarium services (2026-12-06)
+
+Built (ADR-038; migrations 0039 tables and 0040 security; plan feature `services` in Professional and up; permissions `services.read`, `services.manage`, `services.perform`):
+
+- **Contracts** (`services.ts`):
+  - Money: `serviceLineAmount`, `serviceTotal` (thousandths of a unit, half up, minor units).
+  - Quotations: `effectiveQuotationStatus` (a sent quotation past its date reads as expired).
+  - Contracts: `contractVisitDates`.
+  - Requests for every route. PATCH schemas use `withoutDefaults`, because zod 4 applies defaults inside `.partial()`.
+  - `workRecord`: the offline technician record.
+  - `saleLineInput`: a till line names exactly one of a product, livestock or a service bill line.
+  - New error codes: `bill_mismatch` and `quotation_expired`.
+- **Database:**
+  - New tables: service aquariums; requests; quotations and their lines; jobs with technicians; work records; readings; materials; photos; sync issues; reports; bills and their lines; contracts and their lines.
+  - Every new table has tenant RLS and a `(tenant_id, id)` key.
+  - Sale lines gain `service_bill_line_id`.
+  - Functions:
+    - `app_service_bill_charge`: checks every line and the customer, and marks the bill charged.
+    - `app_service_contracts_run`: run by the worker; it refuses user contexts.
+    - `app_service_today`.
+    - `app_my_services`, `app_my_service_request`, `app_my_quotation_decide` and `app_my_service_report`, for customers on an active CRM link.
+  - Stock movement type `service_use` with source `service_job`.
+  - Journal: `postServiceMaterial` posts the cost of used materials.
+- **API** (`apps/api/src/services/`; every route is in the OpenAPI document):
+  - Routes:
+    - `service-aquariums`;
+    - `service-requests` (close);
+    - `service-quotations` (draft, send, withdraw, decision);
+    - `service-jobs` (schedule from an approved quotation or for a customer, change, cancel, photos idempotent by client UUID);
+    - `technician/jobs` (the offline pack: jobs, profile ranges, last readings, van stock with barcodes) and `technician/sync`;
+    - `service-sync-issues` (resolve);
+    - `service-reports/:id` (by report or job id);
+    - `service-bills` (list, lines, cancel);
+    - `service-contracts`.
+  - Sync applies each record once per client UUID, each in its own transaction:
+    - outcomes are duplicate, applied, conflict (`job_changed` issue) or rejected with an error;
+    - a material the stock location can't cover stays `shortfall` with a `stock_shortfall` issue. It is posted inside a nested `tx.transaction`, because postgres-js fails the whole transaction at commit for a failed statement outside a driver savepoint.
+  - Completing a job writes the report snapshot and a bill waiting at the till. The bill holds the quotation lines (or the contract's per-visit lines) plus billable materials at shelf price.
+  - Customer routes are in `customer-app/services.ts`: `/me/shops/:linkId/services`, `/me/shops/:linkId/service-requests`, `/me/service-quotations/:id/decision` and `/me/service-reports/:id`.
+- **Till:**
+  - Sale lines with `serviceBillLineId` are priced from the bill, move no stock, and are charged whole through `services/bills.ts`.
+  - A void reopens the bill. A return never restocks a bill line.
+  - Module rule: the POS imports only `services/bills.ts`, and services never import the till, livestock, health, breeding, AI or tanks.
+- **Worker:** contract loop (`runServiceContractsOnce`): visits 14 days ahead and monthly fee bills, each once.
+- **Web-admin:**
+  - `/services` has tabs for jobs, requests, quotations, sync issues, contracts, aquariums and bills, gated by the plan feature and the services permissions; a cashier with only `pos.sell` sees bills.
+  - Printable report: `/services/report/[id]`.
+  - The till has a **Service bill** button (online only, needs the `services` and `crm` modules). It loads a bill's lines, locked, and the bill's customer. A bill is removed whole, and a bill in the cart blocks the sale while offline.
+- **Staff app** (`apps/mobile-staff`, new; Expo SDK 58, imports only `@abos/contracts`):
+  - Sign-in with MFA, then choose the shop.
+  - Offline start from the saved pack. Job detail with call and maps links.
+  - Start and complete, with live reading checks, material search by name, SKU or barcode, and camera photos.
+  - A durable outbox: photos first, then records in batches of 20, falling back to one by one. Conflicts and rejections are shown with fix, resend or drop.
+  - Sign-out syncs first and warns about unsent work.
+- **Customer app:** a services screen per shop (requests, quotations with approve or decline, upcoming visits, reports), a request form, and quotation and report screens.
+
+Checked:
+
+- `pnpm test` parts: 511 of 513 pass.
+  - By package: bridge 5, ai-sdk 11, contracts 35, security 4, database 35, mobile-customer 29, mobile-staff 18, worker 22, API 352 of 354.
+  - The two API failures are the known clock-skew tests (`pos-offline` e-journal and `care` "counts deaths since the start…").
+- New tests:
+  - `apps/api/test/services.test.ts` (13): plan gating; the full flow from quotation through app approval, job, pack, photos, sync, report and bill, to shortfall resolution and till charge and void; conflicts; rejected records; contracts.
+  - `packages/contracts/test/services.test.ts` (9).
+  - `apps/worker/test/services.test.ts` (2).
+  - `apps/mobile-staff/test/lib.test.ts` (18).
+  - `apps/mobile-customer/test/services.test.ts`.
+- `pnpm typecheck`, `pnpm depcheck` (no violations), `pnpm --filter @abos/web-admin build`, both Expo bundle checks and Prettier pass. `docs/api/openapi.json` was regenerated.
+- Nothing was run on a phone or emulator, and the web pages were not driven in a browser.
+
+Known limits:
+
+- Picking technicians in web-admin uses `GET /members` (needs `members.read`), and picking customers uses `GET /customers` (needs `customers.read`). There is no services-scoped technician list yet.
+- The till finds a bill's customer by searching its code. There is no "till customer by id" endpoint.
+- No endpoint lists a CRM customer's shared app aquariums, so a service aquarium's link to one is read-only in web-admin.
+- The customer app has no single-quotation route; it reads the services list. Dates are typed as text, and there is no offline cache.
+- Staff app:
+  - It has no network listener; retries happen on app focus and every 30 seconds.
+  - One test method applies to all readings in a form, and the screen doesn't offer photo captions.
+  - Work for another shop is sent only when that shop is chosen again.
+- Offline tills cannot charge service bills.
+- Contract schedule changes apply only to visits not yet created.
+- Retrying a failed photo upload in web-admin creates a new upload id, so the retry isn't de-duplicated.
+- The dev database got the final `app_post_journal` by hand during the session; a fresh `pnpm db:reset --yes` applies the final file.
+- Under the full parallel `pnpm test`, a suite occasionally fails while starting up, and the worker once failed after the API run; each passes when rerun. The Docker clock skew still makes two older tests fail.
+
 ## Environment facts (checked 2026-12-04)
 
 - To run: see "Commands" in [../CLAUDE.md](../CLAUDE.md). Docker Desktop must be running.
@@ -900,3 +989,4 @@ Known limits:
 | 2026-12-06 | Milestone 9b aquarium consultant and business assistant (shopping list to print, CSV and POS draft; carried species only; ai.assistants plus per-tool permissions; operating profit and cash after bills side by side) | Code above, 394 of 396 tests pass (2 timing flakes, see known limits); commit "Milestone 9b: aquarium consultant and business assistant" |
 | 2026-12-06 | Milestone 10a customer ecosystem core (Milestone 10 split 10a/10b; customers in `users`; link code or QR, read-only revocable shares with an access log; customer AI later through a linked shop) | Code above, 428 of 430 tests pass (2 clock-skew flakes, see known limits); commit "Milestone 10a: customer ecosystem core" |
 | 2026-12-06 | Milestone 10b customer AI and history (shop proposes CRM link, customer approves; all past sales of the record; balance, history and member QR; customer AI off until the shop enables it, 50-credit default cap, shop picked per question) | Code above, 459 of 461 tests pass (2 clock-skew flakes, see known limits); commit "Milestone 10b: customer AI and history" |
+| 2026-12-06 | Milestone 11a aquarium services (Milestone 11 split 11a services / 11b commerce; `services` plan feature in Professional and up; offline Expo staff app for technicians; bills charged at the till) | Code above, 511 of 513 tests pass (2 clock-skew flakes, see known limits); commit "Milestone 11a: aquarium services" |

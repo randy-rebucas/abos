@@ -280,6 +280,15 @@ export interface EventPayloads {
   'ai.proposal_rejected': { proposalId: string; kind: string };
   /** A knowledge document was added or changed; the worker embeds its new chunks. */
   'knowledge.document_changed': { documentId: string; version: number; scope: 'global' | 'business' };
+  // Aquarium services (Milestone 11a, ADR-038). Values are minor units.
+  'service.requested': { requestId: string; number: string; source: 'staff' | 'customer_app' };
+  'service.quotation_sent': { quotationId: string; number: string; customerId: string; total: number };
+  'service.quotation_decided': { quotationId: string; approved: boolean; method: string };
+  'service.job_scheduled': { jobId: string; number: string; technicianIds: string[]; scheduledStart: string };
+  'service.job_changed': { jobId: string; technicianIds: string[]; scheduledStart: string; status: string };
+  'service.job_completed': { jobId: string; reportId: string; billId: string | null };
+  'service.sync_issue_opened': { issueId: string; jobId: string; kind: string };
+  'service.bill_charged': { billId: string; saleId: string; total: number };
 }
 
 export type EventType = keyof EventPayloads;

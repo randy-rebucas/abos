@@ -76,7 +76,9 @@ export class ReturnsService {
 
         const lines = await tx.execute<LineRow>(sql`
           select l.id, l.variant_id, l.listing_id, l.item_id, l.quantity, l.net, l.vatable, l.vat, l.vat_exempt,
-                 l.zero_rated, coalesce(p.kind, 'livestock') as kind,
+                 l.zero_rated,
+                 -- A service bill line moved no stock (materials left stock at the job, ADR-038): never restocked.
+                 case when l.service_bill_line_id is not null then 'service' else coalesce(p.kind, 'livestock') end as kind,
                  case when l.listing_id is not null then coalesce((select -sum(m.value) from livestock_movements m
                    where m.source_line_id = l.id and m.type = 'sale'), 0) end as livestock_cost,
                  coalesce(r.quantity, 0) as r_quantity, coalesce(r.net, 0) as r_net,

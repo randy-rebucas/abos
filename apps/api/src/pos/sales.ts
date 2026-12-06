@@ -58,6 +58,7 @@ import {
 } from '../crm/common.js';
 import { priceListTiers, tierPrice } from '../crm/price-lists.js';
 import { type ListingRef, LivestockLedger, loadListings } from '../livestock/common.js';
+import { chargeServiceBills, serviceBillLinesForTill } from '../services/bills.js';
 import { promotionsFor } from './promotions.js';
 
 type QuoteInput = z.infer<typeof quoteRequest>;
@@ -97,6 +98,8 @@ interface PricedLine {
   unitPrice: number;
   priceListId: string | null;
   result: LineResult;
+  /** A service bill line (Milestone 11a): priced at the bill, no stock moves. */
+  serviceBillLineId: string | null;
 }
 
 interface Priced {
@@ -190,6 +193,7 @@ export class SalesService {
             unitPrice: l.unitPrice,
             priceListId: l.priceListId,
             result: l.result,
+            serviceBillLineId: l.serviceBillLineId,
           })),
           sum,
           paid,
@@ -199,6 +203,14 @@ export class SalesService {
           createdBy: ctx.userId,
           allowShortfall: false,
         });
+
+        // Service bills on this sale are charged whole, in the same transaction (ADR-038).
+        await chargeServiceBills(
+          tx,
+          ctx,
+          recorded.saleId,
+          priced.lines.flatMap((l) => (l.serviceBillLineId ? [l.serviceBillLineId] : [])),
+        );
 
         // Loyalty and the customer's account, in the same transaction (ADR-024). Redeeming first
         // checks the points the customer holds before this sale's points are added.
@@ -303,11 +315,12 @@ export class SalesService {
       const x = l.result;
       const ls = l.livestock;
       const lineRows = await tx.execute<{ id: string }>(sql`
-        insert into sale_lines (tenant_id, sale_id, line_no, variant_id, listing_id, batch_id, item_id, sku, description,
-          quantity, unit_price, gross, discount_kind, promotion_id, price_list_id, discount, vat_exemption, net, tax_class,
-          vatable, vat, vat_exempt, zero_rated)
+        insert into sale_lines (tenant_id, sale_id, line_no, variant_id, listing_id, batch_id, item_id, service_bill_line_id,
+          sku, description, quantity, unit_price, gross, discount_kind, promotion_id, price_list_id, discount, vat_exemption,
+          net, tax_class, vatable, vat, vat_exempt, zero_rated)
         values (${ctx.tenantId}::uuid, ${saleId}::uuid, ${i + 1}, ${l.variant?.id ?? null}::uuid,
           ${ls?.listing.id ?? null}::uuid, ${ls?.batchId ?? null}::uuid, ${ls?.itemId ?? null}::uuid,
+          ${l.serviceBillLineId ?? null}::uuid,
           ${ls ? ls.listing.code : l.variant!.sku}, ${ls ? ls.listing.name : l.variant!.description},
           ${qtyText(l.milli)}::numeric, ${l.unitPrice}, ${x.gross},
           ${x.discountKind}, ${x.promotionId}::uuid, ${l.priceListId}::uuid, ${x.discount}, ${x.vatExemption}, ${x.net}, ${x.taxClass},
@@ -331,7 +344,7 @@ export class SalesService {
         continue;
       }
       const variant = l.variant!;
-      if (variant.kind !== 'product') continue;
+      if (variant.kind !== 'product' || l.serviceBillLineId) continue;
       const lotId = variant.trackExpiry ? l.lotId : null;
       let take = l.milli;
       if (r.allowShortfall) {
@@ -791,7 +804,40 @@ export class SalesService {
     // Heads already taken by earlier lines of this cart, per batch and tank.
     const claimed = new Map<string, number>();
     const lines: PricedLine[] = [];
+    const billLines = await serviceBillLinesForTill(
+      tx,
+      ctx,
+      input.lines.flatMap((l) => (l.serviceBillLineId ? [l.serviceBillLineId] : [])),
+    );
     for (const l of input.lines) {
+      if (l.serviceBillLineId) {
+        // A service bill line (ADR-038): the bill's agreed price as the base, for the bill's customer;
+        // no promotions or price lists. A manual discount still needs pos.discount (checked above).
+        const b = billLines.get(l.serviceBillLineId)!;
+        if (customer?.id !== b.customerId || toMilli(l.quantity) !== b.milli)
+          throw new AppError('bill_mismatch', undefined, { billId: b.billId });
+        lines.push({
+          input: l,
+          variant: b.variant,
+          livestock: null,
+          milli: b.milli,
+          unitPrice: b.unitPrice,
+          priceListId: null,
+          serviceBillLineId: l.serviceBillLineId,
+          result: priceLine(
+            {
+              milli: b.milli,
+              unitPrice: b.unitPrice,
+              taxClass: b.variant.taxClass,
+              manual: l.scPwd ? null : l.discount,
+              scPwd: l.scPwd,
+              promotions: [],
+            },
+            tax,
+          ),
+        });
+        continue;
+      }
       if (l.listingId) {
         // Livestock (ADR-029): shelf price of the listing, no promotions or price lists; one priced
         // line per batch the heads come from.
@@ -806,6 +852,7 @@ export class SalesService {
             milli,
             unitPrice: listing.price,
             priceListId: null,
+            serviceBillLineId: null,
             result: priceLine(
               {
                 milli,
@@ -844,6 +891,7 @@ export class SalesService {
         unitPrice: listPrice ?? variant.price,
         priceListId: listPrice === null ? null : customer!.price_list_id,
         result,
+        serviceBillLineId: null,
       });
     }
     return { settings, terminal, variants, customer, loyalty: loyalty?.enabled ? loyalty : null, lines };
@@ -1036,6 +1084,7 @@ export class SalesService {
       promotion_id: string | null;
       promotion_name: string | null;
       price_list_id: string | null;
+      service_bill_line_id: string | null;
       discount: string;
       vat_exemption: string;
       net: string;
@@ -1047,7 +1096,7 @@ export class SalesService {
       returned: string;
       cost: string;
     }>(sql`
-      select l.id, l.line_no, l.variant_id, l.listing_id, l.batch_id, lb.number as batch_number, l.item_id, l.sku, l.description, l.quantity, l.unit_price, l.gross, l.discount_kind,
+      select l.id, l.line_no, l.variant_id, l.service_bill_line_id, l.listing_id, l.batch_id, lb.number as batch_number, l.item_id, l.sku, l.description, l.quantity, l.unit_price, l.gross, l.discount_kind,
              l.promotion_id, pr.name as promotion_name, l.price_list_id, l.discount, l.vat_exemption, l.net, l.tax_class, l.vatable,
              l.vat, l.vat_exempt, l.zero_rated,
              (select coalesce(sum(rl.quantity), 0) from sale_return_lines rl where rl.sale_line_id = l.id) as returned,
@@ -1083,6 +1132,7 @@ export class SalesService {
         id: l.id,
         lineNo: l.line_no,
         variantId: l.variant_id,
+        serviceBillLineId: l.service_bill_line_id,
         listingId: l.listing_id,
         batchId: l.batch_id,
         batchNumber: l.batch_number,
@@ -1133,6 +1183,8 @@ export interface RecordLine {
   unitPrice: number;
   priceListId: string | null;
   result: LineResult;
+  /** A service bill line (Milestone 11a): its stock left at the job, so none moves here. */
+  serviceBillLineId?: string | null;
 }
 
 export interface RecordInput {
@@ -1236,6 +1288,7 @@ function quoteOf(p: Priced): Quote {
     ...totals(p.lines.map((l) => l.result)),
     lines: p.lines.map((l) => ({
       variantId: l.variant?.id ?? null,
+      serviceBillLineId: l.serviceBillLineId,
       listingId: l.livestock?.listing.id ?? null,
       batchId: l.livestock?.batchId ?? null,
       batchNumber: l.livestock?.batchNumber ?? null,

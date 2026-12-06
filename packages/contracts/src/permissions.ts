@@ -94,6 +94,19 @@ export const PERMISSIONS = {
     description:
       'See linked customer app users and the aquariums they share with the shop (each view is logged)',
   },
+  'services.read': {
+    module: 'services',
+    description: 'See service requests, quotations, jobs, reports, bills and contracts',
+  },
+  'services.manage': {
+    module: 'services',
+    description:
+      'Manage client aquariums, requests, quotations, scheduling and technicians, service bills, contracts and sync issues',
+  },
+  'services.perform': {
+    module: 'services',
+    description: 'Carry out assigned service jobs: record work, readings, photos and materials used',
+  },
   'price_lists.manage': {
     module: 'crm',
     description: 'Create and edit wholesale price lists and assign them to customers',
@@ -253,6 +266,9 @@ export const SYSTEM_ROLES = {
       'price_lists.manage',
       'customer_app.manage',
       'customer_aquariums.read',
+      'services.read',
+      'services.manage',
+      'services.perform',
       'finance.read',
       'accounts.manage',
       'journals.post',
@@ -302,6 +318,9 @@ export const SYSTEM_ROLES = {
       'customers.manage',
       'customers.collect',
       'customer_aquariums.read',
+      'services.read',
+      'services.manage',
+      'services.perform',
       'expenses.manage',
       'livestock.read',
       'livestock.status',
@@ -374,6 +393,8 @@ export const SYSTEM_ROLES = {
       'health.record',
       'knowledge.documents.read',
       'customer_aquariums.read',
+      'services.read',
+      'services.perform',
     ],
   },
   breeder: {

@@ -86,7 +86,7 @@ flowchart TB
     crm[crm<br/>customers, loyalty]
     finance[finance<br/>journal, AR/AP, expenses]
     commerce[commerce<br/>storefront, orders, shipments]
-    services[field-services<br/>bookings, contracts, reports]
+    services[services<br/>client aquariums, quotations, jobs, contracts, bills]
   end
   subgraph Aquatic
     knowledge[knowledge<br/>global species, documents, retrieval]
@@ -108,7 +108,9 @@ flowchart TB
   breeding --> livestock
   livestock --> tanks & knowledge
   health --> livestock & tanks & knowledge
-  services --> crm & tanks & finance
+  services --> crm & inventory & finance
+  services -. water profiles .-> knowledge
+  pos -. charges bills .-> services
   iot --> tanks
   custapp -. species search .-> knowledge
   knowledge -. search embeddings .-> ai
@@ -122,6 +124,7 @@ Rules:
 - **Ledgers have a single writer.** Only `inventory` writes `inventory_movements` and only `livestock` writes `livestock_movements`. POS, procurement, commerce and breeding call those modules' services inside the same database transaction (ADR-004).
 - **AI proposes and people approve.** The `ai` module never calls a write service directly. It produces a proposal record that a person with the permission confirms; confirming calls the owning module's service with that person's permission (spec §13, ADR-010, ADR-032). No business module imports `ai`; `knowledge` uses its runner for search embeddings.
 - **Customer data stands apart.** `customer-app` owns rows keyed by the customer (`owner_user_id`, no tenant). A shop reads one only through a share grant, checked by the database and logged for the customer; nothing imports the module (ADR-008, ADR-036). Customer AI runs on a linked shop’s credits through its own runner, and a customer reads a shop’s sales only through a consented CRM link (ADR-037).
+- **Services bill through the till.** `services` takes materials out through the inventory ledger and posts their cost through finance; a finished job becomes a bill that the POS charges, so the invoice, VAT and journals are the POS’s. The POS uses only `services/bills.ts`, and nothing else depends on `services` (ADR-038).
 - **Events go through an outbox.** Domain events are written to an `outbox_events` table in the same transaction as the change, and a relay publishes them to BullMQ. Notifications, analytics, AI indexing and webhooks consume them. A lost publish never loses an event (ADR-005).
 
 ## 4. Request path and tenant context

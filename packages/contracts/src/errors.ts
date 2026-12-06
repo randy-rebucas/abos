@@ -92,6 +92,9 @@ export const ERROR_CODES = [
   'customer_ai_cap_reached',
   'crm_link_exists',
   'crm_link_not_open',
+  'quotation_expired',
+  'bill_mismatch',
+  'crm_link_required',
   'internal_error',
 ] as const;
 

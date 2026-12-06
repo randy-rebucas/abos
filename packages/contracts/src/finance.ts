@@ -179,6 +179,7 @@ export const JOURNAL_SOURCE_TYPES = [
   'fry_cost',
   'fry_release',
   'fry_batch',
+  'service_material',
 ] as const;
 export const journalSourceType = z.enum(JOURNAL_SOURCE_TYPES);
 export type JournalSourceType = z.infer<typeof journalSourceType>;

@@ -20,6 +20,10 @@ export const FEATURES = {
     description: "Customers' aquariums, shared with the shop",
   },
   wholesale: { name: 'Wholesale', description: 'Wholesale price lists and orders' },
+  services: {
+    name: 'Aquarium services',
+    description: 'Service requests, quotations, technician jobs, service reports and maintenance contracts',
+  },
   breeding: { name: 'Breeding', description: 'Breeding pairs, spawns and fry batches' },
   'analytics.advanced': { name: 'Advanced analytics', description: 'Analytics across branches' },
   'ai.business_assistant': {
@@ -99,6 +103,7 @@ const PROFESSIONAL: readonly Feature[] = [
   'reports.advanced',
   'ai.identification',
   'customer_aquariums',
+  'services',
   'ai.documents',
   'ai.assistants',
 ];

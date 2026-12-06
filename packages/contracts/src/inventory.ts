@@ -66,6 +66,7 @@ export const MOVEMENT_TYPES = [
   'sale_return',
   'treatment_use',
   'breeding_use',
+  'service_use',
 ] as const;
 export const movementType = z.enum(MOVEMENT_TYPES);
 
@@ -79,6 +80,7 @@ export const SOURCE_TYPES = [
   'sale_return',
   'livestock_treatment',
   'fry_feeding',
+  'service_job',
 ] as const;
 export const sourceType = z.enum(SOURCE_TYPES);
 

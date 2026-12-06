@@ -8,6 +8,7 @@ import { emailFor } from './emails.js';
 import { embedOnce } from './embeddings.js';
 import { purgeConversationsOnce } from './conversations.js';
 import { ExpoPushSender, fireRemindersOnce, purgeNotificationsOnce } from './reminders.js';
+import { runServiceContractsOnce } from './services.js';
 import { photoStoreFromConfig, purgePhotosOnce } from './photos.js';
 import { type DomainEventJob, EVENTS_QUEUE, relayOnce } from './relay.js';
 
@@ -103,6 +104,18 @@ async function reminderLoop() {
   }
 }
 
+async function contractLoop() {
+  while (!stopping) {
+    try {
+      const n = await runServiceContractsOnce(db);
+      if (n === 0) await new Promise((r) => setTimeout(r, config.REMINDER_INTERVAL_MS));
+    } catch (err) {
+      console.error('Service contract error:', err instanceof Error ? err.message : err);
+      await new Promise((r) => setTimeout(r, config.REMINDER_INTERVAL_MS));
+    }
+  }
+}
+
 async function shutdown() {
   stopping = true;
   await worker.close();
@@ -115,10 +128,11 @@ process.on('SIGINT', shutdown);
 process.on('SIGTERM', shutdown);
 
 console.log(
-  'ABOS worker started: outbox relay, domain-event consumers, knowledge embedder, AI photo and assistant thread clean-up, customer reminders.',
+  'ABOS worker started: outbox relay, domain-event consumers, knowledge embedder, AI photo and assistant thread clean-up, customer reminders, service contract visits and bills.',
 );
 void relayLoop();
 void embedLoop();
 void purgeLoop();
 void conversationLoop();
 void reminderLoop();
+void contractLoop();

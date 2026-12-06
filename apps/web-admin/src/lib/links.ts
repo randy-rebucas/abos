@@ -21,5 +21,7 @@ export function sourceHref(type: Movement['sourceType'], id: string): string {
       return `/care/treatments/${id}`;
     case 'fry_feeding':
       return `/breeding/batches/${id}`;
+    case 'service_job':
+      return `/services/jobs/${id}`;
   }
 }

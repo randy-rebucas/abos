@@ -49,6 +49,8 @@ export const keys = {
   purchase: (linkId: string, saleId: string) => ['shops', linkId, 'purchases', saleId] as const,
   loyalty: (linkId: string) => ['shops', linkId, 'loyalty'] as const,
   memberCard: (linkId: string) => ['shops', linkId, 'member-card'] as const,
+  services: (linkId: string) => ['shops', linkId, 'services'] as const,
+  serviceReport: (id: string) => ['service-reports', id] as const,
   identifications: ['identifications'] as const,
   identification: (id: string) => ['identifications', id] as const,
   careThreads: ['care-threads'] as const,

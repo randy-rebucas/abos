@@ -931,17 +931,17 @@ export const inventoryMovements = pgTable(
     }),
     check(
       'inventory_movements_type_check',
-      sql`${t.type} in ('opening','adjustment','count','transfer_out','transfer_in','transfer_shortage','receipt','purchase_return','sale','sale_void','sale_return','treatment_use','breeding_use')`,
+      sql`${t.type} in ('opening','adjustment','count','transfer_out','transfer_in','transfer_shortage','receipt','purchase_return','sale','sale_void','sale_return','treatment_use','breeding_use','service_use')`,
     ),
     check(
       'inventory_movements_source_check',
-      sql`${t.sourceType} in ('stock_adjustment','stock_count','stock_transfer','goods_receipt','purchase_return','sale','sale_return','livestock_treatment','fry_feeding')`,
+      sql`${t.sourceType} in ('stock_adjustment','stock_count','stock_transfer','goods_receipt','purchase_return','sale','sale_return','livestock_treatment','fry_feeding','service_job')`,
     ),
     check(
       'inventory_movements_sign_check',
       sql`${t.quantity} <> 0 and (${t.value} = 0 or sign(${t.value}) = sign(${t.quantity}))
         and (${t.type} not in ('opening','transfer_in','receipt','sale_void','sale_return') or ${t.quantity} > 0)
-        and (${t.type} not in ('transfer_out','transfer_shortage','purchase_return','sale','treatment_use','breeding_use') or ${t.quantity} < 0)`,
+        and (${t.type} not in ('transfer_out','transfer_shortage','purchase_return','sale','treatment_use','breeding_use','service_use') or ${t.quantity} < 0)`,
     ),
     check('inventory_movements_unit_cost_check', sql`${t.unitCost} >= 0`),
   ],
@@ -2139,6 +2139,8 @@ export const saleLines = pgTable(
     listingId: uuid('listing_id'),
     batchId: uuid('batch_id'),
     itemId: uuid('item_id'),
+    /** A service bill line this sale charges (Milestone 11a); its foreign key is in migration 0040. */
+    serviceBillLineId: uuid('service_bill_line_id'),
     sku: text('sku').notNull(),
     description: text('description').notNull(),
     quantity: qty('quantity').notNull(),
@@ -2854,7 +2856,7 @@ export const journalEntries = pgTable(
       sql`${t.sourceType} in ('manual','sale','sale_return','cash_session','pos_exception','customer_payment',
         'customer_account_entry','loyalty_transaction','stock_adjustment','stock_count','stock_transfer','goods_receipt',
         'purchase_return','supplier_invoice','supplier_payment','expense','livestock_batch','livestock_mortality',
-        'livestock_write_down','treatment_dose','fry_feeding','fry_cost','fry_release','fry_batch')
+        'livestock_write_down','treatment_dose','fry_feeding','fry_cost','fry_release','fry_batch','service_material')
         and ((${t.sourceType} = 'manual') = (${t.sourceId} is null))`,
     ),
   ],
@@ -5350,7 +5352,7 @@ export const userNotifications = pgTable(
   (t) => [
     index('user_notifications_user_idx').on(t.userId, t.id),
     index('user_notifications_created_idx').on(t.createdAt),
-    check('user_notifications_kind_check', sql`${t.kind} in ('reminder','shop_link','crm_link','system')`),
+    check('user_notifications_kind_check', sql`${t.kind} in ('reminder','shop_link','crm_link','service_quotation','service_report','system')`),
   ],
 );
 
@@ -5665,5 +5667,628 @@ export const customerAiMessages = pgTable(
       sql`(${t.role} = 'user' and ${t.text} is not null and ${t.answer} is null)
         or (${t.role} = 'assistant' and ${t.text} is null and ${t.answer} is not null)`,
     ),
+  ],
+);
+
+// Aquarium services (Milestone 11a, ADR-038) ----------------------------------------------------
+
+const SERVICE_KIND_SQL = sql.raw(
+  `('installation','tank_cleaning','water_change','equipment_installation','equipment_repair','aquascaping','relocation','maintenance','other')`,
+);
+const tenantFk = (
+  name: string,
+  cols: [AnyPgColumn, AnyPgColumn],
+  target: { tenantId: AnyPgColumn; id: AnyPgColumn },
+) => foreignKey({ name, columns: cols, foreignColumns: [target.tenantId, target.id] });
+
+/** A client's aquarium the shop services: shop data, at one of the customer's addresses. */
+export const serviceAquariums = pgTable(
+  'service_aquariums',
+  {
+    id: id(),
+    tenantId: tenantRef(),
+    customerId: uuid('customer_id').notNull(),
+    addressId: uuid('address_id'),
+    name: text('name').notNull(),
+    waterType: text('water_type').notNull(),
+    volumeLiters: numeric('volume_liters', { precision: 10, scale: 1 }),
+    profileId: uuid('profile_id').references(() => waterProfiles.id, { onDelete: 'restrict' }),
+    /** The customer's own app aquarium, read only through a share grant (ADR-036). */
+    sharedAquariumId: uuid('shared_aquarium_id').references(() => customerAquariums.id, {
+      onDelete: 'set null',
+    }),
+    notes: text('notes'),
+    status: text('status').notNull().default('active'),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [
+    unique('service_aquariums_tenant_id_key').on(t.tenantId, t.id),
+    index('service_aquariums_customer_idx').on(t.tenantId, t.customerId),
+    tenantFk('service_aquariums_customer_fk', [t.tenantId, t.customerId], customers),
+    tenantFk('service_aquariums_address_fk', [t.tenantId, t.addressId], customerAddresses),
+    check('service_aquariums_water_type_check', sql`${t.waterType} in ${WATER_TYPE_SQL}`),
+    check('service_aquariums_status_check', sql`${t.status} in ('active','retired')`),
+  ],
+);
+
+export const serviceRequests = pgTable(
+  'service_requests',
+  {
+    id: id(),
+    tenantId: tenantRef(),
+    number: text('number').notNull(),
+    customerId: uuid('customer_id').notNull(),
+    aquariumId: uuid('aquarium_id'),
+    addressId: uuid('address_id'),
+    branchId: uuid('branch_id'),
+    kind: text('kind').notNull(),
+    description: text('description').notNull(),
+    preferredFrom: date('preferred_from'),
+    preferredTo: date('preferred_to'),
+    source: text('source').notNull().default('staff'),
+    /** App requests: the customer's shared aquarium and the CRM link they asked through. */
+    sharedAquariumId: uuid('shared_aquarium_id').references(() => customerAquariums.id, {
+      onDelete: 'set null',
+    }),
+    crmLinkId: uuid('crm_link_id'),
+    status: text('status').notNull().default('open'),
+    closedReason: text('closed_reason'),
+    createdBy: userRef('created_by'),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [
+    unique('service_requests_tenant_id_key').on(t.tenantId, t.id),
+    unique('service_requests_number_key').on(t.tenantId, t.number),
+    index('service_requests_customer_idx').on(t.tenantId, t.customerId),
+    index('service_requests_status_idx').on(t.tenantId, t.status, t.id),
+    tenantFk('service_requests_customer_fk', [t.tenantId, t.customerId], customers),
+    tenantFk('service_requests_aquarium_fk', [t.tenantId, t.aquariumId], serviceAquariums),
+    tenantFk('service_requests_address_fk', [t.tenantId, t.addressId], customerAddresses),
+    tenantFk('service_requests_branch_fk', [t.tenantId, t.branchId], branches),
+    tenantFk('service_requests_crm_link_fk', [t.tenantId, t.crmLinkId], customerCrmLinks),
+    check('service_requests_kind_check', sql`${t.kind} in ${SERVICE_KIND_SQL}`),
+    check('service_requests_source_check', sql`${t.source} in ('staff','customer_app')`),
+    check(
+      'service_requests_status_check',
+      sql`${t.status} in ('open','quoted','approved','scheduled','completed','declined','cancelled')`,
+    ),
+    check(
+      'service_requests_dates_check',
+      sql`${t.preferredFrom} is null or ${t.preferredTo} is null or ${t.preferredFrom} <= ${t.preferredTo}`,
+    ),
+    check(
+      'service_requests_closed_check',
+      sql`(${t.status} in ('declined','cancelled')) = (${t.closedReason} is not null)`,
+    ),
+  ],
+);
+
+export const serviceQuotations = pgTable(
+  'service_quotations',
+  {
+    id: id(),
+    tenantId: tenantRef(),
+    number: text('number').notNull(),
+    requestId: uuid('request_id'),
+    customerId: uuid('customer_id').notNull(),
+    aquariumId: uuid('aquarium_id'),
+    branchId: uuid('branch_id'),
+    status: text('status').notNull().default('draft'),
+    validUntil: date('valid_until').notNull(),
+    notes: text('notes'),
+    currency: char('currency', { length: 3 }).notNull(),
+    total: money('total').notNull().default(0),
+    sentAt: timestamp('sent_at', { withTimezone: true }),
+    decidedAt: timestamp('decided_at', { withTimezone: true }),
+    approvalMethod: text('approval_method'),
+    decisionNote: text('decision_note'),
+    /** Staff who recorded the answer, or the customer who gave it in the app. */
+    decidedBy: userRef('decided_by'),
+    createdBy: userRef('created_by'),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [
+    unique('service_quotations_tenant_id_key').on(t.tenantId, t.id),
+    unique('service_quotations_number_key').on(t.tenantId, t.number),
+    uniqueIndex('service_quotations_one_sent_key')
+      .on(t.tenantId, t.requestId)
+      .where(sql`${t.status} = 'sent'`),
+    index('service_quotations_customer_idx').on(t.tenantId, t.customerId),
+    tenantFk('service_quotations_request_fk', [t.tenantId, t.requestId], serviceRequests),
+    tenantFk('service_quotations_customer_fk', [t.tenantId, t.customerId], customers),
+    tenantFk('service_quotations_aquarium_fk', [t.tenantId, t.aquariumId], serviceAquariums),
+    tenantFk('service_quotations_branch_fk', [t.tenantId, t.branchId], branches),
+    check(
+      'service_quotations_status_check',
+      sql`${t.status} in ('draft','sent','approved','declined','withdrawn')`,
+    ),
+    check(
+      'service_quotations_approval_check',
+      sql`${t.approvalMethod} is null or ${t.approvalMethod} in ('in_app','in_person','phone','written')`,
+    ),
+    check(
+      'service_quotations_decided_check',
+      sql`(${t.status} in ('approved','declined')) = (${t.decidedAt} is not null and ${t.approvalMethod} is not null)`,
+    ),
+    check('service_quotations_total_check', sql`${t.total} >= 0`),
+  ],
+);
+
+/** Lines of a quotation, a bill or a contract visit: a catalog variant at an agreed VAT-inclusive price. */
+const serviceLineColumns = () => ({
+  variantId: uuid('variant_id').notNull(),
+  lineNo: integer('line_no').notNull(),
+  description: text('description').notNull(),
+  quantity: qty('quantity').notNull(),
+  unitPrice: money('unit_price').notNull(),
+});
+const serviceLineChecks = (
+  prefix: string,
+  t: { quantity: AnyPgColumn; unitPrice: AnyPgColumn; tenantId: AnyPgColumn; variantId: AnyPgColumn },
+) => [
+  tenantFk(`${prefix}_variant_fk`, [t.tenantId, t.variantId], productVariants),
+  check(`${prefix}_quantity_check`, sql`${t.quantity} > 0`),
+  check(`${prefix}_price_check`, sql`${t.unitPrice} >= 0`),
+];
+
+export const serviceQuotationLines = pgTable(
+  'service_quotation_lines',
+  {
+    id: id(),
+    tenantId: tenantRef(),
+    quotationId: uuid('quotation_id').notNull(),
+    ...serviceLineColumns(),
+  },
+  (t) => [
+    unique('service_quotation_lines_tenant_id_key').on(t.tenantId, t.id),
+    unique('service_quotation_lines_no_key').on(t.quotationId, t.lineNo),
+    foreignKey({
+      name: 'service_quotation_lines_quotation_fk',
+      columns: [t.tenantId, t.quotationId],
+      foreignColumns: [serviceQuotations.tenantId, serviceQuotations.id],
+    }).onDelete('cascade'),
+    ...serviceLineChecks('service_quotation_lines', t),
+  ],
+);
+
+export const serviceContracts = pgTable(
+  'service_contracts',
+  {
+    id: id(),
+    tenantId: tenantRef(),
+    number: text('number').notNull(),
+    customerId: uuid('customer_id').notNull(),
+    aquariumId: uuid('aquarium_id').notNull(),
+    branchId: uuid('branch_id').notNull(),
+    warehouseId: uuid('warehouse_id'),
+    title: text('title').notNull(),
+    instructions: text('instructions'),
+    intervalDays: integer('interval_days').notNull(),
+    visitTime: text('visit_time').notNull(),
+    durationMinutes: integer('duration_minutes').notNull().default(60),
+    technicianId: userRef('technician_id'),
+    startsOn: date('starts_on').notNull(),
+    endsOn: date('ends_on'),
+    billing: text('billing').notNull(),
+    monthlyFee: money('monthly_fee'),
+    feeVariantId: uuid('fee_variant_id'),
+    chargeMaterials: boolean('charge_materials').notNull().default(true),
+    currency: char('currency', { length: 3 }).notNull(),
+    status: text('status').notNull().default('active'),
+    /** The worker's progress: visits exist up to this date; the next monthly bill is due then. */
+    scheduledThrough: date('scheduled_through'),
+    nextBillOn: date('next_bill_on'),
+    createdBy: userRef('created_by'),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [
+    unique('service_contracts_tenant_id_key').on(t.tenantId, t.id),
+    unique('service_contracts_number_key').on(t.tenantId, t.number),
+    index('service_contracts_customer_idx').on(t.tenantId, t.customerId),
+    index('service_contracts_due_idx').on(t.status, t.scheduledThrough),
+    tenantFk('service_contracts_customer_fk', [t.tenantId, t.customerId], customers),
+    tenantFk('service_contracts_aquarium_fk', [t.tenantId, t.aquariumId], serviceAquariums),
+    tenantFk('service_contracts_branch_fk', [t.tenantId, t.branchId], branches),
+    tenantFk('service_contracts_warehouse_fk', [t.tenantId, t.warehouseId], warehouses),
+    tenantFk('service_contracts_fee_variant_fk', [t.tenantId, t.feeVariantId], productVariants),
+    check('service_contracts_interval_check', sql`${t.intervalDays} between 1 and 365`),
+    check('service_contracts_time_check', sql`${t.visitTime} ~ '^([01][0-9]|2[0-3]):[0-5][0-9]$'`),
+    check('service_contracts_duration_check', sql`${t.durationMinutes} between 15 and 1440`),
+    check('service_contracts_dates_check', sql`${t.endsOn} is null or ${t.endsOn} >= ${t.startsOn}`),
+    check('service_contracts_billing_check', sql`${t.billing} in ('per_visit','monthly')`),
+    check(
+      'service_contracts_fee_check',
+      sql`(${t.billing} = 'monthly') = (${t.monthlyFee} is not null and ${t.feeVariantId} is not null)
+        and coalesce(${t.monthlyFee}, 0) >= 0`,
+    ),
+    check('service_contracts_status_check', sql`${t.status} in ('active','paused','ended')`),
+  ],
+);
+
+export const serviceContractLines = pgTable(
+  'service_contract_lines',
+  {
+    id: id(),
+    tenantId: tenantRef(),
+    contractId: uuid('contract_id').notNull(),
+    ...serviceLineColumns(),
+  },
+  (t) => [
+    unique('service_contract_lines_tenant_id_key').on(t.tenantId, t.id),
+    unique('service_contract_lines_no_key').on(t.contractId, t.lineNo),
+    foreignKey({
+      name: 'service_contract_lines_contract_fk',
+      columns: [t.tenantId, t.contractId],
+      foreignColumns: [serviceContracts.tenantId, serviceContracts.id],
+    }).onDelete('cascade'),
+    ...serviceLineChecks('service_contract_lines', t),
+  ],
+);
+
+export const serviceJobs = pgTable(
+  'service_jobs',
+  {
+    id: id(),
+    tenantId: tenantRef(),
+    number: text('number').notNull(),
+    customerId: uuid('customer_id').notNull(),
+    aquariumId: uuid('aquarium_id'),
+    addressId: uuid('address_id'),
+    branchId: uuid('branch_id').notNull(),
+    warehouseId: uuid('warehouse_id'),
+    requestId: uuid('request_id'),
+    quotationId: uuid('quotation_id'),
+    contractId: uuid('contract_id'),
+    /** A contract visit's date, so the worker creates each visit once. */
+    contractVisitOn: date('contract_visit_on'),
+    kind: text('kind').notNull(),
+    title: text('title').notNull(),
+    instructions: text('instructions'),
+    scheduledStart: timestamp('scheduled_start', { withTimezone: true }).notNull(),
+    durationMinutes: integer('duration_minutes').notNull().default(60),
+    billing: text('billing').notNull(),
+    chargeMaterials: boolean('charge_materials').notNull().default(true),
+    status: text('status').notNull().default('scheduled'),
+    startedAt: timestamp('started_at', { withTimezone: true }),
+    completedAt: timestamp('completed_at', { withTimezone: true }),
+    summary: text('summary'),
+    tasks: text('tasks')
+      .array()
+      .notNull()
+      .default(sql`'{}'::text[]`),
+    cancelledReason: text('cancelled_reason'),
+    createdBy: userRef('created_by'),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [
+    unique('service_jobs_tenant_id_key').on(t.tenantId, t.id),
+    unique('service_jobs_number_key').on(t.tenantId, t.number),
+    uniqueIndex('service_jobs_contract_visit_key')
+      .on(t.tenantId, t.contractId, t.contractVisitOn)
+      .where(sql`${t.contractId} is not null`),
+    index('service_jobs_schedule_idx').on(t.tenantId, t.scheduledStart),
+    index('service_jobs_customer_idx').on(t.tenantId, t.customerId),
+    tenantFk('service_jobs_customer_fk', [t.tenantId, t.customerId], customers),
+    tenantFk('service_jobs_aquarium_fk', [t.tenantId, t.aquariumId], serviceAquariums),
+    tenantFk('service_jobs_address_fk', [t.tenantId, t.addressId], customerAddresses),
+    tenantFk('service_jobs_branch_fk', [t.tenantId, t.branchId], branches),
+    tenantFk('service_jobs_warehouse_fk', [t.tenantId, t.warehouseId], warehouses),
+    tenantFk('service_jobs_request_fk', [t.tenantId, t.requestId], serviceRequests),
+    tenantFk('service_jobs_quotation_fk', [t.tenantId, t.quotationId], serviceQuotations),
+    tenantFk('service_jobs_contract_fk', [t.tenantId, t.contractId], serviceContracts),
+    check('service_jobs_kind_check', sql`${t.kind} in ${SERVICE_KIND_SQL}`),
+    check('service_jobs_duration_check', sql`${t.durationMinutes} between 15 and 1440`),
+    check('service_jobs_billing_check', sql`${t.billing} in ('quotation','contract','materials')`),
+    check(
+      'service_jobs_billing_source_check',
+      sql`(${t.billing} = 'quotation') = (${t.quotationId} is not null)
+        and (${t.billing} = 'contract') = (${t.contractId} is not null)
+        and (${t.contractId} is null) = (${t.contractVisitOn} is null)`,
+    ),
+    check(
+      'service_jobs_status_check',
+      sql`${t.status} in ('scheduled','in_progress','completed','cancelled')`,
+    ),
+    check(
+      'service_jobs_progress_check',
+      sql`(${t.status} not in ('in_progress','completed') or ${t.startedAt} is not null)
+        and (${t.status} = 'completed') = (${t.completedAt} is not null)
+        and (${t.status} = 'cancelled') = (${t.cancelledReason} is not null)
+        and (${t.completedAt} is null or ${t.completedAt} >= ${t.startedAt})`,
+    ),
+  ],
+);
+
+export const serviceJobTechnicians = pgTable(
+  'service_job_technicians',
+  {
+    tenantId: tenantRef(),
+    jobId: uuid('job_id').notNull(),
+    userId: uuid('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    lead: boolean('lead').notNull().default(false),
+  },
+  (t) => [
+    primaryKey({ name: 'service_job_technicians_pkey', columns: [t.jobId, t.userId] }),
+    uniqueIndex('service_job_technicians_one_lead')
+      .on(t.jobId)
+      .where(sql`${t.lead}`),
+    index('service_job_technicians_user_idx').on(t.tenantId, t.userId),
+    foreignKey({
+      name: 'service_job_technicians_job_fk',
+      columns: [t.tenantId, t.jobId],
+      foreignColumns: [serviceJobs.tenantId, serviceJobs.id],
+    }).onDelete('cascade'),
+  ],
+);
+
+export const serviceJobReadings = pgTable(
+  'service_job_readings',
+  {
+    id: id(),
+    tenantId: tenantRef(),
+    jobId: uuid('job_id').notNull(),
+    parameter: text('parameter').notNull(),
+    value: reading('value').notNull(),
+    method: text('method').notNull(),
+    rangeMin: reading('range_min'),
+    rangeMax: reading('range_max'),
+    evaluation: text('evaluation').notNull(),
+    measuredAt: timestamp('measured_at', { withTimezone: true }).notNull(),
+  },
+  (t) => [
+    unique('service_job_readings_tenant_id_key').on(t.tenantId, t.id),
+    unique('service_job_readings_parameter_key').on(t.jobId, t.parameter),
+    foreignKey({
+      name: 'service_job_readings_job_fk',
+      columns: [t.tenantId, t.jobId],
+      foreignColumns: [serviceJobs.tenantId, serviceJobs.id],
+    }),
+    check('service_job_readings_parameter_check', sql`${t.parameter} in ${WATER_PARAMETER_SQL}`),
+    check(
+      'service_job_readings_method_check',
+      sql`${t.method} in ('test_strip','liquid_kit','meter','sensor','lab')`,
+    ),
+    check(
+      'service_job_readings_evaluation_check',
+      sql`${t.evaluation} in ('in_range','low','high','no_reference')
+        and (${t.evaluation} = 'no_reference') = (${t.rangeMin} is null)
+        and (${t.rangeMin} is null) = (${t.rangeMax} is null)`,
+    ),
+  ],
+);
+
+export const serviceJobPhotos = pgTable(
+  'service_job_photos',
+  {
+    id: id(),
+    tenantId: tenantRef(),
+    jobId: uuid('job_id').notNull(),
+    /** The staff app's id for the photo, so a retried upload is stored once. */
+    clientUuid: uuid('client_uuid').notNull(),
+    kind: text('kind').notNull().default('other'),
+    caption: text('caption'),
+    storageKey: text('storage_key').notNull(),
+    sizeBytes: integer('size_bytes').notNull(),
+    width: integer('width').notNull(),
+    height: integer('height').notNull(),
+    createdBy: userRef('created_by'),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    unique('service_job_photos_tenant_id_key').on(t.tenantId, t.id),
+    unique('service_job_photos_client_key').on(t.tenantId, t.clientUuid),
+    unique('service_job_photos_storage_key').on(t.storageKey),
+    index('service_job_photos_job_idx').on(t.tenantId, t.jobId),
+    foreignKey({
+      name: 'service_job_photos_job_fk',
+      columns: [t.tenantId, t.jobId],
+      foreignColumns: [serviceJobs.tenantId, serviceJobs.id],
+    }),
+    check('service_job_photos_kind_check', sql`${t.kind} in ('before','after','other')`),
+    check(
+      'service_job_photos_key_check',
+      sql`${t.storageKey} like 'tenants/' || ${t.tenantId}::text || '/services/%'`,
+    ),
+  ],
+);
+
+export const serviceJobMaterials = pgTable(
+  'service_job_materials',
+  {
+    id: id(),
+    tenantId: tenantRef(),
+    jobId: uuid('job_id').notNull(),
+    clientUuid: uuid('client_uuid').notNull(),
+    variantId: uuid('variant_id').notNull(),
+    warehouseId: uuid('warehouse_id').notNull(),
+    quantity: qty('quantity').notNull(),
+    billable: boolean('billable').notNull().default(true),
+    status: text('status').notNull(),
+    /** The cost taken from stock (positive), once posted. */
+    cost: money('cost'),
+    createdBy: userRef('created_by'),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    unique('service_job_materials_tenant_id_key').on(t.tenantId, t.id),
+    unique('service_job_materials_client_key').on(t.tenantId, t.clientUuid),
+    index('service_job_materials_job_idx').on(t.tenantId, t.jobId),
+    foreignKey({
+      name: 'service_job_materials_job_fk',
+      columns: [t.tenantId, t.jobId],
+      foreignColumns: [serviceJobs.tenantId, serviceJobs.id],
+    }),
+    tenantFk('service_job_materials_variant_fk', [t.tenantId, t.variantId], productVariants),
+    tenantFk('service_job_materials_warehouse_fk', [t.tenantId, t.warehouseId], warehouses),
+    check('service_job_materials_quantity_check', sql`${t.quantity} > 0`),
+    check(
+      'service_job_materials_status_check',
+      sql`${t.status} in ('posted','shortfall','written_off')`,
+    ),
+    check('service_job_materials_cost_check', sql`(${t.status} = 'posted') = (${t.cost} is not null)`),
+  ],
+);
+
+/** Every work record the staff app sent, kept once per client UUID (idempotent sync). */
+export const serviceWorkRecords = pgTable(
+  'service_work_records',
+  {
+    id: id(),
+    tenantId: tenantRef(),
+    clientUuid: uuid('client_uuid').notNull(),
+    jobId: uuid('job_id').notNull(),
+    userId: uuid('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'restrict' }),
+    payload: jsonb('payload').notNull(),
+    outcome: text('outcome').notNull(),
+    receivedAt: timestamp('received_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    unique('service_work_records_tenant_id_key').on(t.tenantId, t.id),
+    unique('service_work_records_client_key').on(t.tenantId, t.clientUuid),
+    foreignKey({
+      name: 'service_work_records_job_fk',
+      columns: [t.tenantId, t.jobId],
+      foreignColumns: [serviceJobs.tenantId, serviceJobs.id],
+    }),
+    check('service_work_records_outcome_check', sql`${t.outcome} in ('applied','conflict')`),
+  ],
+);
+
+export const serviceSyncIssues = pgTable(
+  'service_sync_issues',
+  {
+    id: id(),
+    tenantId: tenantRef(),
+    kind: text('kind').notNull(),
+    jobId: uuid('job_id').notNull(),
+    workRecordId: uuid('work_record_id').notNull(),
+    materialId: uuid('material_id'),
+    reason: text('reason'),
+    status: text('status').notNull().default('open'),
+    resolution: text('resolution'),
+    note: text('note'),
+    resolvedBy: userRef('resolved_by'),
+    resolvedAt: timestamp('resolved_at', { withTimezone: true }),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    unique('service_sync_issues_tenant_id_key').on(t.tenantId, t.id),
+    index('service_sync_issues_status_idx').on(t.tenantId, t.status, t.id),
+    tenantFk('service_sync_issues_job_fk', [t.tenantId, t.jobId], serviceJobs),
+    tenantFk('service_sync_issues_record_fk', [t.tenantId, t.workRecordId], serviceWorkRecords),
+    tenantFk('service_sync_issues_material_fk', [t.tenantId, t.materialId], serviceJobMaterials),
+    check('service_sync_issues_kind_check', sql`${t.kind} in ('job_changed','stock_shortfall')`),
+    check(
+      'service_sync_issues_material_check',
+      sql`(${t.kind} = 'stock_shortfall') = (${t.materialId} is not null)`,
+    ),
+    check('service_sync_issues_status_check', sql`${t.status} in ('open','resolved')`),
+    check(
+      'service_sync_issues_resolution_check',
+      sql`(${t.status} = 'resolved') = (${t.resolution} is not null and ${t.resolvedAt} is not null)
+        and (${t.resolution} is null or ${t.resolution} in ('applied','discarded','posted_from_stock','written_off'))`,
+    ),
+  ],
+);
+
+/** The report a completed job leaves: a frozen snapshot, never edited. */
+export const serviceReports = pgTable(
+  'service_reports',
+  {
+    id: id(),
+    tenantId: tenantRef(),
+    number: text('number').notNull(),
+    jobId: uuid('job_id').notNull(),
+    report: jsonb('report').notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    unique('service_reports_tenant_id_key').on(t.tenantId, t.id),
+    unique('service_reports_number_key').on(t.tenantId, t.number),
+    unique('service_reports_job_key').on(t.tenantId, t.jobId),
+    tenantFk('service_reports_job_fk', [t.tenantId, t.jobId], serviceJobs),
+  ],
+);
+
+export const serviceBills = pgTable(
+  'service_bills',
+  {
+    id: id(),
+    tenantId: tenantRef(),
+    number: text('number').notNull(),
+    customerId: uuid('customer_id').notNull(),
+    branchId: uuid('branch_id').notNull(),
+    jobId: uuid('job_id'),
+    contractId: uuid('contract_id'),
+    /** A monthly contract bill's month (its first day). */
+    period: date('period'),
+    status: text('status').notNull().default('open'),
+    currency: char('currency', { length: 3 }).notNull(),
+    total: money('total').notNull(),
+    saleId: uuid('sale_id'),
+    cancelledReason: text('cancelled_reason'),
+    createdBy: userRef('created_by'),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [
+    unique('service_bills_tenant_id_key').on(t.tenantId, t.id),
+    unique('service_bills_number_key').on(t.tenantId, t.number),
+    uniqueIndex('service_bills_job_key')
+      .on(t.tenantId, t.jobId)
+      .where(sql`${t.jobId} is not null and ${t.status} <> 'cancelled'`),
+    uniqueIndex('service_bills_period_key')
+      .on(t.tenantId, t.contractId, t.period)
+      .where(sql`${t.period} is not null and ${t.status} <> 'cancelled'`),
+    index('service_bills_open_idx').on(t.tenantId, t.branchId, t.status),
+    tenantFk('service_bills_customer_fk', [t.tenantId, t.customerId], customers),
+    tenantFk('service_bills_branch_fk', [t.tenantId, t.branchId], branches),
+    tenantFk('service_bills_job_fk', [t.tenantId, t.jobId], serviceJobs),
+    tenantFk('service_bills_contract_fk', [t.tenantId, t.contractId], serviceContracts),
+    tenantFk('service_bills_sale_fk', [t.tenantId, t.saleId], sales),
+    check(
+      'service_bills_source_check',
+      sql`num_nonnulls(${t.jobId}, ${t.period}) = 1
+        and (${t.period} is null or (${t.contractId} is not null and extract(day from ${t.period}) = 1))`,
+    ),
+    check('service_bills_status_check', sql`${t.status} in ('open','charged','cancelled')`),
+    check(
+      'service_bills_state_check',
+      sql`(${t.status} = 'charged') = (${t.saleId} is not null)
+        and (${t.status} = 'cancelled') = (${t.cancelledReason} is not null)`,
+    ),
+    check('service_bills_total_check', sql`${t.total} >= 0`),
+  ],
+);
+
+export const serviceBillLines = pgTable(
+  'service_bill_lines',
+  {
+    id: id(),
+    tenantId: tenantRef(),
+    billId: uuid('bill_id').notNull(),
+    /** The job material it charges, if it is one. */
+    materialId: uuid('material_id'),
+    ...serviceLineColumns(),
+  },
+  (t) => [
+    unique('service_bill_lines_tenant_id_key').on(t.tenantId, t.id),
+    unique('service_bill_lines_no_key').on(t.billId, t.lineNo),
+    foreignKey({
+      name: 'service_bill_lines_bill_fk',
+      columns: [t.tenantId, t.billId],
+      foreignColumns: [serviceBills.tenantId, serviceBills.id],
+    }).onDelete('cascade'),
+    tenantFk('service_bill_lines_material_fk', [t.tenantId, t.materialId], serviceJobMaterials),
+    ...serviceLineChecks('service_bill_lines', t),
   ],
 );

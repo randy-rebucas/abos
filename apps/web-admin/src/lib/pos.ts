@@ -118,6 +118,13 @@ export function posErrorMessage(e: unknown): string {
       );
     case 'credit_limit_exceeded':
       return e.message || 'The amount charged to account is more than the customer’s available credit.';
+    case 'bill_mismatch':
+      return 'A service bill on this sale does not match: the bill’s customer must be on the sale and each bill line kept at its quantity. Remove the bill and load it again.';
+    case 'invalid_status':
+      // A service bill charged or cancelled since it was loaded (Milestone 11a).
+      return /service bill/i.test(e.message)
+        ? `${e.message} It was charged or cancelled meanwhile: remove it from the sale.`
+        : e.message;
     case 'network_error':
       return `${e.message} Nothing was lost: try again and the same request is sent.`;
     default:

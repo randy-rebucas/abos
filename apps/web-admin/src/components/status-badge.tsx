@@ -27,9 +27,23 @@ const TONES: Record<string, Tone> = {
   retired: 'neutral',
   unpaid: 'warn',
   paid: 'success',
+  // Aquarium services (Milestone 11a)
+  quoted: 'brand',
+  sent: 'brand',
+  scheduled: 'brand',
+  in_progress: 'warn',
+  declined: 'danger',
+  withdrawn: 'neutral',
+  expired: 'warn',
+  charged: 'success',
+  paused: 'warn',
+  ended: 'neutral',
+  shortfall: 'warn',
+  written_off: 'neutral',
+  resolved: 'success',
 };
 
-/** A document or record status with a consistent colour everywhere. */
-export function StatusBadge({ status }: { status: string }) {
-  return <Badge tone={TONES[status] ?? 'neutral'}>{humanize(status)}</Badge>;
+/** A document or record status with a consistent colour everywhere; `label` replaces the plain wording. */
+export function StatusBadge({ status, label }: { status: string; label?: string }) {
+  return <Badge tone={TONES[status] ?? 'neutral'}>{label ?? humanize(status)}</Badge>;
 }

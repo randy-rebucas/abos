@@ -853,6 +853,33 @@ export async function postTreatmentDose(tx: Tx, ctx: Ctx, doseId: string): Promi
   });
 }
 
+// Aquarium services (Milestone 11a, ADR-038) -------------------------------------------------------
+
+/**
+ * Materials used on a service job: their stock value goes to cost of sales when used, in the stock
+ * location's branch. The bill charged at the till later books only the revenue.
+ */
+export async function postServiceMaterial(tx: Tx, ctx: Ctx, materialId: string): Promise<void> {
+  const rows = await tx.execute<{ job_id: string; warehouse_id: string; number: string; at: string }>(sql`
+    select m.job_id, m.warehouse_id, j.number, coalesce(j.completed_at, j.started_at, now())::text as at
+    from service_job_materials m join service_jobs j on j.id = m.job_id
+    where m.tenant_id = ${ctx.tenantId}::uuid and m.id = ${materialId}::uuid`);
+  const m = rows[0]!;
+  const used = await tx.execute<{ v: string }>(sql`
+    select coalesce(sum(v.value), 0) as v from inventory_movements v
+    where v.tenant_id = ${ctx.tenantId}::uuid and v.source_type = 'service_job' and v.source_id = ${m.job_id}::uuid
+      and v.source_line_id = ${materialId}::uuid and v.type = 'service_use'`);
+  const value = -Number(used[0]!.v);
+  const branchId = await warehouseBranch(tx, ctx, m.warehouse_id);
+  await postJournal(tx, {
+    sourceType: 'service_material',
+    sourceId: materialId,
+    date: await businessDate(tx, ctx, m.at, branchId),
+    memo: `${m.number} materials`,
+    lines: [dr('cost_of_sales', value, { branchId }), cr('inventory', value, { branchId })],
+  });
+}
+
 // Breeding (Milestone 7b, ADR-031) ------------------------------------------------------------------
 
 async function fryBatchOf(tx: Tx, ctx: Ctx, fryBatchId: string) {

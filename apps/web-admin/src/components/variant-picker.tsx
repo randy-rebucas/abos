@@ -25,16 +25,19 @@ export function variantLabel(v: { productName: string; variantName: string | nul
 
 /**
  * Search the catalog by name, brand, SKU or barcode and choose a variant. Services are left out
- * (they hold no stock). A product with one active variant is chosen in one click.
+ * (they hold no stock) unless `kinds` includes them. A product with one active variant is chosen
+ * in one click.
  */
 export function VariantPicker({
   onPick,
   label = 'Add a product',
   excludeIds = [],
+  kinds = ['product'],
 }: {
   onPick: (v: PickedVariant) => void;
   label?: string;
   excludeIds?: string[];
+  kinds?: readonly ('product' | 'service')[];
 }) {
   const auth = useAuth();
   const qc = useQueryClient();
@@ -99,7 +102,7 @@ export function VariantPicker({
     }
   };
 
-  const items = (results.data ?? []).filter((p) => p.kind === 'product');
+  const items = (results.data ?? []).filter((p) => (kinds as readonly string[]).includes(p.kind));
 
   return (
     <div className="space-y-2">
@@ -165,7 +168,9 @@ export function VariantPicker({
             ) : results.isError ? (
               <p className="px-3 py-2 text-sm text-danger">{errorMessage(results.error)}</p>
             ) : items.length === 0 ? (
-              <p className="px-3 py-2 text-sm text-ink-muted">No stocked products match.</p>
+              <p className="px-3 py-2 text-sm text-ink-muted">
+                {kinds.includes('service') ? 'No products or services match.' : 'No stocked products match.'}
+              </p>
             ) : (
               <ul className="divide-y divide-line">
                 {items.map((p) => (

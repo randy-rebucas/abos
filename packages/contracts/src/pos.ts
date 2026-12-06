@@ -245,6 +245,11 @@ export const saleLineInput = z
   .object({
     variantId: uuid.nullable().default(null),
     listingId: uuid.nullable().default(null),
+    /**
+     * A line of a service bill (Milestone 11a, ADR-038): priced at the bill's agreed unit price, no
+     * stock moves (materials left stock at the job). The sale carries every line of the bill.
+     */
+    serviceBillLineId: uuid.nullable().default(null),
     quantity,
     /** A specific lot; otherwise the lot that expires first. */
     lotId: uuid.nullable().default(null),
@@ -258,9 +263,13 @@ export const saleLineInput = z
     /** The senior citizen or PWD discount applies to this line (needs scPwd on the sale). */
     scPwd: z.boolean().default(false),
   })
-  .refine((l) => (l.variantId === null) !== (l.listingId === null), {
-    message: 'Choose a product or a livestock listing.',
+  .refine((l) => [l.variantId, l.listingId, l.serviceBillLineId].filter((v) => v !== null).length === 1, {
+    message: 'Choose a product, a livestock listing or a service bill line.',
     path: ['variantId'],
+  })
+  .refine((l) => l.serviceBillLineId === null || l.lotId === null, {
+    message: 'Service bill lines take no stock.',
+    path: ['lotId'],
   })
   .refine((l) => l.listingId !== null || (l.batchId === null && l.tankId === null && l.itemId === null), {
     message: 'Batches, tanks and animals are for livestock lines.',
@@ -319,6 +328,8 @@ export const discountKind = z.enum(['none', 'promotion', 'manual', 'sc_pwd']);
 
 export const pricedLine = z.object({
   variantId: uuid.nullable(),
+  /** The service bill line it charges (Milestone 11a). */
+  serviceBillLineId: uuid.nullable(),
   /** Livestock lines: the listing, the batch the heads come from, and the animal when tracked. */
   listingId: uuid.nullable(),
   batchId: uuid.nullable(),

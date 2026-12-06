@@ -51,6 +51,7 @@ export const SOURCE_LABELS: Record<JournalSourceType, string> = {
   fry_cost: 'Breeding cost',
   fry_release: 'Fry release',
   fry_batch: 'Fry batch closed',
+  service_material: 'Service materials',
 };
 
 export const SUPPLIER_METHOD_LABELS: Record<SupplierPaymentMethod, string> = {
@@ -241,6 +242,9 @@ export function journalSourceHref(
       return null;
     case 'fry_batch':
       return id && `/breeding/batches/${id}`;
+    // Materials are shown on their service job, named in the memo.
+    case 'service_material':
+      return null;
     case 'manual':
       return null;
   }

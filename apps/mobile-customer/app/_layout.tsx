@@ -7,6 +7,7 @@ import { View } from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { Button, Heading, Loading, Muted, Screen } from '../src/components/ui';
 import { AuthProvider, useAuth } from '../src/lib/auth';
+import { serviceRoute } from '../src/lib/services';
 import { colors } from '../src/theme';
 
 const PUBLIC = new Set(['sign-in', 'register']);
@@ -22,14 +23,17 @@ function Gate() {
     if (status === 'signed_in' && PUBLIC.has(first)) router.replace('/');
   }, [status, first, router]);
 
-  // A tapped notification opens the shop, the aquarium or the inbox it is about.
+  // A tapped notification opens the quotation, report, shop, aquarium or inbox it is about.
   useEffect(() => {
     if (status !== 'signed_in') return;
     const sub = Notifications.addNotificationResponseReceivedListener((r) => {
       const data = r.notification.request.content.data as Record<string, unknown> | undefined;
       const aquariumId = typeof data?.aquariumId === 'string' ? data.aquariumId : null;
       const linkId = typeof data?.linkId === 'string' ? data.linkId : null;
-      router.push(linkId ? `/shops/${linkId}` : aquariumId ? `/aquarium/${aquariumId}` : '/inbox');
+      router.push(
+        serviceRoute(null, data) ??
+          (linkId ? `/shops/${linkId}` : aquariumId ? `/aquarium/${aquariumId}` : '/inbox'),
+      );
     });
     return () => sub.remove();
   }, [status, router]);
@@ -71,6 +75,10 @@ function Gate() {
       <Stack.Screen name="shops/[linkId]/purchase/[saleId]" options={{ title: 'Receipt' }} />
       <Stack.Screen name="shops/[linkId]/points" options={{ title: 'Points' }} />
       <Stack.Screen name="shops/[linkId]/card" options={{ title: 'Member card' }} />
+      <Stack.Screen name="shops/[linkId]/services" options={{ title: 'Services' }} />
+      <Stack.Screen name="shops/[linkId]/request-service" options={{ title: 'Ask for a service' }} />
+      <Stack.Screen name="shops/[linkId]/quotation/[id]" options={{ title: 'Quotation' }} />
+      <Stack.Screen name="shops/[linkId]/report/[id]" options={{ title: 'Service report' }} />
       <Stack.Screen name="aquarium/[id]/compatibility" options={{ title: 'Compatibility' }} />
       <Stack.Screen name="ai/index" options={{ title: 'AI from your shop' }} />
       <Stack.Screen name="ai/identify" options={{ title: 'Identify a fish' }} />

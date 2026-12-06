@@ -11,7 +11,7 @@ import { aiAllowanceText, aiReasonText } from '../../../src/lib/shop';
 
 /**
  * One linked shop: its request to link the person's customer record (approve or decline), and once
- * linked, purchases, points and the member card. Opened from the Shops tab and from an inbox notice.
+ * linked, purchases, points, the member card and aquarium services. Opened from the Shops tab and from an inbox notice.
  */
 export default function ShopDetail() {
   const { linkId } = useLocalSearchParams<{ linkId: string }>();
@@ -91,6 +91,11 @@ export default function ShopDetail() {
               subtitle="Show it at the till"
               onPress={() => router.push(`/shops/${link.id}/card`)}
             />
+            <Row
+              title="Services"
+              subtitle="Ask for a visit, answer quotations, read service reports"
+              onPress={() => router.push(`/shops/${link.id}/services`)}
+            />
           </Card>
           <Button
             title="Unlink my record"
@@ -111,10 +116,10 @@ export default function ShopDetail() {
       ) : null}
 
       {active && !crm ? (
-        <Card title="Purchases and points">
+        <Card title="Purchases, points and services">
           <Muted>
             When {link.shop.name} links your customer record, you approve it here and then see your purchases,
-            points and member card.
+            points and member card, and can ask the shop for aquarium services.
           </Muted>
         </Card>
       ) : null}

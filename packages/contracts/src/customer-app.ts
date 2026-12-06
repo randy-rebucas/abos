@@ -441,6 +441,8 @@ export const NOTIFICATION_KINDS = {
   reminder: 'Reminder',
   shop_link: 'Shop link',
   crm_link: 'Customer record',
+  service_quotation: 'Service quotation',
+  service_report: 'Service report',
   system: 'ABOS',
 } as const;
 export type NotificationKind = keyof typeof NOTIFICATION_KINDS;

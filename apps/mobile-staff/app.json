@@ -1,0 +1,35 @@
+{
+  "expo": {
+    "name": "ABOS Technician",
+    "slug": "abos-staff",
+    "scheme": "abos-staff",
+    "version": "0.1.0",
+    "orientation": "portrait",
+    "userInterfaceStyle": "light",
+    "ios": {
+      "bundleIdentifier": "app.abos.staff",
+      "supportsTablet": true
+    },
+    "android": {
+      "package": "app.abos.staff"
+    },
+    "plugins": [
+      "expo-router",
+      "expo-secure-store",
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": "Choose photos of the aquarium to add to the job.",
+          "cameraPermission": "Take before and after photos of the aquarium for the job.",
+          "microphonePermission": false
+        }
+      ]
+    ],
+    "experiments": {
+      "typedRoutes": false
+    },
+    "extra": {
+      "eas": {}
+    }
+  }
+}

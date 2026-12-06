@@ -127,7 +127,15 @@ import {
 } from './customer-app/notifications.js';
 import { CustomerRemindersController, CustomerRemindersService } from './customer-app/reminders.js';
 import { ShopCustomerAppController, ShopCustomerAppService } from './customer-app/shop.js';
+import { CustomerServicesController, CustomerServicesService } from './customer-app/services.js';
 import { CustomerShopsController, CustomerShopsService } from './customer-app/shops.js';
+import { ServiceAquariumsController, ServiceAquariumsService } from './services/aquariums.js';
+import { ServiceBillsController, ServiceBillsService } from './services/bills.js';
+import { ServiceContractsController, ServiceContractsService } from './services/contracts.js';
+import { ServiceJobsController, ServiceJobsService } from './services/jobs.js';
+import { ServiceQuotationsController, ServiceQuotationsService } from './services/quotations.js';
+import { ServiceRequestsController, ServiceRequestsService } from './services/requests.js';
+import { ServiceWorkController, ServiceWorkService } from './services/work.js';
 
 export const API_PREFIX = 'api/v1';
 
@@ -221,6 +229,14 @@ class AppModule {
         CustomerIdentifyController,
         CustomerCareController,
         CustomerCompatibilityController,
+        CustomerServicesController,
+        ServiceAquariumsController,
+        ServiceRequestsController,
+        ServiceQuotationsController,
+        ServiceJobsController,
+        ServiceWorkController,
+        ServiceContractsController,
+        ServiceBillsController,
       ],
       providers: [
         { provide: CONFIG, useValue: config },
@@ -321,6 +337,14 @@ class AppModule {
         CustomerIdentifyService,
         CustomerCareService,
         CustomerCompatibilityService,
+        CustomerServicesService,
+        ServiceAquariumsService,
+        ServiceRequestsService,
+        ServiceQuotationsService,
+        ServiceJobsService,
+        ServiceWorkService,
+        ServiceContractsService,
+        ServiceBillsService,
         // Order matters: authentication first, then rate limits (which key on the user).
         { provide: APP_GUARD, useClass: AuthGuard },
         { provide: APP_GUARD, useClass: RateLimitGuard },

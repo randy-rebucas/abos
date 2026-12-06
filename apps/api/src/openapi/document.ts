@@ -32,6 +32,7 @@ export interface RouteDoc {
     | 'knowledge'
     | 'platform'
     | 'customer-app'
+    | 'services'
     | 'system';
   /**
    * public: no token; user: signed in; tenant: signed in, X-Tenant-Id (or the path id) and membership;
@@ -2860,6 +2861,244 @@ ROUTES.push(
       response: c.sharedAquariumView,
     },
   ),
+);
+
+// Milestone 11a: aquarium services (ADR-038) -------------------------------------------------------
+const sv = route('services', 'services');
+const S_READ = ['services.read', 'services.manage', 'services.perform'] as const;
+const S_WORK = ['services.perform', 'services.manage'] as const;
+
+ROUTES.push(
+  sv('get', '/service-aquariums', "Clients' aquariums the shop services", {
+    permission: S_READ,
+    query: c.serviceAquariumQuery,
+    response: c.page(c.serviceAquarium),
+  }),
+  sv('get', '/service-aquariums/{id}', "A client's aquarium", {
+    permission: S_READ,
+    response: c.serviceAquarium,
+  }),
+  sv(
+    'post',
+    '/service-aquariums',
+    "Record a client's aquarium (optionally linked to one they share in the app)",
+    {
+      permission: 'services.manage',
+      body: c.createServiceAquariumRequest,
+      response: c.serviceAquarium,
+    },
+  ),
+  sv('patch', '/service-aquariums/{id}', "Change or retire a client's aquarium", {
+    permission: 'services.manage',
+    body: c.updateServiceAquariumRequest,
+    response: c.serviceAquarium,
+  }),
+  sv('get', '/service-requests', 'Service requests from staff and the customer app, newest first', {
+    permission: S_READ,
+    query: c.serviceRequestQuery,
+    response: c.page(c.serviceRequest),
+  }),
+  sv('get', '/service-requests/{id}', 'A service request with its quotations and jobs', {
+    permission: S_READ,
+    response: c.serviceRequest,
+  }),
+  sv('post', '/service-requests', 'Take a service request for a customer', {
+    permission: 'services.manage',
+    body: c.createServiceRequest,
+    response: c.serviceRequest,
+  }),
+  sv('post', '/service-requests/{id}/close', 'Close a request that will not go ahead', {
+    permission: 'services.manage',
+    status: 200,
+    body: c.closeRequest,
+    response: c.serviceRequest,
+  }),
+  sv('get', '/service-quotations', 'Quotations, newest first (a sent one past its date shows as expired)', {
+    permission: S_READ,
+    query: c.quotationQuery,
+    response: c.page(c.serviceQuotation),
+  }),
+  sv('get', '/service-quotations/{id}', 'A quotation with its lines', {
+    permission: S_READ,
+    response: c.serviceQuotation,
+  }),
+  sv('post', '/service-quotations', 'Draft a quotation (lines default to the branch shelf price)', {
+    permission: 'services.manage',
+    body: c.createQuotationRequest,
+    response: c.serviceQuotation,
+  }),
+  sv('patch', '/service-quotations/{id}', 'Change a draft quotation', {
+    permission: 'services.manage',
+    body: c.updateQuotationRequest,
+    response: c.serviceQuotation,
+  }),
+  sv(
+    'post',
+    '/service-quotations/{id}/send',
+    'Send a draft to the customer (a linked app customer is notified)',
+    {
+      permission: 'services.manage',
+      status: 200,
+      response: c.serviceQuotation,
+    },
+  ),
+  sv('post', '/service-quotations/{id}/withdraw', 'Withdraw a draft or sent quotation', {
+    permission: 'services.manage',
+    status: 200,
+    response: c.serviceQuotation,
+  }),
+  sv(
+    'post',
+    '/service-quotations/{id}/decision',
+    "Record the customer's answer given in person, by phone or in writing",
+    {
+      permission: 'services.manage',
+      status: 200,
+      body: c.recordQuotationDecisionRequest,
+      response: c.serviceQuotation,
+    },
+  ),
+  sv('get', '/service-jobs', 'Jobs, newest first, by status, dates, technician, customer or branch', {
+    permission: S_READ,
+    query: c.jobQuery,
+    response: c.page(c.serviceJobSummary),
+  }),
+  sv('get', '/service-jobs/{id}', 'A job with its work record, photos, materials, report and bill', {
+    permission: S_READ,
+    response: c.serviceJob,
+  }),
+  sv(
+    'post',
+    '/service-jobs',
+    'Schedule a job from an approved quotation, or for a customer (materials only)',
+    {
+      permission: 'services.manage',
+      body: c.scheduleJobRequest,
+      response: c.serviceJob,
+    },
+  ),
+  sv('patch', '/service-jobs/{id}', 'Reschedule an open job, change its technicians or stock location', {
+    permission: 'services.manage',
+    body: c.updateJobRequest,
+    response: c.serviceJob,
+  }),
+  sv('post', '/service-jobs/{id}/cancel', 'Cancel an open job (no materials taken from stock yet)', {
+    permission: 'services.manage',
+    status: 200,
+    body: c.cancelJobRequest,
+    response: c.serviceJob,
+  }),
+  sv(
+    'post',
+    '/service-jobs/{id}/photos',
+    'Add a photo to a job (the body is the file: JPEG, PNG or WebP); re-encoded without metadata, stored once per client UUID',
+    { permission: S_WORK, query: c.servicePhotoQuery, upload: c.AI_PHOTO_TYPES, response: c.servicePhoto },
+  ),
+  sv(
+    'get',
+    '/technician/jobs',
+    "The caller's open jobs for the coming days, with ranges and stock, for offline work",
+    {
+      permission: S_WORK,
+      query: c.technicianPackQuery,
+      response: c.technicianPack,
+    },
+  ),
+  sv(
+    'post',
+    '/technician/sync',
+    'Send work records from the staff app; each is applied, a duplicate, kept as a conflict, or rejected',
+    { permission: S_WORK, status: 200, body: c.syncWorkRequest, response: c.syncWorkResult },
+  ),
+  sv('get', '/service-sync-issues', 'Work records that conflicted and materials stock could not cover', {
+    permission: S_READ,
+    query: c.syncIssueQuery,
+    response: c.page(c.syncIssue),
+  }),
+  sv(
+    'post',
+    '/service-sync-issues/{id}/resolve',
+    'Apply or discard a conflicting record; take a short material from stock or write it off',
+    { permission: 'services.manage', status: 200, body: c.resolveSyncIssueRequest, response: c.syncIssue },
+  ),
+  sv('get', '/service-reports/{id}', "A finished job's report (by report id or job id) with photo links", {
+    permission: S_READ,
+    response: c.serviceReport,
+  }),
+  sv('get', '/service-contracts', 'Maintenance contracts, newest first', {
+    permission: S_READ,
+    query: c.contractQuery,
+    response: c.page(c.serviceContract),
+  }),
+  sv('get', '/service-contracts/{id}', 'A contract with its lines and upcoming visits', {
+    permission: S_READ,
+    response: c.serviceContract,
+  }),
+  sv(
+    'post',
+    '/service-contracts',
+    'Start a recurring maintenance contract (visits are created 14 days ahead)',
+    {
+      permission: 'services.manage',
+      body: c.createContractRequest,
+      response: c.serviceContract,
+    },
+  ),
+  sv(
+    'patch',
+    '/service-contracts/{id}',
+    'Change, pause, resume or end a contract (pausing or ending cancels unstarted visits)',
+    {
+      permission: 'services.manage',
+      body: c.updateContractRequest,
+      response: c.serviceContract,
+    },
+  ),
+  sv('get', '/service-bills', 'Service bills; open ones wait at the till', {
+    permission: [...S_READ, 'pos.sell'],
+    query: c.billQuery,
+    response: c.page(c.serviceBill),
+  }),
+  sv('get', '/service-bills/{id}', 'A service bill with its lines', {
+    permission: [...S_READ, 'pos.sell'],
+    response: c.serviceBill,
+  }),
+  sv('patch', '/service-bills/{id}', "Replace an open bill's lines", {
+    permission: 'services.manage',
+    body: c.updateBillRequest,
+    response: c.serviceBill,
+  }),
+  sv('post', '/service-bills/{id}/cancel', 'Cancel an open bill', {
+    permission: 'services.manage',
+    status: 200,
+    body: c.cancelBillRequest,
+    response: c.serviceBill,
+  }),
+  me(
+    'get',
+    '/me/shops/{linkId}/services',
+    'Your service requests, quotations, reports and upcoming visits at a shop',
+    {
+      response: c.myServices,
+    },
+  ),
+  me(
+    'post',
+    '/me/shops/{linkId}/service-requests',
+    'Ask a shop for a service (needs a linked customer record)',
+    {
+      body: c.myServiceRequestCreate,
+      response: c.myServices,
+    },
+  ),
+  me('post', '/me/service-quotations/{id}/decision', 'Approve or decline a quotation from a shop', {
+    status: 200,
+    body: c.myQuotationDecision,
+    response: z.object({ status: z.enum(['approved', 'declined']) }),
+  }),
+  me('get', '/me/service-reports/{id}', 'A service report from a shop, with photo links', {
+    response: c.serviceReport,
+  }),
 );
 
 function queryParams(s: z.ZodType) {

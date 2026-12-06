@@ -23,7 +23,8 @@ The spec's seven phases (spec §18), split into milestones that each end in work
 | 9b | AI assistants: consultant and business | 4 | Aquarium consultant over the catalog and the compatibility engine, business assistant over analytics read models | M9a |
 | 10a | Customer ecosystem core | 5 | Customer accounts, owned aquariums, shop links and share grants, reminders, notifications and push, the Expo customer app | M9 |
 | 10b | Customer AI and history | 5 | AI in the app through a linked shop, purchase history and loyalty, CRM link with consent, the shop's web view of shared aquariums | M10a |
-| 11 | Commerce and services | 5 | Storefront, orders, shipping rules, online payments, service requests, quotations, contracts, technician app flows, service reports | M10b, D-3 |
+| 11a | Aquarium services | 5 | Client aquariums, service requests, quotations, jobs and technicians, the staff app with offline work, service reports, contracts, bills charged at the till | M10b |
+| 11b | Commerce | 5 | Storefront, orders, shipping rules, delivery, online payments | M11a, D-3 |
 | 12 | IoT | 6 | Device gateway, MQTT, device identity, telemetry and rollups, confirmed alerts, commands with safety limits | M7, D-6 |
 | 13 | Production hardening | 7 | Load tests, security review, backups and restore drills, disaster recovery, billing validation, monitoring, docs, localization | all |
 
@@ -331,3 +332,22 @@ Decisions confirmed with the owner on 2026-12-06: the shop proposes the CRM link
 
 - Customers get identification, the care assistant and compatibility; the health assistant stays shop-only.
 - The customer care assistant searches published knowledge by words only, without the shop's documents.
+
+## Milestone 11a: aquarium services (done 2026-12-06)
+
+Built as planned with the changes below; see ADR-038 and the Milestone 11a section of [../STATE.md](../STATE.md).
+
+Decisions confirmed with the owner on 2026-12-06: Milestone 11 split into 11a (services) and 11b (commerce, with D-3 decided at its start); services are the `services` plan feature in Professional and up; technicians use a new Expo staff app that works offline and syncs, with conflicts flagged; a finished job or a contract period is billed through the till.
+
+1. **Client aquariums and requests:** shop records of a customer's aquarium (address, optional published water profile, optional link to an aquarium the customer shares); requests from staff or from the customer app.
+2. **Quotations:** catalog lines at the branch price, sent to the customer, approved or declined in the app or recorded by staff, expired after their date.
+3. **Jobs and work:** scheduling with technicians, the staff app's offline pack, work records synced by client UUID, readings judged against the profile, photos, materials out of stock (shortfalls to the office), the service report.
+4. **Billing:** a bill per finished job or contract month, charged whole at the till; a void reopens it.
+5. **Contracts:** visits created 14 days ahead and monthly fee bills by the worker.
+6. **Apps:** web-admin pages and the till's bill loading; `apps/mobile-staff`; service screens in the customer app.
+
+### What changed from this plan
+
+- The spec's `service_catalog` is the product catalog (service items); `service_appointments` and `technician_assignments` are `service_jobs` and `service_job_technicians`; `service_invoices` are `service_bills`, charged by the POS, which issues the invoice.
+- Commerce (storefront, orders, delivery, online payments) moves to 11b.
+

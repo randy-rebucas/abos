@@ -90,6 +90,9 @@ export const STATUS: Record<ErrorCode, number> = {
   customer_ai_cap_reached: 402,
   crm_link_exists: 409,
   crm_link_not_open: 409,
+  quotation_expired: 409,
+  bill_mismatch: 422,
+  crm_link_required: 403,
   internal_error: 500,
 };
 
@@ -178,6 +181,10 @@ const DEFAULT_MESSAGES: Partial<Record<ErrorCode, string>> = {
     "You have used this month's AI allowance at this shop. It renews at the start of next month.",
   crm_link_exists: 'This customer already has a linked or pending customer record at this shop.',
   crm_link_not_open: 'This customer record request is no longer open.',
+  quotation_expired: 'This quotation is past its valid-until date. Ask the shop for a new one.',
+  bill_mismatch:
+    'A service bill is charged whole, to its own customer: add every line of the bill and no others from it.',
+  crm_link_required: 'Link your customer record at this shop first.',
   not_found: 'Not found.',
   internal_error: 'Something went wrong.',
 };

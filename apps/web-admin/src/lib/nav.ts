@@ -139,9 +139,10 @@ export const NAV: NavItem[] = [
   },
   {
     label: 'Services',
-    href: '/m/services',
+    href: '/services',
     icon: Wrench,
-    milestone: 11,
+    feature: 'services',
+    anyPermission: ['services.read', 'services.manage', 'services.perform'],
     summary: 'Service requests, quotations, maintenance contracts and technician reports.',
   },
   {

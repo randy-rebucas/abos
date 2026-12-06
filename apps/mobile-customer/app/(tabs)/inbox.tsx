@@ -6,6 +6,7 @@ import { api } from '../../src/lib/api';
 import { errorText } from '../../src/lib/client';
 import { formatDateTime } from '../../src/lib/forms';
 import { keys, useAction } from '../../src/lib/hooks';
+import { serviceRoute } from '../../src/lib/services';
 
 type Page = { items: NotificationView[]; unread: number; nextCursor: string | null };
 
@@ -27,7 +28,9 @@ export default function Inbox() {
 
   function open(n: NotificationView) {
     if (!n.readAt) void mark.run({ ids: [n.id] });
-    if (n.kind === 'crm_link' && n.data.linkId) router.push(`/shops/${n.data.linkId}`);
+    const service = serviceRoute(n.kind, n.data);
+    if (service) router.push(service);
+    else if (n.kind === 'crm_link' && n.data.linkId) router.push(`/shops/${n.data.linkId}`);
     else if (n.data.aquariumId) router.push(`/aquarium/${n.data.aquariumId}`);
     else if (n.kind === 'shop_link') router.push('/shops');
     else if (n.data.reminderId) router.push('/reminders');

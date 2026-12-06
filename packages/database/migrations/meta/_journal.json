@@ -274,6 +274,20 @@
       "when": 1796529660069,
       "tag": "0038_customer_history_ai_security",
       "breakpoints": true
+    },
+    {
+      "idx": 39,
+      "version": "7",
+      "when": 1796532629684,
+      "tag": "0039_services",
+      "breakpoints": true
+    },
+    {
+      "idx": 40,
+      "version": "7",
+      "when": 1796532699449,
+      "tag": "0040_services_security",
+      "breakpoints": true
     }
   ]
 }

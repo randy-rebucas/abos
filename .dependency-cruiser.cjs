@@ -29,7 +29,7 @@ module.exports = {
       severity: 'error',
       from: { path: '^apps/api/src/common' },
       to: {
-        path: '^apps/api/src/(identity|tenancy|access|audit|openapi|billing|catalog|platform|inventory|procurement|imports|pos|crm|finance|knowledge|tanks|livestock|aquatic-health|breeding|ai|assistants|customer-app)',
+        path: '^apps/api/src/(identity|tenancy|access|audit|openapi|billing|catalog|platform|inventory|procurement|imports|pos|crm|finance|knowledge|tanks|livestock|aquatic-health|breeding|ai|assistants|customer-app|services)',
       },
     },
     {
@@ -91,7 +91,7 @@ module.exports = {
       severity: 'error',
       from: { path: '^apps/api/src/customer-app' },
       to: {
-        path: '^apps/api/src/(identity|tenancy|access|audit|billing|catalog|platform|inventory|procurement|imports|pos|crm|finance|knowledge|tanks|livestock|aquatic-health|breeding|ai|assistants)',
+        path: '^apps/api/src/(identity|tenancy|access|audit|billing|catalog|platform|inventory|procurement|imports|pos|crm|finance|knowledge|tanks|livestock|aquatic-health|breeding|ai|assistants|services)',
         pathNot:
           '^apps/api/src/(knowledge/(species|documents)|ai/runner|livestock/(identification|compatibility))\\.ts$',
       },
@@ -119,7 +119,7 @@ module.exports = {
       name: 'tenant-modules-do-not-use-the-control-plane',
       severity: 'error',
       from: {
-        path: '^apps/api/src/(tenancy|access|audit|catalog|billing|inventory|procurement|imports|pos|crm|finance|knowledge|tanks|livestock|aquatic-health|breeding|ai|assistants|customer-app)',
+        path: '^apps/api/src/(tenancy|access|audit|catalog|billing|inventory|procurement|imports|pos|crm|finance|knowledge|tanks|livestock|aquatic-health|breeding|ai|assistants|customer-app|services)',
       },
       to: { path: '^apps/api/src/platform' },
     },
@@ -136,7 +136,7 @@ module.exports = {
         'Procurement posts stock through the inventory ledger service (ADR-004); inventory never depends on procurement.',
       severity: 'error',
       from: { path: '^apps/api/src/inventory' },
-      to: { path: '^apps/api/src/(procurement|imports|pos|crm)' },
+      to: { path: '^apps/api/src/(procurement|imports|pos|crm|services)' },
     },
     {
       name: 'procurement-does-not-use-imports',
@@ -173,7 +173,7 @@ module.exports = {
       severity: 'error',
       from: { path: '^apps/api/src/finance' },
       to: {
-        path: '^apps/api/src/(pos|crm|inventory|procurement|imports|livestock|tanks|knowledge|aquatic-health|breeding)',
+        path: '^apps/api/src/(pos|crm|inventory|procurement|imports|livestock|tanks|knowledge|aquatic-health|breeding|services)',
       },
     },
     {
@@ -182,7 +182,9 @@ module.exports = {
         'Livestock builds on tanks and global species knowledge (overview §3); neither depends on livestock, and knowledge depends on nothing aquatic.',
       severity: 'error',
       from: { path: '^apps/api/src/(knowledge|tanks)' },
-      to: { path: '^apps/api/src/(livestock|inventory|procurement|pos|crm|imports|aquatic-health|breeding)' },
+      to: {
+        path: '^apps/api/src/(livestock|inventory|procurement|pos|crm|imports|aquatic-health|breeding|services)',
+      },
     },
     {
       name: 'knowledge-does-not-use-tanks',
@@ -219,6 +221,30 @@ module.exports = {
       severity: 'error',
       from: { path: '^apps/api/src/(pos|procurement|imports|crm|inventory)' },
       to: { path: '^apps/api/src/breeding' },
+    },
+    {
+      name: 'services-build-on-the-ledgers',
+      comment:
+        'Aquarium services (Milestone 11a, ADR-038) use the CRM tables, published water profiles, the inventory ledger and finance posting. They never call the till, purchasing, livestock, health, breeding or AI modules.',
+      severity: 'error',
+      from: { path: '^apps/api/src/services' },
+      to: {
+        path: '^apps/api/src/(pos|procurement|imports|livestock|aquatic-health|breeding|ai|assistants|platform|tanks)',
+      },
+    },
+    {
+      name: 'the-till-uses-only-service-bills',
+      comment:
+        'A service bill is charged at the till (ADR-038): the POS loads and charges bills through services/bills.ts and nothing else; no other module depends on services.',
+      severity: 'error',
+      from: { path: '^apps/api/src', pathNot: '^apps/api/src/(services/|app\\.ts$|openapi/)' },
+      to: { path: '^apps/api/src/services', pathNot: '^apps/api/src/services/bills\\.ts$' },
+    },
+    {
+      name: 'only-the-till-uses-services',
+      severity: 'error',
+      from: { path: '^apps/api/src', pathNot: '^apps/api/src/(services/|pos/|app\\.ts$|openapi/)' },
+      to: { path: '^apps/api/src/services' },
     },
     {
       name: 'procurement-does-not-use-crm',
