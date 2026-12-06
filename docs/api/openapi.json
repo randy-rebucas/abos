@@ -44342,7 +44342,8 @@
                 "opening_stock",
                 "suppliers",
                 "supplier_prices",
-                "customers"
+                "customers",
+                "species_listings"
               ]
             }
           }
@@ -44499,12 +44500,14 @@
         "tags": [
           "imports"
         ],
-        "summary": "Import products, opening stock, suppliers or supplier prices (the body is a CSV or XLSX file). Needs catalog.manage (products), inventory.adjust (opening stock) or suppliers.manage (suppliers, prices).",
-        "description": "Requires any of: `catalog.manage`, `inventory.adjust`, `suppliers.manage`.",
+        "summary": "Import products, opening stock, suppliers, supplier prices, customers or species listings (the body is a CSV or XLSX file). Needs catalog.manage (products), inventory.adjust (opening stock), suppliers.manage (suppliers, prices), customers.manage (customers) or livestock.manage (species listings).",
+        "description": "Requires any of: `catalog.manage`, `inventory.adjust`, `suppliers.manage`, `customers.manage`, `livestock.manage`.",
         "x-permissions": [
           "catalog.manage",
           "inventory.adjust",
-          "suppliers.manage"
+          "suppliers.manage",
+          "customers.manage",
+          "livestock.manage"
         ],
         "security": [
           {
@@ -44523,7 +44526,8 @@
                 "opening_stock",
                 "suppliers",
                 "supplier_prices",
-                "customers"
+                "customers",
+                "species_listings"
               ]
             }
           },
@@ -44592,7 +44596,8 @@
                         "opening_stock",
                         "suppliers",
                         "supplier_prices",
-                        "customers"
+                        "customers",
+                        "species_listings"
                       ]
                     },
                     "rows": {
@@ -186937,6 +186942,301 @@
                     "onlineNote",
                     "livestockMode",
                     "active"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "error"
+                  ],
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "required": [
+                        "code",
+                        "message"
+                      ],
+                      "properties": {
+                        "code": {
+                          "type": "string",
+                          "enum": [
+                            "validation_failed",
+                            "not_found",
+                            "unauthenticated",
+                            "invalid_credentials",
+                            "session_expired",
+                            "mfa_required",
+                            "mfa_invalid_code",
+                            "mfa_already_enabled",
+                            "mfa_not_enabled",
+                            "mfa_setup_not_started",
+                            "email_not_verified",
+                            "email_taken",
+                            "token_invalid",
+                            "forbidden",
+                            "tenant_required",
+                            "tenant_not_member",
+                            "tenant_suspended",
+                            "slug_taken",
+                            "code_taken",
+                            "name_taken",
+                            "branch_not_visible",
+                            "already_member",
+                            "invitation_pending",
+                            "invitation_email_mismatch",
+                            "cannot_change_owner",
+                            "role_escalation",
+                            "system_role_readonly",
+                            "role_in_use",
+                            "idempotency_key_reused",
+                            "idempotency_in_progress",
+                            "rate_limited",
+                            "feature_not_in_plan",
+                            "subscription_inactive",
+                            "plan_limit_reached",
+                            "plan_not_configured",
+                            "support_read_only",
+                            "sku_taken",
+                            "barcode_taken",
+                            "barcode_invalid",
+                            "image_invalid",
+                            "insufficient_stock",
+                            "not_stockable",
+                            "lot_required",
+                            "lot_mismatch",
+                            "invalid_status",
+                            "quantity_exceeded",
+                            "invoice_number_taken",
+                            "file_invalid",
+                            "provider_not_configured",
+                            "idempotency_required",
+                            "session_required",
+                            "session_open",
+                            "payment_short",
+                            "payment_invalid",
+                            "sale_not_voidable",
+                            "return_exceeds_sale",
+                            "number_unavailable",
+                            "sync_pending",
+                            "setup_complete",
+                            "customer_exists",
+                            "points_insufficient",
+                            "credit_unavailable",
+                            "credit_limit_exceeded",
+                            "allocation_invalid",
+                            "balance_outstanding",
+                            "journal_unbalanced",
+                            "period_locked",
+                            "account_in_use",
+                            "invoice_has_payments",
+                            "setup_code_invalid",
+                            "quarantine_not_complete",
+                            "batch_not_saleable",
+                            "tank_not_empty",
+                            "facts_uncited",
+                            "ai_disabled",
+                            "ai_credits_exhausted",
+                            "ai_refused",
+                            "ai_output_invalid",
+                            "ai_provider_error",
+                            "proposal_not_pending",
+                            "photo_unavailable",
+                            "shop_code_invalid",
+                            "shop_already_linked",
+                            "link_not_active",
+                            "customer_limit_reached",
+                            "customer_ai_off",
+                            "customer_ai_cap_reached",
+                            "crm_link_exists",
+                            "crm_link_not_open",
+                            "quotation_expired",
+                            "bill_mismatch",
+                            "crm_link_required",
+                            "store_unavailable",
+                            "not_sold_online",
+                            "delivery_unavailable",
+                            "payment_gateway_error",
+                            "order_mismatch",
+                            "order_not_payable",
+                            "invitation_invalid",
+                            "wholesale_unavailable",
+                            "buyer_exists",
+                            "device_unauthorized",
+                            "device_not_assigned",
+                            "output_overridden",
+                            "safety_limit",
+                            "device_offline",
+                            "internal_error"
+                          ]
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "details": {}
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/storefront/items/bulk": {
+      "post": {
+        "tags": [
+          "commerce"
+        ],
+        "summary": "Publish or withdraw many items at once: the chosen ones, or all matching a filter",
+        "description": "Requires any of: `storefront.manage`. Needs the plan feature `ecommerce`.",
+        "x-permissions": [
+          "storefront.manage"
+        ],
+        "x-feature": "ecommerce",
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "X-Tenant-Id",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "minLength": 8,
+              "maxLength": 200
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "published": {
+                    "type": "boolean"
+                  },
+                  "items": {
+                    "minItems": 1,
+                    "maxItems": 500,
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "kind": {
+                          "type": "string",
+                          "enum": [
+                            "product",
+                            "livestock"
+                          ]
+                        },
+                        "id": {
+                          "type": "string",
+                          "format": "uuid",
+                          "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                        }
+                      },
+                      "required": [
+                        "kind",
+                        "id"
+                      ]
+                    }
+                  },
+                  "filter": {
+                    "type": "object",
+                    "properties": {
+                      "kind": {
+                        "type": "string",
+                        "enum": [
+                          "product",
+                          "livestock"
+                        ]
+                      },
+                      "q": {
+                        "type": "string",
+                        "maxLength": 100
+                      }
+                    }
+                  }
+                },
+                "required": [
+                  "published"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "changed": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    },
+                    "unchanged": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    },
+                    "skipped": {
+                      "type": "object",
+                      "properties": {
+                        "inactive": {
+                          "type": "integer",
+                          "minimum": -9007199254740991,
+                          "maximum": 9007199254740991
+                        },
+                        "individuallyTracked": {
+                          "type": "integer",
+                          "minimum": -9007199254740991,
+                          "maximum": 9007199254740991
+                        },
+                        "notFound": {
+                          "type": "integer",
+                          "minimum": -9007199254740991,
+                          "maximum": 9007199254740991
+                        }
+                      },
+                      "required": [
+                        "inactive",
+                        "individuallyTracked",
+                        "notFound"
+                      ],
+                      "additionalProperties": false
+                    }
+                  },
+                  "required": [
+                    "changed",
+                    "unchanged",
+                    "skipped"
                   ],
                   "additionalProperties": false
                 }

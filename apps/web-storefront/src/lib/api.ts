@@ -35,7 +35,8 @@ export function refreshSession(): Promise<boolean> {
   })
     .then(async (res) => {
       if (!res.ok) {
-        accessToken = null;
+        // Only a refused token ends the session; a rate limit (429) or server error leaves it be.
+        if (res.status !== 429 && res.status < 500) accessToken = null;
         return false;
       }
       accessToken = ((await res.json()) as { accessToken: string }).accessToken;

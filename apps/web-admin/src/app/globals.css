@@ -1,9 +1,15 @@
 @import 'tailwindcss';
+@import 'tw-animate-css';
+@import 'shadcn/tailwind.css';
 
-/* Design tokens. Components use these names only; no raw colours in components. */
+@custom-variant dark (&:is(.dark *));
+
+/*
+ * Design tokens. The shadcn/ui variables below (:root) are the source; the ABOS names
+ * (ink, line, surface, canvas, brand, danger, success, warn) are aliases of them, so older
+ * pages and shadcn components share one theme. No raw colours in components.
+ */
 @theme {
-  --font-sans: 'Inter', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif;
-
   --color-brand-50: #ecfeff;
   --color-brand-100: #cffafe;
   --color-brand-200: #a5f3fc;
@@ -11,31 +17,29 @@
   --color-brand-600: #0e7490;
   --color-brand-700: #155e75;
   --color-brand-900: #083344;
-
-  --color-ink: #0f172a;
-  --color-ink-muted: #475569;
-  --color-ink-faint: #94a3b8;
-  --color-line: #e2e8f0;
-  --color-surface: #ffffff;
-  --color-canvas: #f8fafc;
-
-  --color-danger: #b91c1c;
-  --color-danger-soft: #fef2f2;
-  --color-success: #047857;
-  --color-success-soft: #ecfdf5;
-  --color-warn: #b45309;
-  --color-warn-soft: #fffbeb;
 }
 
-html,
-body {
-  background: var(--color-canvas);
-  color: var(--color-ink);
+@theme inline {
+  --color-ink: var(--foreground);
+  --color-ink-muted: var(--muted-foreground);
+  --color-ink-faint: var(--ink-faint);
+  --color-line: var(--border);
+  --color-surface: var(--card);
+  --color-canvas: var(--muted);
+  --color-danger: var(--destructive);
+  --color-danger-soft: var(--danger-soft);
+  --color-success: var(--success);
+  --color-success-soft: var(--success-soft);
+  --color-warn: var(--warn);
+  --color-warn-soft: var(--warn-soft);
 }
 
-:focus-visible {
-  outline: 2px solid var(--color-brand-500);
-  outline-offset: 2px;
+/* In the base layer so a component's own focus style (outline-none plus a ring) wins over it. */
+@layer base {
+  :focus-visible {
+    outline: 2px solid var(--ring);
+    outline-offset: 2px;
+  }
 }
 
 /*
@@ -50,6 +54,28 @@ body {
   html,
   body {
     background: white !important;
+  }
+  /* Paper is always light, whatever the screen theme. */
+  .dark {
+    color-scheme: light;
+    --background: oklch(1 0 0);
+    --foreground: oklch(0.145 0 0);
+    --card: oklch(1 0 0);
+    --card-foreground: oklch(0.145 0 0);
+    --muted: oklch(0.97 0 0);
+    --muted-foreground: oklch(0.45 0 0);
+    --border: oklch(0.85 0 0);
+    --ink-faint: oklch(0.6 0 0);
+  }
+  /* The shadcn sidebar's outer wrapper takes no class, so it is hidden here. */
+  [data-slot='sidebar'],
+  [data-slot='sidebar-gap'] {
+    display: none !important;
+  }
+  [data-slot='sidebar-inset'] {
+    margin: 0 !important;
+    border-radius: 0 !important;
+    box-shadow: none !important;
   }
   .report-print,
   .report-print * {
@@ -69,5 +95,153 @@ body {
   }
   .report-print tr {
     break-inside: avoid;
+  }
+}
+
+@theme inline {
+  --font-sans: var(--font-geist-sans), ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --font-heading: var(--font-sans);
+  --color-sidebar-ring: var(--sidebar-ring);
+  --color-sidebar-border: var(--sidebar-border);
+  --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
+  --color-sidebar-accent: var(--sidebar-accent);
+  --color-sidebar-primary-foreground: var(--sidebar-primary-foreground);
+  --color-sidebar-primary: var(--sidebar-primary);
+  --color-sidebar-foreground: var(--sidebar-foreground);
+  --color-sidebar: var(--sidebar);
+  --color-chart-5: var(--chart-5);
+  --color-chart-4: var(--chart-4);
+  --color-chart-3: var(--chart-3);
+  --color-chart-2: var(--chart-2);
+  --color-chart-1: var(--chart-1);
+  --color-ring: var(--ring);
+  --color-input: var(--input);
+  --color-border: var(--border);
+  --color-destructive: var(--destructive);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-accent: var(--accent);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-muted: var(--muted);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-secondary: var(--secondary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-primary: var(--primary);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-popover: var(--popover);
+  --color-card-foreground: var(--card-foreground);
+  --color-card: var(--card);
+  --color-foreground: var(--foreground);
+  --color-background: var(--background);
+  --radius-sm: calc(var(--radius) * 0.6);
+  --radius-md: calc(var(--radius) * 0.8);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) * 1.4);
+  --radius-2xl: calc(var(--radius) * 1.8);
+  --radius-3xl: calc(var(--radius) * 2.2);
+  --radius-4xl: calc(var(--radius) * 2.6);
+}
+
+:root {
+  --background: oklch(1 0 0);
+  --foreground: oklch(0.145 0 0);
+  --card: oklch(1 0 0);
+  --card-foreground: oklch(0.145 0 0);
+  --popover: oklch(1 0 0);
+  --popover-foreground: oklch(0.145 0 0);
+  --primary: oklch(0.52 0.09 220);
+  --primary-foreground: oklch(0.985 0 0);
+  --secondary: oklch(0.97 0 0);
+  --secondary-foreground: oklch(0.205 0 0);
+  --muted: oklch(0.97 0 0);
+  --muted-foreground: oklch(0.556 0 0);
+  --accent: oklch(0.97 0 0);
+  --accent-foreground: oklch(0.205 0 0);
+  --destructive: oklch(0.577 0.245 27.325);
+  --border: oklch(0.922 0 0);
+  --input: oklch(0.922 0 0);
+  --ring: oklch(0.61 0.11 222);
+  --chart-1: #0891b2;
+  --chart-2: #0e7490;
+  --chart-3: #22a5c4;
+  --chart-4: #155e75;
+  --chart-5: #67c6dd;
+  --radius: 0.625rem;
+  --sidebar: oklch(0.985 0 0);
+  --sidebar-foreground: oklch(0.145 0 0);
+  --sidebar-primary: oklch(0.52 0.09 220);
+  --sidebar-primary-foreground: oklch(0.985 0 0);
+  --sidebar-accent: oklch(0.97 0 0);
+  --sidebar-accent-foreground: oklch(0.205 0 0);
+  --sidebar-border: oklch(0.922 0 0);
+  --sidebar-ring: oklch(0.61 0.11 222);
+  --ink-faint: oklch(0.708 0 0);
+  --danger-soft: oklch(0.971 0.013 17.38);
+  --success: oklch(0.508 0.118 165.612);
+  --success-soft: oklch(0.979 0.021 166.113);
+  --warn: oklch(0.555 0.163 48.998);
+  --warn-soft: oklch(0.987 0.022 95.277);
+}
+
+.dark {
+  --background: oklch(0.145 0 0);
+  --foreground: oklch(0.985 0 0);
+  --card: oklch(0.205 0 0);
+  --card-foreground: oklch(0.985 0 0);
+  --popover: oklch(0.205 0 0);
+  --popover-foreground: oklch(0.985 0 0);
+  --primary: oklch(0.7 0.11 215);
+  --primary-foreground: oklch(0.2 0.03 220);
+  --secondary: oklch(0.269 0 0);
+  --secondary-foreground: oklch(0.985 0 0);
+  --muted: oklch(0.269 0 0);
+  --muted-foreground: oklch(0.708 0 0);
+  --accent: oklch(0.269 0 0);
+  --accent-foreground: oklch(0.985 0 0);
+  --destructive: oklch(0.704 0.191 22.216);
+  --border: oklch(1 0 0 / 10%);
+  --input: oklch(1 0 0 / 15%);
+  --ring: oklch(0.6 0.1 220);
+  --chart-1: #22a5c4;
+  --chart-2: #38b6d3;
+  --chart-3: #0891b2;
+  --chart-4: #67c6dd;
+  --chart-5: #0e7490;
+  --sidebar: oklch(0.205 0 0);
+  --sidebar-foreground: oklch(0.985 0 0);
+  --sidebar-primary: oklch(0.7 0.11 215);
+  --sidebar-primary-foreground: oklch(0.2 0.03 220);
+  --sidebar-accent: oklch(0.269 0 0);
+  --sidebar-accent-foreground: oklch(0.985 0 0);
+  --sidebar-border: oklch(1 0 0 / 10%);
+  --sidebar-ring: oklch(0.556 0 0);
+  --ink-faint: oklch(0.556 0 0);
+  --danger-soft: oklch(0.258 0.092 26.042);
+  --success: oklch(0.765 0.177 163.223);
+  --success-soft: oklch(0.262 0.051 172.552);
+  --warn: oklch(0.828 0.189 84.429);
+  --warn-soft: oklch(0.279 0.077 45.635);
+  /* The brand scale turned around for dark surfaces (links, soft fills, borders). */
+  --color-brand-50: oklch(0.27 0.045 220);
+  --color-brand-100: oklch(0.32 0.06 220);
+  --color-brand-200: oklch(0.38 0.07 220);
+  --color-brand-500: oklch(0.68 0.11 215);
+  --color-brand-600: oklch(0.6 0.1 218);
+  --color-brand-700: oklch(0.8 0.1 210);
+  --color-brand-900: oklch(0.93 0.04 205);
+}
+
+@layer base {
+  * {
+    @apply border-border outline-ring/50;
+  }
+  body {
+    @apply bg-background text-foreground;
+  }
+  button:not(:disabled),
+  [role='button']:not(:disabled) {
+    cursor: pointer;
+  }
+  html {
+    @apply font-sans;
   }
 }

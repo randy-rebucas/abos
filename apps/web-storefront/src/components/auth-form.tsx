@@ -1,5 +1,6 @@
 'use client';
 
+import Image from 'next/image';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { useState } from 'react';
@@ -25,9 +26,17 @@ export function AuthForm({ mode }: { mode: 'sign-in' | 'sign-up' }) {
   const other = mode === 'sign-in' ? '/sign-up' : '/sign-in';
 
   return (
-    <main className="mx-auto max-w-sm px-4 py-16">
-      <h1 className="text-2xl font-semibold tracking-tight">
-        {mode === 'sign-in' ? 'Sign in to order' : 'Create your account'}
+    <main className="grid min-h-screen lg:grid-cols-[1fr_1.1fr]">
+      <div className="flex flex-col px-6 py-10 sm:px-12">
+        <Link
+          href={next}
+          className="text-sm font-medium text-ink-muted hover:text-ink"
+        >
+          ← Back
+        </Link>
+        <div className="mx-auto my-auto w-full max-w-sm py-12">
+      <h1 className="font-display text-4xl font-medium">
+        {mode === 'sign-in' ? 'Welcome back' : 'Create your account'}
       </h1>
       <p className="mt-2 text-sm text-ink-muted">
         {mode === 'sign-in'
@@ -81,7 +90,7 @@ export function AuthForm({ mode }: { mode: 'sign-in' | 'sign-up' }) {
           />
         </Field>
         {error && <Alert>{error}</Alert>}
-        <Button type="submit" busy={busy} className="w-full">
+        <Button type="submit" size="lg" busy={busy} className="w-full">
           {mode === 'sign-in' ? 'Sign in' : 'Create account'}
         </Button>
       </form>
@@ -94,6 +103,20 @@ export function AuthForm({ mode }: { mode: 'sign-in' | 'sign-up' }) {
           {mode === 'sign-in' ? 'Create an account' : 'Sign in'}
         </Link>
       </p>
+        </div>
+      </div>
+      <div className="relative hidden overflow-hidden bg-abyss lg:block">
+        <Image src="/images/discus.jpg" alt="" fill preload sizes="55vw" className="object-cover" />
+        <div className="absolute inset-0 bg-gradient-to-t from-abyss/85 via-abyss/10 to-transparent" />
+        <div className="absolute inset-x-0 bottom-0 p-12 text-white">
+          <p className="max-w-md font-display text-3xl font-medium leading-snug">
+            One account for every aquarium shop on ABOS, and for the aquarium app.
+          </p>
+          <p className="mt-3 max-w-md text-sm text-white/70">
+            Order online, follow your orders, and pick up when they are ready.
+          </p>
+        </div>
+      </div>
     </main>
   );
 }

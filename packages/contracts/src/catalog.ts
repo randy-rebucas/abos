@@ -24,6 +24,65 @@ export const STOCK_UNITS = [
   'cm',
 ] as const;
 export const stockUnit = z.enum(STOCK_UNITS);
+export type StockUnit = (typeof STOCK_UNITS)[number];
+
+/** Common spellings people use in spreadsheets, mapped to a stock unit. */
+const STOCK_UNIT_ALIASES: Record<string, StockUnit> = {
+  pc: 'piece',
+  pcs: 'piece',
+  pce: 'piece',
+  pieces: 'piece',
+  ea: 'piece',
+  each: 'piece',
+  unit: 'piece',
+  units: 'piece',
+  pk: 'pack',
+  pkt: 'pack',
+  packs: 'pack',
+  packet: 'pack',
+  packets: 'pack',
+  bx: 'box',
+  boxes: 'box',
+  btl: 'bottle',
+  bottles: 'bottle',
+  bags: 'bag',
+  cans: 'can',
+  jars: 'jar',
+  sets: 'set',
+  rolls: 'roll',
+  kgs: 'kg',
+  kilo: 'kg',
+  kilos: 'kg',
+  kilogram: 'kg',
+  kilograms: 'kg',
+  gr: 'g',
+  gram: 'g',
+  grams: 'g',
+  ltr: 'l',
+  liter: 'l',
+  liters: 'l',
+  litre: 'l',
+  litres: 'l',
+  milliliter: 'ml',
+  milliliters: 'ml',
+  millilitre: 'ml',
+  millilitres: 'ml',
+  meter: 'm',
+  meters: 'm',
+  metre: 'm',
+  metres: 'm',
+  centimeter: 'cm',
+  centimeters: 'cm',
+  centimetre: 'cm',
+  centimetres: 'cm',
+};
+
+/** A stock unit from spreadsheet text ("pcs", "Piece", "litres."); null if not recognised. */
+export function parseStockUnit(text: string): StockUnit | null {
+  const t = text.trim().toLowerCase().replace(/\.$/, '');
+  if ((STOCK_UNITS as readonly string[]).includes(t)) return t as StockUnit;
+  return STOCK_UNIT_ALIASES[t] ?? null;
+}
 export const productKind = z.enum(['product', 'service']);
 /** Philippine VAT treatment (ADR-012); tax rules per jurisdiction come with the POS. */
 export const taxClass = z.enum(['vat', 'vat_exempt', 'zero_rated']);

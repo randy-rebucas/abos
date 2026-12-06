@@ -1153,11 +1153,18 @@ ROUTES.push(
     method: 'post',
     path: '/imports/{kind}',
     summary:
-      'Import products, opening stock, suppliers or supplier prices (the body is a CSV or XLSX file). ' +
-      'Needs catalog.manage (products), inventory.adjust (opening stock) or suppliers.manage (suppliers, prices).',
+      'Import products, opening stock, suppliers, supplier prices, customers or species listings (the body is a CSV or XLSX file). ' +
+      'Needs catalog.manage (products), inventory.adjust (opening stock), suppliers.manage (suppliers, prices), ' +
+      'customers.manage (customers) or livestock.manage (species listings).',
     tag: 'imports',
     auth: 'tenant',
-    permission: ['catalog.manage', 'inventory.adjust', 'suppliers.manage'],
+    permission: [
+      'catalog.manage',
+      'inventory.adjust',
+      'suppliers.manage',
+      'customers.manage',
+      'livestock.manage',
+    ],
     query: c.importQuery,
     upload: c.IMPORT_TYPES,
     response: c.importResult,
@@ -3182,6 +3189,17 @@ ROUTES.push(
     body: c.publishItemRequest,
     response: c.storefrontItem,
   }),
+  shop(
+    'post',
+    '/storefront/items/bulk',
+    'Publish or withdraw many items at once: the chosen ones, or all matching a filter',
+    {
+      permission: 'storefront.manage',
+      body: c.bulkPublishRequest,
+      response: c.bulkPublishResult,
+      status: 200,
+    },
+  ),
   store('get', '/store/{slug}', "A shop's online store: name, branches, pickup and delivery", 'public', {
     response: c.storeInfo,
   }),

@@ -47,7 +47,8 @@ let refreshing: Promise<RefreshResult> | null = null;
 
 /**
  * Exchanges the refresh cookie for a new access token. Concurrent callers share one request.
- * 'offline' means the server could not be reached (the session may still be valid).
+ * 'offline' means the server could not answer for the session (unreachable, failing or rate limited);
+ * the session may still be valid.
  */
 export function refreshSessionResult(): Promise<RefreshResult> {
   refreshing ??= fetch('/api/v1/auth/refresh', {
@@ -57,8 +58,9 @@ export function refreshSessionResult(): Promise<RefreshResult> {
     body: '{}',
   })
     .then(async (res): Promise<RefreshResult> => {
-      // A proxy that cannot reach the API answers 502-504: that is not a refused session.
-      if (res.status >= 502 && res.status <= 504) return 'offline';
+      // Only a refused token ends the session. A proxy that cannot reach the API (502-504), a server
+      // error or the rate limit (429, e.g. many tills behind one address) says nothing about it.
+      if (res.status === 429 || res.status >= 500) return 'offline';
       if (!res.ok) {
         accessToken = null;
         return 'denied';

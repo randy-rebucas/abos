@@ -21,10 +21,15 @@ export default function MyOrdersPage() {
     getNextPageParam: (last) => last.nextCursor ?? undefined,
     enabled: !!s.buyer,
   });
-  if (s.buyer === undefined) return <Loading />;
+  if (s.buyer === undefined)
+    return (
+      <div className="mx-auto max-w-7xl px-4 sm:px-6">
+        <Loading />
+      </div>
+    );
   if (s.buyer === null)
     return (
-      <p className="py-16 text-center">
+      <p className="mx-auto max-w-7xl px-4 py-24 text-center sm:px-6">
         <Link
           href={`/sign-in?next=${encodeURIComponent(`/${slug}/orders`)}`}
           className="text-brand-700 hover:underline"
@@ -36,9 +41,9 @@ export default function MyOrdersPage() {
     );
   const items = orders.data?.pages.flatMap((p) => p.items) ?? [];
   return (
-    <div className="space-y-4">
-      <div className="flex items-center justify-between">
-        <h1 className="text-2xl font-semibold tracking-tight">My orders</h1>
+    <div className="mx-auto max-w-4xl space-y-6 px-4 pb-24 pt-10 sm:px-6">
+      <div className="flex items-center justify-between border-b border-line pb-6">
+        <h1 className="font-display text-3xl font-medium sm:text-4xl">My orders</h1>
         <Button variant="ghost" onClick={() => void s.signOut()}>
           Sign out
         </Button>
@@ -48,14 +53,19 @@ export default function MyOrdersPage() {
       ) : orders.isLoading ? (
         <Loading />
       ) : items.length === 0 ? (
-        <p className="py-10 text-ink-muted">No orders at this store yet.</p>
+        <p className="rounded-2xl border border-dashed border-line px-6 py-16 text-center text-ink-muted">
+          No orders at this store yet.{' '}
+          <Link href={`/${slug}`} className="font-medium text-brand-700 hover:underline">
+            Start shopping
+          </Link>
+        </p>
       ) : (
-        <ul className="divide-y divide-line rounded-lg border border-line bg-surface">
+        <ul className="divide-y divide-line overflow-hidden rounded-2xl border border-line bg-surface">
           {items.map((o) => (
             <li key={o.id}>
               <Link
                 href={`/${slug}/orders/${o.id}`}
-                className="flex flex-wrap items-center gap-3 px-4 py-3 hover:bg-canvas"
+                className="flex flex-wrap items-center gap-3 px-5 py-4 hover:bg-canvas"
               >
                 <span className="min-w-0 flex-1">
                   <span className="block font-mono text-sm font-medium">{o.number}</span>

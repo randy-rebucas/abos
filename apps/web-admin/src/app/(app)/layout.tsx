@@ -1,10 +1,29 @@
 'use client';
 
-import { ChevronsUpDown, Fish, LogOut, ShieldCheck, UserRound } from 'lucide-react';
+import { Check, ChevronsUpDown, Store } from 'lucide-react';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import { type ReactNode, useEffect } from 'react';
+import { AppSidebar } from '@/components/app-sidebar';
+import { CommandMenu } from '@/components/command-menu';
 import { Loading } from '@/components/ui';
+import {
+  Breadcrumb,
+  BreadcrumbItem,
+  BreadcrumbList,
+  BreadcrumbPage,
+  BreadcrumbSeparator,
+} from '@/components/ui/breadcrumb';
+import { Button } from '@/components/ui/button';
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu';
+import { Separator } from '@/components/ui/separator';
+import { SidebarInset, SidebarProvider, SidebarTrigger } from '@/components/ui/sidebar';
 import { useAuth } from '@/lib/auth';
 import { formatDateTime } from '@/lib/format';
 import { NAV } from '@/lib/nav';
@@ -26,7 +45,7 @@ export default function AppLayout({ children }: { children: ReactNode }) {
       </main>
     );
   }
-  const { tenant, me } = auth;
+  const { tenant } = auth;
   // Modules the plan does not include are hidden; the API refuses them either way (ADR-019).
   const nav = NAV.filter(
     (item) =>
@@ -35,144 +54,66 @@ export default function AppLayout({ children }: { children: ReactNode }) {
   );
   const support = tenant.access === 'support';
   // The current section is the longest matching link (Reports opens /finance/reports).
-  const activeHref = nav
+  const active = nav
     .filter(
       (item) =>
         pathname === item.href ||
         pathname.startsWith(`${item.href}/`) ||
         (item.href.startsWith('/settings') && pathname.startsWith('/settings')),
     )
-    .sort((a, b) => b.href.length - a.href.length)[0]?.href;
+    .sort((a, b) => b.href.length - a.href.length)[0];
+  const branch = tenant.branches.find((b) => b.id === auth.branchId);
 
   return (
-    <div className="flex min-h-screen">
-      <aside className="sticky top-0 hidden h-screen w-60 shrink-0 flex-col border-r border-line bg-surface md:flex print:hidden!">
-        <div className="flex items-center gap-2 px-5 py-4 text-brand-700">
-          <Fish className="size-6" aria-hidden />
-          <span className="text-lg font-semibold tracking-tight">ABOS</span>
-        </div>
-        <nav className="flex-1 overflow-y-auto px-3 pb-4" aria-label="Main">
-          <ul className="space-y-0.5">
-            {nav.map((item) => {
-              const active = item.href === activeHref;
-              return (
-                <li key={item.href}>
-                  <Link
-                    href={item.href}
-                    aria-current={active ? 'page' : undefined}
-                    className={`flex items-center gap-2.5 rounded-md px-2.5 py-1.5 text-sm ${
-                      active
-                        ? 'bg-brand-50 font-medium text-brand-700'
-                        : 'text-ink-muted hover:bg-canvas hover:text-ink'
-                    }`}
-                  >
-                    <item.icon className="size-4" aria-hidden />
-                    <span className="flex-1">{item.label}</span>
-                    {item.milestone && (
-                      <span className="text-[10px] uppercase tracking-wide text-ink-faint">Soon</span>
-                    )}
-                  </Link>
-                </li>
-              );
-            })}
-          </ul>
-        </nav>
-      </aside>
-
-      <div className="flex min-w-0 flex-1 flex-col">
-        <header className="sticky top-0 z-10 flex flex-wrap items-center gap-3 border-b border-line bg-surface/95 px-4 py-2.5 backdrop-blur md:px-8 print:hidden">
-          <label className="relative flex items-center">
-            <span className="sr-only">Business</span>
-            <select
-              value={tenant.tenant.id}
-              onChange={(e) => auth.selectTenant(e.target.value)}
-              className="appearance-none rounded-md border border-line bg-surface py-1.5 pl-3 pr-8 text-sm font-medium"
-            >
-              {support && <option value={tenant.tenant.id}>{tenant.tenant.name} (support)</option>}
-              {me.memberships.map((m) => (
-                <option key={m.tenantId} value={m.tenantId}>
-                  {m.tenantName}
-                </option>
-              ))}
-            </select>
-            <ChevronsUpDown
-              className="pointer-events-none absolute right-2 size-4 text-ink-faint"
-              aria-hidden
-            />
-          </label>
-          {tenant.branches.length > 0 && (
-            <label className="relative flex items-center">
-              <span className="sr-only">Branch</span>
-              <select
-                value={auth.branchId ?? ''}
-                onChange={(e) => auth.selectBranch(e.target.value || null)}
-                className="appearance-none rounded-md border border-line bg-surface py-1.5 pl-3 pr-8 text-sm"
-              >
-                {tenant.branches.map((b) => (
-                  <option key={b.id} value={b.id}>
-                    {b.name}
-                  </option>
-                ))}
-              </select>
-              <ChevronsUpDown
-                className="pointer-events-none absolute right-2 size-4 text-ink-faint"
-                aria-hidden
-              />
-            </label>
-          )}
-          {!support && (
-            <Link href="/onboarding" className="text-sm text-brand-700 hover:underline">
-              New business
-            </Link>
-          )}
-          {me.platformRole && (
-            <Link
-              href="/platform"
-              className="flex items-center gap-1.5 text-sm text-brand-700 hover:underline"
-            >
-              <ShieldCheck className="size-4" aria-hidden /> Control plane
-            </Link>
-          )}
-          <div className="ml-auto flex items-center gap-1">
-            <Link
-              href="/account"
-              className="flex items-center gap-2 rounded-md px-2.5 py-1.5 text-sm text-ink-muted hover:bg-canvas hover:text-ink"
-            >
-              <UserRound className="size-4" aria-hidden />
-              <span className="hidden sm:inline">{me.user.name}</span>
-            </Link>
-            <button
-              type="button"
-              onClick={async () => {
-                await auth.signOut();
-                router.replace('/sign-in');
-              }}
-              className="flex items-center gap-2 rounded-md px-2.5 py-1.5 text-sm text-ink-muted hover:bg-canvas hover:text-ink"
-            >
-              <LogOut className="size-4" aria-hidden />
-              <span className="hidden sm:inline">Sign out</span>
-            </button>
+    <SidebarProvider>
+      <AppSidebar nav={nav} activeHref={active?.href} />
+      <SidebarInset className="min-w-0">
+        <header className="sticky top-0 z-10 flex h-14 shrink-0 items-center gap-2 rounded-t-xl border-b bg-background/95 px-4 backdrop-blur print:hidden">
+          <SidebarTrigger className="-ml-1" />
+          <Separator orientation="vertical" className="mr-2 data-vertical:h-4 data-vertical:self-center" />
+          <Breadcrumb className="min-w-0">
+            <BreadcrumbList>
+              <BreadcrumbItem className="hidden md:block">{tenant.tenant.name}</BreadcrumbItem>
+              {active && (
+                <>
+                  <BreadcrumbSeparator className="hidden md:block" />
+                  <BreadcrumbItem>
+                    <BreadcrumbPage>{active.label}</BreadcrumbPage>
+                  </BreadcrumbItem>
+                </>
+              )}
+            </BreadcrumbList>
+          </Breadcrumb>
+          <div className="ml-auto flex items-center gap-2">
+            <CommandMenu nav={nav} />
+            {tenant.branches.length > 0 && (
+              <div>
+                <DropdownMenu>
+                  <DropdownMenuTrigger asChild>
+                    <Button variant="outline" size="sm" aria-label="Branch">
+                      <Store aria-hidden />
+                      <span className="max-w-40 truncate">{branch?.name ?? 'Choose a branch'}</span>
+                      <ChevronsUpDown className="text-muted-foreground" aria-hidden />
+                    </Button>
+                  </DropdownMenuTrigger>
+                  <DropdownMenuContent align="end" className="min-w-48">
+                    <DropdownMenuLabel className="text-xs text-muted-foreground">Branch</DropdownMenuLabel>
+                    {tenant.branches.map((b) => (
+                      <DropdownMenuItem key={b.id} onSelect={() => auth.selectBranch(b.id)}>
+                        <span className="truncate">{b.name}</span>
+                        {b.id === auth.branchId && <Check className="ml-auto" aria-hidden />}
+                      </DropdownMenuItem>
+                    ))}
+                  </DropdownMenuContent>
+                </DropdownMenu>
+              </div>
+            )}
           </div>
         </header>
-        {/* Small screens: the navigation as a horizontal list. */}
-        <nav
-          className="flex gap-1 overflow-x-auto border-b border-line bg-surface px-3 py-2 md:hidden print:hidden"
-          aria-label="Main"
-        >
-          {nav.map((item) => (
-            <Link
-              key={item.href}
-              href={item.href}
-              className="whitespace-nowrap rounded-md px-2.5 py-1 text-sm text-ink-muted hover:bg-canvas"
-            >
-              {item.label}
-            </Link>
-          ))}
-        </nav>
         {support && (
           <div
             role="status"
-            className="border-b border-warn/20 bg-warn-soft px-4 py-2 text-sm text-warn md:px-8 print:hidden"
+            className="border-b border-warn/20 bg-warn-soft px-4 py-2 text-sm text-warn md:px-6 print:hidden"
           >
             Support access: read-only, until {formatDateTime(tenant.supportAccessExpiresAt)}. The business can
             see this visit in its audit log.
@@ -181,7 +122,7 @@ export default function AppLayout({ children }: { children: ReactNode }) {
         {!support && tenant.features.length === 0 && (
           <div
             role="status"
-            className="border-b border-danger/20 bg-danger-soft px-4 py-2 text-sm text-danger md:px-8 print:hidden"
+            className="border-b border-destructive/20 bg-danger-soft px-4 py-2 text-sm text-destructive md:px-6 print:hidden"
           >
             This business&apos;s subscription is not active, so its modules are switched off. Settings and
             people still work.{' '}
@@ -192,10 +133,10 @@ export default function AppLayout({ children }: { children: ReactNode }) {
             )}
           </div>
         )}
-        <main className="mx-auto w-full max-w-6xl flex-1 px-4 py-8 md:px-8 print:max-w-none print:p-0">
+        <div className="mx-auto w-full max-w-6xl flex-1 px-4 py-6 md:px-6 print:max-w-none print:p-0">
           {children}
-        </main>
-      </div>
-    </div>
+        </div>
+      </SidebarInset>
+    </SidebarProvider>
   );
 }

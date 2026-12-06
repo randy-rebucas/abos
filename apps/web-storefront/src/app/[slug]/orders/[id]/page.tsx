@@ -67,7 +67,7 @@ function Order() {
   if (s.buyer === undefined) return <Loading />;
   if (s.buyer === null)
     return (
-      <p className="py-16 text-center">
+      <p className="mx-auto max-w-7xl px-4 py-24 text-center sm:px-6">
         <Link
           href={`/sign-in?next=${encodeURIComponent(`/${slug}/orders/${id}`)}`}
           className="text-brand-700 hover:underline"
@@ -77,19 +77,23 @@ function Order() {
         to see this order.
       </p>
     );
-  if (order.isLoading) return <Loading />;
-  if (order.isError) return <Alert>{errorMessage(order.error)}</Alert>;
+  if (order.isLoading || order.isError)
+    return (
+      <div className="mx-auto max-w-3xl px-4 py-10 sm:px-6">
+        {order.isError ? <Alert>{errorMessage(order.error)}</Alert> : <Loading />}
+      </div>
+    );
   const o = order.data!;
   const money = (v: number) => formatMoney(v, o.currency);
   const waiting = o.status === 'awaiting_payment';
 
   return (
-    <div className="mx-auto max-w-3xl space-y-5">
+    <div className="mx-auto max-w-3xl space-y-5 px-4 pb-24 pt-10 sm:px-6">
       <Link href={`/${slug}/orders`} className="text-sm text-ink-muted hover:text-ink">
         ← My orders
       </Link>
       <div className="flex flex-wrap items-center gap-3">
-        <h1 className="text-2xl font-semibold tracking-tight">Order {o.number}</h1>
+        <h1 className="font-display text-3xl font-medium">Order {o.number}</h1>
         <Badge tone={o.status === 'cancelled' || o.status === 'expired' ? 'danger' : 'brand'}>
           {ORDER_STATUSES[o.status]}
         </Badge>

@@ -13,6 +13,7 @@ import {
 import {
   createAdjustmentRequest,
   createCustomerRequest,
+  createListingRequest,
   createProductRequest,
   createSupplierRequest,
   type Feature,
@@ -26,7 +27,9 @@ import {
   importTemplate,
   isValidBarcode,
   type Permission,
+  parseStockUnit,
   sku as skuSchema,
+  SPECIES_GROUPS,
   STOCK_UNITS,
 } from '@abos/contracts';
 import type { Tx } from '@abos/database';
@@ -42,6 +45,7 @@ import { hasFeature } from '../crm/common.js';
 import { CustomersService } from '../crm/customers.js';
 import { LoyaltyService } from '../crm/loyalty.js';
 import { AdjustmentsService } from '../inventory/adjustments.js';
+import { ListingsService } from '../livestock/listings.js';
 import { SuppliersService } from '../procurement/suppliers.js';
 import { excelSerialDate, readSheet, SpreadsheetError } from './spreadsheet.js';
 
@@ -51,6 +55,7 @@ const ACCESS: Record<ImportKind, { permission: Permission; feature: Feature }> =
   suppliers: { permission: 'suppliers.manage', feature: 'procurement' },
   supplier_prices: { permission: 'suppliers.manage', feature: 'procurement' },
   customers: { permission: 'customers.manage', feature: 'crm' },
+  species_listings: { permission: 'livestock.manage', feature: 'livestock.basic' },
 };
 const XLSX = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
 const MAX_ERRORS = 200;
@@ -108,7 +113,7 @@ function barcodeKind(code: string): 'ean13' | 'upc_a' | 'code128' {
 
 /**
  * Spreadsheet import for onboarding (spec gap 8): products, opening stock, suppliers, supplier
- * prices and customers from CSV or XLSX. Every row is checked first; if any fails, nothing is written and the
+ * prices, customers and species listings from CSV or XLSX. Every row is checked first; if any fails, nothing is written and the
  * errors are returned with their row numbers. A preview runs the same writes and rolls them back,
  * so it checks exactly what applying would. Applying writes everything in one transaction.
  */
@@ -122,6 +127,7 @@ export class ImportsService {
     @Inject(CustomersService) private readonly customers: CustomersService,
     @Inject(LoyaltyService) private readonly loyalty: LoyaltyService,
     @Inject(AccountsService) private readonly accounts: AccountsService,
+    @Inject(ListingsService) private readonly listings: ListingsService,
   ) {}
 
   async run(
@@ -227,8 +233,12 @@ export class ImportsService {
         const cat = r.get('category');
         if (cat && !catByName.has(cat.toLowerCase())) err(r.row, 'category', `No category named "${cat}".`);
         const unit = r.get('stock_unit');
-        if (unit && !(STOCK_UNITS as readonly string[]).includes(unit.toLowerCase()))
-          err(r.row, 'stock_unit', 'Not a known unit.');
+        if (unit && parseStockUnit(unit) === null)
+          err(
+            r.row,
+            'stock_unit',
+            `"${unit}" is not a known unit. Use one of: ${STOCK_UNITS.join(', ')} (pcs, ea and plurals also work).`,
+          );
         if (r.get('track_expiry') && yesNo(r.get('track_expiry')) === null)
           err(r.row, 'track_expiry', 'Use yes or no.');
         const tax = r.get('tax_class').toLowerCase();
@@ -394,6 +404,71 @@ export class ImportsService {
       return;
     }
 
+    if (kind === 'species_listings') {
+      const species = await this.publishedSpeciesByName(tx);
+      const codes = new Set<string>();
+      let linked = 0;
+      for (const r of rows) {
+        const input = this.listingInput(r, species);
+        if (input.speciesId) linked += 1;
+        // Columns with a fixed vocabulary get a plain message here; the schema checks the rest.
+        const plain = new Set<string>();
+        const groupText = r.get('group');
+        if (groupText && listingGroup(groupText) === null) {
+          err(r.row, 'group', 'Not a species group; see the column description.');
+          plain.add('group');
+        } else if (!groupText && !input.speciesId) {
+          err(
+            r.row,
+            'group',
+            r.get('scientific_name')
+              ? 'Not a published species: give its group.'
+              : 'Required unless the scientific name is a published species.',
+          );
+          plain.add('group');
+        }
+        if (r.get('individual_tracking') && yesNo(r.get('individual_tracking')) === null) {
+          err(r.row, 'individual_tracking', 'Use yes or no.');
+          plain.add('individual_tracking');
+        }
+        if (r.get('price') && money(r.get('price')) === null) {
+          err(r.row, 'price', 'Not an amount, e.g. 45.00');
+          plain.add('price');
+        }
+        const tax = r.get('tax_class').toLowerCase();
+        if (tax && !['vat', 'vat_exempt', 'zero_rated'].includes(tax)) {
+          err(r.row, 'tax_class', 'Use vat, vat_exempt or zero_rated.');
+          plain.add('tax_class');
+        }
+        const code = skuSchema.safeParse(r.get('code'));
+        if (code.success) {
+          if (codes.has(code.data)) err(r.row, 'code', 'This code appears twice in the file.');
+          codes.add(code.data);
+        }
+        const parsed = createListingRequest.safeParse(input);
+        if (!parsed.success)
+          for (const issue of parsed.error.issues) {
+            const column = LISTING_COLUMNS[String(issue.path[0] ?? '')] ?? null;
+            if (column && plain.has(column)) continue;
+            err(r.row, column, column && r.get(column) === '' ? 'Required.' : issue.message);
+          }
+      }
+      if (codes.size > 0) {
+        const taken = await tx.execute<{ code: string }>(sql`
+          select code from species_listings where tenant_id = ${ctx.tenantId}::uuid
+            and code in (${sql.join(
+              [...codes].map((c) => sql`${c}`),
+              sql`, `,
+            )})`);
+        const takenSet = new Set(taken.map((t) => t.code));
+        for (const r of rows)
+          if (takenSet.has(r.get('code').toUpperCase()))
+            err(r.row, 'code', 'A listing with this code already exists.');
+      }
+      result.created = { listings: rows.length, linked_to_published_species: linked };
+      return;
+    }
+
     // supplier_prices
     const variants = await this.variantsBySku(tx, ctx);
     const sups = await tx.execute<{ id: string; code: string }>(sql`
@@ -458,7 +533,7 @@ export class ImportsService {
           categoryId: first.get('category')
             ? (catByName.get(first.get('category').toLowerCase()) ?? null)
             : null,
-          stockUnit: first.get('stock_unit').toLowerCase() || 'piece',
+          stockUnit: parseStockUnit(first.get('stock_unit')) ?? 'piece',
           trackExpiry: yesNo(first.get('track_expiry')) ?? false,
           taxClass: first.get('tax_class').toLowerCase() || 'vat',
           variants: group.map((r) => ({
@@ -556,6 +631,15 @@ export class ImportsService {
       return;
     }
 
+    if (kind === 'species_listings') {
+      const species = await this.publishedSpeciesByName(tx);
+      for (const r of rows) {
+        const input = createListingRequest.parse(this.listingInput(r, species));
+        if (!(await attempt(r.row, () => this.listings.createIn(tx, ctx, input)))) return;
+      }
+      return;
+    }
+
     const variants = await this.variantsBySku(tx, ctx);
     const sups = await tx.execute<{ id: string; code: string }>(sql`
       select id, code from suppliers where tenant_id = ${ctx.tenantId}::uuid and status = 'active'`);
@@ -617,6 +701,40 @@ export class ImportsService {
     };
   }
 
+  /**
+   * A row as a create-listing request. A scientific name that matches a published, unarchived species
+   * (case ignored) links the listing to it; any other name stays the shop's own (D-8).
+   */
+  private listingInput(r: Row, species: Map<string, string>) {
+    const scientific = r.get('scientific_name');
+    const speciesId = scientific ? (species.get(scientific.toLowerCase()) ?? null) : null;
+    const groupText = r.get('group');
+    const price = r.get('price');
+    const tracking = r.get('individual_tracking');
+    return {
+      code: r.get('code'),
+      name: r.get('name'),
+      speciesId,
+      scientificName: speciesId ? null : scientific || null,
+      group: groupText ? (listingGroup(groupText) ?? groupText) : undefined,
+      sizeGrade: r.get('size_grade') || null,
+      price: price === '' ? undefined : (money(price) ?? -1),
+      taxClass: r.get('tax_class').toLowerCase() || 'vat',
+      individualTracking: tracking === '' ? false : (yesNo(tracking) ?? 'invalid'),
+      description: r.get('description') || null,
+    };
+  }
+
+  /** Lower-cased published scientific name → species id (businesses never see drafts). */
+  private async publishedSpeciesByName(tx: Tx): Promise<Map<string, string>> {
+    const rows = await tx.execute<{ id: string; name: string }>(sql`
+      select s.id, v.data->'fields'->>'scientificName' as name
+      from species s
+      join knowledge_versions v on v.entity_type = 'species' and v.entity_id = s.id and v.version = s.published_version
+      where s.status <> 'archived'`);
+    return new Map(rows.filter((r) => r.name).map((r) => [r.name.toLowerCase(), r.id]));
+  }
+
   private async variantsBySku(tx: Tx, ctx: TenantCtx) {
     const rows = await tx.execute<{ id: string; sku: string; track_expiry: boolean; kind: string }>(sql`
       select v.id, v.sku, p.track_expiry, p.kind from product_variants v join products p on p.id = v.product_id
@@ -636,6 +754,26 @@ const SUPPLIER_COLUMNS: Record<string, string> = {
   paymentTermsDays: 'payment_terms_days',
   leadTimeDays: 'lead_time_days',
   notes: 'notes',
+};
+
+/** A group key (freshwater_fish) or its label (Freshwater fish); null if neither. */
+function listingGroup(text: string): keyof typeof SPECIES_GROUPS | null {
+  const t = norm(text);
+  for (const [key, label] of Object.entries(SPECIES_GROUPS))
+    if (t === key || t === norm(label)) return key as keyof typeof SPECIES_GROUPS;
+  return null;
+}
+
+const LISTING_COLUMNS: Record<string, string> = {
+  code: 'code',
+  name: 'name',
+  scientificName: 'scientific_name',
+  group: 'group',
+  sizeGrade: 'size_grade',
+  price: 'price',
+  taxClass: 'tax_class',
+  individualTracking: 'individual_tracking',
+  description: 'description',
 };
 
 const CUSTOMER_COLUMNS: Record<string, string> = {

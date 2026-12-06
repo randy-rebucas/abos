@@ -34,7 +34,7 @@ function AppReturn() {
     <main className="mx-auto max-w-md px-4 py-24 text-center">
       {valid ? (
         <>
-          <h1 className="text-xl font-semibold">Back to the app</h1>
+          <h1 className="font-display text-3xl font-medium">Back to the app</h1>
           <p className="mt-2 text-ink-muted">
             {paid
               ? 'Your payment is being checked. The app shows your order.'
@@ -42,13 +42,13 @@ function AppReturn() {
           </p>
           <a
             href={target}
-            className="mt-6 inline-flex min-h-11 items-center rounded-md bg-brand-600 px-4 text-sm font-medium text-white hover:bg-brand-700"
+            className="mt-6 inline-flex min-h-11 items-center rounded-full bg-brand-600 px-6 text-sm font-medium text-white hover:bg-brand-700"
           >
             Open the app
           </a>
         </>
       ) : (
-        <h1 className="text-xl font-semibold">This link is not valid</h1>
+        <h1 className="font-display text-3xl font-medium">This link is not valid</h1>
       )}
     </main>
   );

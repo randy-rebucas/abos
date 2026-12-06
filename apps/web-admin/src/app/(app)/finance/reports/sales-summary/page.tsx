@@ -4,6 +4,7 @@ import type { SalesSummary, TenderMethod } from '@abos/contracts';
 import { SALES_GROUPINGS } from '@abos/contracts';
 import { useState } from 'react';
 import { BranchSelect, useCurrency } from '@/components/finance-fields';
+import { SalesChart } from '@/components/sales-chart';
 import { numCell, PeriodFields, ReportBody, ReportLayout, ReportTable } from '@/components/report-kit';
 import { Facts, Field, Select } from '@/components/ui';
 import { useAuth } from '@/lib/auth';
@@ -134,6 +135,7 @@ export default function SalesSummaryPage() {
       <ReportBody query={report} ready={ready} isEmpty={isEmpty} empty="No sales in this period">
         {(d) => (
           <div className="space-y-8">
+            {d.rows.length > 0 && <SalesChart data={d} currency={currency} />}
             <ReportTable
               head={[
                 { label: GROUP_LABELS[d.groupBy] },

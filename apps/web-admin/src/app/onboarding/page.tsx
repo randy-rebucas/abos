@@ -2,11 +2,13 @@
 
 import type { Tenant } from '@abos/contracts';
 import { Fish } from 'lucide-react';
+import Image from 'next/image';
 import { useRouter } from 'next/navigation';
 import { type FormEvent, useEffect, useState } from 'react';
 import { Alert, Button, Field, Input, Loading } from '@/components/ui';
 import { api, ApiError, errorMessage } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
+import freshwaterTank from '../../../public/images/freshwater-tank.jpg';
 
 const slugify = (s: string) =>
   s
@@ -65,74 +67,93 @@ export default function OnboardingPage() {
   }
 
   return (
-    <main className="mx-auto max-w-lg px-4 py-16">
-      <div className="mb-8 flex items-center gap-2 text-brand-700">
-        <Fish className="size-7" aria-hidden />
-        <span className="text-xl font-semibold tracking-tight">ABOS</span>
-      </div>
-      <h1 className="text-2xl font-semibold tracking-tight">Set up your business</h1>
-      <p className="mt-1 text-sm text-ink-muted">
-        You will be its owner. You can add branches, warehouses and people afterwards.
-      </p>
-
-      {!verified && (
-        <div className="mt-6">
-          <Alert kind="info">
-            Confirm your email address first: open the link we sent to {auth.me.user.email}.{' '}
-            {resent ? (
-              'A new link is on its way.'
-            ) : (
-              <button type="button" className="font-medium underline" onClick={resend}>
-                Send it again
-              </button>
-            )}
-          </Alert>
+    <div className="grid min-h-svh lg:grid-cols-[1fr_minmax(0,42%)]">
+      <main className="mx-auto w-full max-w-lg px-4 py-16">
+        <div className="mb-8 flex items-center gap-2 font-medium">
+          <div className="flex size-7 items-center justify-center rounded-md bg-primary text-primary-foreground">
+            <Fish className="size-4" aria-hidden />
+          </div>
+          <span className="text-lg font-semibold tracking-tight">ABOS</span>
         </div>
-      )}
-
-      <form onSubmit={submit} className="mt-6 space-y-4 rounded-lg border border-line bg-surface p-6">
-        {error && <Alert>{error}</Alert>}
-        <Field label="Business name" error={fieldErrors.name}>
-          <Input
-            value={name}
-            onChange={(e) => {
-              setName(e.target.value);
-              if (!slugTouched) setSlug(slugify(e.target.value));
-            }}
-            required
-            autoFocus
-          />
-        </Field>
-        <Field
-          label="Web address"
-          hint="Used for your storefront later. Letters, digits and hyphens."
-          error={fieldErrors.slug}
-        >
-          <Input
-            value={slug}
-            onChange={(e) => {
-              setSlugTouched(true);
-              setSlug(e.target.value.toLowerCase());
-            }}
-            pattern="[a-z0-9](?:[a-z0-9-]{1,46}[a-z0-9])?"
-            required
-          />
-        </Field>
-        <Field label="First branch" error={fieldErrors['branch.name']}>
-          <Input value={branchName} onChange={(e) => setBranchName(e.target.value)} required />
-        </Field>
-        <p className="text-xs text-ink-muted">
-          Country Philippines, currency PHP and time zone Asia/Manila. You can change them in Settings.
+        <h1 className="text-2xl font-semibold tracking-tight">Set up your business</h1>
+        <p className="mt-1 text-sm text-ink-muted">
+          You will be its owner. You can add branches, warehouses and people afterwards.
         </p>
-        <div className="flex items-center justify-between">
-          <Button type="button" variant="ghost" onClick={() => auth.signOut()}>
-            Sign out
-          </Button>
-          <Button type="submit" busy={busy} disabled={!verified}>
-            Create business
-          </Button>
-        </div>
-      </form>
-    </main>
+
+        {!verified && (
+          <div className="mt-6">
+            <Alert kind="info">
+              Confirm your email address first: open the link we sent to {auth.me.user.email}.{' '}
+              {resent ? (
+                'A new link is on its way.'
+              ) : (
+                <button type="button" className="font-medium underline" onClick={resend}>
+                  Send it again
+                </button>
+              )}
+            </Alert>
+          </div>
+        )}
+
+        <form
+          onSubmit={submit}
+          className="mt-6 space-y-4 rounded-xl bg-card p-6 text-card-foreground shadow-sm ring-1 ring-foreground/10"
+        >
+          {error && <Alert>{error}</Alert>}
+          <Field label="Business name" error={fieldErrors.name}>
+            <Input
+              value={name}
+              onChange={(e) => {
+                setName(e.target.value);
+                if (!slugTouched) setSlug(slugify(e.target.value));
+              }}
+              required
+              autoFocus
+            />
+          </Field>
+          <Field
+            label="Web address"
+            hint="Used for your storefront later. Letters, digits and hyphens."
+            error={fieldErrors.slug}
+          >
+            <Input
+              value={slug}
+              onChange={(e) => {
+                setSlugTouched(true);
+                setSlug(e.target.value.toLowerCase());
+              }}
+              pattern="[a-z0-9](?:[a-z0-9\-]{1,46}[a-z0-9])?"
+              required
+            />
+          </Field>
+          <Field label="First branch" error={fieldErrors['branch.name']}>
+            <Input value={branchName} onChange={(e) => setBranchName(e.target.value)} required />
+          </Field>
+          <p className="text-xs text-ink-muted">
+            Country Philippines, currency PHP and time zone Asia/Manila. You can change them in Settings.
+          </p>
+          <div className="flex items-center justify-between">
+            <Button type="button" variant="ghost" onClick={() => auth.signOut()}>
+              Sign out
+            </Button>
+            <Button type="submit" busy={busy} disabled={!verified}>
+              Create business
+            </Button>
+          </div>
+        </form>
+      </main>
+      {/* Photo: public/images/CREDITS.md (CC0). */}
+      <div className="relative hidden bg-muted lg:block">
+        <Image
+          src={freshwaterTank}
+          alt="A planted freshwater aquarium with rainbowfish and tetras"
+          fill
+          priority
+          sizes="42vw"
+          placeholder="blur"
+          className="object-cover"
+        />
+      </div>
+    </div>
   );
 }

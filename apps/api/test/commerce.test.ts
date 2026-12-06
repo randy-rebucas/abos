@@ -253,6 +253,17 @@ describe('storefront set-up', () => {
         .expect(201)
     ).body.id;
 
+    // The zone list works with and without the optional branch filter.
+    const all = await h.http().get(api('/storefront/zones')).set(T()).expect(200);
+    expect(all.body.map((z: { id: string }) => z.id)).toContain(zone);
+    const mine = await h
+      .http()
+      .get(api('/storefront/zones'))
+      .query({ branchId: branch })
+      .set(T())
+      .expect(200);
+    expect(mine.body.map((z: { id: string }) => z.id)).toContain(zone);
+
     await h
       .http()
       .put(api(`/storefront/items/product/${sponge2}`))
@@ -788,5 +799,84 @@ describe('live animals online', () => {
       .set(T())
       .send({ published: true })
       .expect(400);
+  });
+});
+
+describe('bulk publishing', () => {
+  it('publishes the chosen items or all matching, skipping tracked animals, with an audit row each', async () => {
+    const tag = letters();
+    const a = await product(`Bulk ${tag} net`, 'product', 15000);
+    const b = await product(`Bulk ${tag} scraper`, 'product', 25000);
+    const svc = await product(`Bulk ${tag} cleaning`, 'service', 50000);
+    const listing = async (name: string, individualTracking: boolean) =>
+      (
+        await h
+          .http()
+          .post(api('/livestock/listings'))
+          .set(T())
+          .send({ code: `BLK-${letters()}`, name, group: 'freshwater_fish', price: 4500, individualTracking })
+          .expect(201)
+      ).body.id as string;
+    const guppy = await listing(`Bulk ${tag} guppy`, false);
+    const arowana = await listing(`Bulk ${tag} arowana`, true);
+
+    const bulk = (body: object, user = owner) =>
+      h.http().post(api('/storefront/items/bulk')).set(T(user)).send(body);
+    const state = async () => {
+      const res = await h
+        .http()
+        .get(api('/storefront/items'))
+        .query({ q: `Bulk ${tag}` })
+        .set(T())
+        .expect(200);
+      return Object.fromEntries(
+        res.body.items.map((i: { id: string; published: boolean; livestockMode: string | null }) => [
+          i.id,
+          { published: i.published, livestockMode: i.livestockMode },
+        ]),
+      );
+    };
+
+    await bulk({ published: true, items: [{ kind: 'product', id: a.productId }] }, cashier).expect(403);
+    const refused = await bulk({ published: true }).expect(400);
+    expect(refused.body.error.code).toBe('validation_failed');
+
+    const chosen = await bulk({
+      published: true,
+      items: [
+        { kind: 'product', id: a.productId },
+        { kind: 'product', id: svc.productId },
+      ],
+    }).expect(200);
+    expect(chosen.body).toEqual({
+      changed: 1,
+      unchanged: 0,
+      skipped: { inactive: 0, individuallyTracked: 0, notFound: 1 },
+    });
+
+    const all = await bulk({ published: true, filter: { q: `Bulk ${tag}` } }).expect(200);
+    expect(all.body).toEqual({
+      changed: 2,
+      unchanged: 1,
+      skipped: { inactive: 0, individuallyTracked: 1, notFound: 0 },
+    });
+    expect(await state()).toMatchObject({
+      [a.productId]: { published: true },
+      [b.productId]: { published: true },
+      [guppy]: { published: true, livestockMode: 'pickup_only' },
+      [arowana]: { published: false },
+    });
+
+    const hidden = await bulk({ published: false, filter: { kind: 'livestock', q: `Bulk ${tag}` } }).expect(
+      200,
+    );
+    expect(hidden.body.changed).toBe(1);
+    expect((await state())[guppy].published).toBe(false);
+
+    const audits = await h.owner.db.execute<{ n: string }>(sql`
+      select count(*) as n from audit_logs
+      where tenant_id = ${tenant} and action in ('storefront.item_published', 'storefront.item_hidden')
+        and entity_id in (${a.productId}, ${b.productId}, ${guppy})`);
+    expect(Number(audits[0]!.n)).toBe(4);
   });
 });

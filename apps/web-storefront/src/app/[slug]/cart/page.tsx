@@ -3,11 +3,24 @@
 import type { CartQuote, Fulfilment, PaymentMode, PlaceOrderResponse } from '@abos/contracts';
 import { FULFILMENTS, ONLINE_METHODS } from '@abos/contracts';
 import { keepPreviousData, useMutation, useQuery } from '@tanstack/react-query';
-import { Minus, Plus, Trash2 } from 'lucide-react';
+import { Fish, Lock, Minus, Package, Plus, ShoppingBag, Trash2 } from 'lucide-react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { useEffect, useMemo, useState } from 'react';
-import { Alert, Button, Card, Field, formatMoney, Input, Loading, Select, Textarea } from '@/components/ui';
+import { type ReactNode, useEffect, useMemo, useState } from 'react';
+import {
+  Alert,
+  Breadcrumbs,
+  Button,
+  ButtonLink,
+  Card,
+  Field,
+  formatMoney,
+  Input,
+  Loading,
+  Select,
+  Textarea,
+} from '@/components/ui';
+import { catalogHref } from '@/lib/store-facts';
 import { api, errorMessage } from '@/lib/api';
 import { cartLines, emptyCart, setQuantity } from '@/lib/cart';
 import { useSession } from '@/lib/session';
@@ -71,21 +84,34 @@ export default function CartPage() {
 
   if (cart.items.length === 0)
     return (
-      <div className="py-16 text-center">
-        <h1 className="text-xl font-semibold">Your cart is empty</h1>
-        <Link href={`/${slug}`} className="mt-3 inline-block text-brand-700 hover:underline">
-          Back to the store
-        </Link>
-      </div>
+      <Page>
+        <div className="flex flex-col items-center py-16 text-center">
+          <span className="flex size-16 items-center justify-center rounded-full bg-sand">
+            <ShoppingBag className="size-7 text-ink-muted" strokeWidth={1.5} aria-hidden />
+          </span>
+          <h1 className="mt-6 font-display text-3xl font-medium">Your cart is empty</h1>
+          <p className="mt-2 text-ink-muted">Find something for your tank and it will wait for you here.</p>
+          <div className="mt-8 flex flex-wrap justify-center gap-3">
+            <ButtonLink href={catalogHref(slug, { kind: 'livestock' })} size="lg">
+              Shop live fish
+            </ButtonLink>
+            <ButtonLink href={catalogHref(slug, { kind: 'product' })} variant="secondary" size="lg">
+              Browse supplies
+            </ButtonLink>
+          </div>
+        </div>
+      </Page>
     );
   if (!branch)
     return (
-      <Alert>
-        The branch this cart was filled at no longer takes online orders.{' '}
-        <button type="button" className="underline" onClick={() => store.setCart(emptyCart())}>
-          Empty the cart
-        </button>
-      </Alert>
+      <Page>
+        <Alert>
+          The branch this cart was filled at no longer takes online orders.{' '}
+          <button type="button" className="underline" onClick={() => store.setCart(emptyCart())}>
+            Empty the cart
+          </button>
+        </Alert>
+      </Page>
     );
 
   const q = quote.data;
@@ -94,75 +120,95 @@ export default function CartPage() {
   const zone = zoneChoices.find((z) => z.id === zoneId);
 
   return (
-    <div className="grid gap-8 lg:grid-cols-[1fr_380px]">
-      <div className="space-y-4">
-        <h1 className="text-2xl font-semibold tracking-tight">Your cart</h1>
-        <p className="text-sm text-ink-muted">
-          From {branch.name}.
+    <Page>
+      <Breadcrumbs items={[{ label: 'Home', href: `/${slug}` }, { label: 'Cart' }]} />
+      <div className="mt-4 border-b border-line pb-6">
+        <h1 className="font-display text-3xl font-medium sm:text-4xl">Your cart</h1>
+        <p className="mt-2 text-sm text-ink-muted">
+          {cart.items.length} {cart.items.length === 1 ? 'item' : 'items'} from {branch.name}.
           {trade &&
             business &&
             ` Ordering for ${business.business}, at its prices; the shop confirms the order.`}
         </p>
-        <ul className="divide-y divide-line rounded-lg border border-line bg-surface">
+      </div>
+      <div className="mt-8 grid gap-10 lg:grid-cols-[1fr_400px] lg:gap-12">
+      <div>
+        <ul className="divide-y divide-line border-b border-line">
           {cart.items.map((item, i) => {
             const line = q?.lines[i];
             const step = (d: number) =>
               store.setCart(setQuantity(cart, item.kind, item.id, item.quantity + d));
+            const Icon = item.kind === 'livestock' ? Fish : Package;
             return (
-              <li key={`${item.kind}:${item.id}`} className="flex flex-wrap items-center gap-3 px-4 py-3">
-                <div className="min-w-0 flex-1">
-                  <Link
-                    href={`/${slug}/items/${item.kind}/${item.itemId}`}
-                    className="font-medium hover:underline"
-                  >
-                    {item.name}
-                  </Link>
-                  <p className="text-sm text-ink-muted tabular-nums">
-                    {money(line?.unitPrice ?? item.unitPrice)} each
-                  </p>
-                  {lineProblems(i).map((p) => (
-                    <p key={p.code} className="text-sm text-danger">
-                      {p.message}
-                    </p>
-                  ))}
-                </div>
-                <div className="flex items-center gap-1">
-                  <Button
-                    variant="secondary"
-                    className="size-11 px-0"
-                    aria-label="One less"
-                    onClick={() => step(-1)}
-                  >
-                    <Minus className="size-4" aria-hidden />
-                  </Button>
-                  <span className="w-12 text-center tabular-nums">{item.quantity}</span>
-                  <Button
-                    variant="secondary"
-                    className="size-11 px-0"
-                    aria-label="One more"
-                    onClick={() => step(1)}
-                  >
-                    <Plus className="size-4" aria-hidden />
-                  </Button>
-                </div>
-                <p className="w-28 text-right font-medium tabular-nums">
-                  {line ? money(line.lineTotal) : '…'}
-                </p>
-                <Button
-                  variant="ghost"
-                  className="size-11 px-0"
-                  aria-label={`Remove ${item.name}`}
-                  onClick={() => store.setCart(setQuantity(cart, item.kind, item.id, 0))}
+              <li key={`${item.kind}:${item.id}`} className="flex gap-4 py-5 first:pt-0">
+                <Link
+                  href={`/${slug}/items/${item.kind}/${item.itemId}`}
+                  className="flex size-20 shrink-0 items-center justify-center rounded-xl bg-sand sm:size-24"
+                  aria-hidden
+                  tabIndex={-1}
                 >
-                  <Trash2 className="size-4" aria-hidden />
-                </Button>
+                  <Icon className="size-8 text-ink-faint" strokeWidth={1.25} />
+                </Link>
+                <div className="flex min-w-0 flex-1 flex-wrap items-start gap-x-4 gap-y-3">
+                  <div className="min-w-0 flex-1 basis-48">
+                    <Link
+                      href={`/${slug}/items/${item.kind}/${item.itemId}`}
+                      className="font-medium hover:text-brand-700"
+                    >
+                      {item.name}
+                    </Link>
+                    <p className="mt-0.5 text-sm text-ink-muted tabular-nums">
+                      {money(line?.unitPrice ?? item.unitPrice)} each
+                    </p>
+                    {lineProblems(i).map((p) => (
+                      <p key={p.code} className="mt-1 text-sm text-danger">
+                        {p.message}
+                      </p>
+                    ))}
+                  </div>
+                  <div className="flex items-center gap-3">
+                    <div className="flex items-center rounded-full border border-line bg-surface">
+                      <button
+                        type="button"
+                        className="flex size-10 items-center justify-center rounded-full text-ink-muted hover:text-ink"
+                        aria-label="One less"
+                        onClick={() => step(-1)}
+                      >
+                        <Minus className="size-4" aria-hidden />
+                      </button>
+                      <span className="w-8 text-center text-sm font-medium tabular-nums">{item.quantity}</span>
+                      <button
+                        type="button"
+                        className="flex size-10 items-center justify-center rounded-full text-ink-muted hover:text-ink"
+                        aria-label="One more"
+                        onClick={() => step(1)}
+                      >
+                        <Plus className="size-4" aria-hidden />
+                      </button>
+                    </div>
+                    <p className="w-24 text-right font-semibold tabular-nums">
+                      {line ? money(line.lineTotal) : '…'}
+                    </p>
+                    <Button
+                      variant="ghost"
+                      className="size-10 px-0"
+                      aria-label={`Remove ${item.name}`}
+                      onClick={() => store.setCart(setQuantity(cart, item.kind, item.id, 0))}
+                    >
+                      <Trash2 className="size-4" aria-hidden />
+                    </Button>
+                  </div>
+                </div>
               </li>
             );
           })}
         </ul>
+        <Link href={`/${slug}`} className="mt-6 inline-block text-sm font-medium text-brand-700 hover:underline">
+          ← Continue shopping
+        </Link>
       </div>
 
-      <div className="space-y-4">
+      <div className="space-y-4 lg:sticky lg:top-36 lg:self-start">
         <Card title="How you get it">
           <div className="space-y-3">
             {options.length === 0 ? (
@@ -170,7 +216,14 @@ export default function CartPage() {
             ) : (
               <div className="space-y-2" role="radiogroup" aria-label="Pickup or delivery">
                 {options.map((o) => (
-                  <label key={o} className="flex items-center gap-2 text-sm">
+                  <label
+                    key={o}
+                    className={`flex min-h-12 cursor-pointer items-center gap-3 rounded-xl border px-4 text-sm transition-colors ${
+                      fulfilment === o
+                        ? 'border-brand-600 bg-brand-50 font-medium'
+                        : 'border-line hover:border-ink/30'
+                    }`}
+                  >
                     <input
                       type="radio"
                       name="fulfilment"
@@ -261,10 +314,11 @@ export default function CartPage() {
                   <dd className="tabular-nums">{money(q.fee)}</dd>
                 </div>
               )}
-              <div className="flex justify-between text-base font-semibold">
-                <dt>Total</dt>
-                <dd className="tabular-nums">{money(q.total)}</dd>
+              <div className="mt-3 flex items-baseline justify-between border-t border-line pt-3">
+                <dt className="font-semibold">Total</dt>
+                <dd className="text-xl font-semibold tabular-nums">{money(q.total)}</dd>
               </div>
+              <p className="text-xs text-ink-muted">VAT included.</p>
               {problems
                 .filter((p) => p.line === null)
                 .map((p) => (
@@ -280,20 +334,13 @@ export default function CartPage() {
           <Loading />
         ) : s.buyer === null ? (
           <Card>
-            <p className="text-sm">Sign in to place your order.</p>
-            <div className="mt-3 flex gap-2">
-              <Link
-                href={`/sign-in?next=${encodeURIComponent(`/${slug}/cart`)}`}
-                className="inline-flex min-h-11 items-center rounded-md bg-brand-600 px-4 text-sm font-medium text-white hover:bg-brand-700"
-              >
-                Sign in
-              </Link>
-              <Link
-                href={`/sign-up?next=${encodeURIComponent(`/${slug}/cart`)}`}
-                className="inline-flex min-h-11 items-center rounded-md border border-line px-4 text-sm font-medium hover:bg-canvas"
-              >
+            <p className="font-medium">Sign in to place your order</p>
+            <p className="mt-1 text-sm text-ink-muted">Your cart stays here while you do.</p>
+            <div className="mt-4 grid gap-2 sm:grid-cols-2">
+              <ButtonLink href={`/sign-in?next=${encodeURIComponent(`/${slug}/cart`)}`}>Sign in</ButtonLink>
+              <ButtonLink href={`/sign-up?next=${encodeURIComponent(`/${slug}/cart`)}`} variant="secondary">
                 Create account
-              </Link>
+              </ButtonLink>
             </div>
           </Card>
         ) : !s.buyer.emailVerified ? (
@@ -311,9 +358,17 @@ export default function CartPage() {
             }}
           />
         )}
+        <p className="flex items-center justify-center gap-1.5 text-xs text-ink-muted">
+          <Lock className="size-3.5" aria-hidden /> The shop checks prices and stock again when you order.
+        </p>
       </div>
-    </div>
+      </div>
+    </Page>
   );
+}
+
+function Page({ children }: { children: ReactNode }) {
+  return <div className="mx-auto max-w-7xl px-4 pb-24 pt-8 sm:px-6">{children}</div>;
 }
 
 function VerifyFirst() {
@@ -464,7 +519,7 @@ function Checkout({
           <Textarea rows={2} value={note} maxLength={500} onChange={(e) => setNote(e.target.value)} />
         </Field>
         {place.isError && <Alert>{errorMessage(place.error)}</Alert>}
-        <Button type="submit" className="w-full" busy={place.isPending} disabled={!ready}>
+        <Button type="submit" size="lg" className="w-full" busy={place.isPending} disabled={!ready}>
           {trade ? 'Send the order' : body.paymentMode === 'online' ? 'Place order and pay' : 'Place order'}
         </Button>
         <p className="text-xs text-ink-muted">

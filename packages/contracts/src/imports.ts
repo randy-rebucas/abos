@@ -2,7 +2,7 @@ import { z } from 'zod';
 
 /**
  * Spreadsheet import for onboarding (spec gap 8): products, opening stock, suppliers, supplier
- * prices and customers, from CSV or XLSX. The first row holds the column names below (any order, case and
+ * prices, customers and livestock species listings, from CSV or XLSX. The first row holds the column names below (any order, case and
  * spaces ignored). A preview checks every row and writes nothing; applying checks again and writes
  * all rows in one transaction, or none.
  */
@@ -12,6 +12,7 @@ export const IMPORT_KINDS = [
   'suppliers',
   'supplier_prices',
   'customers',
+  'species_listings',
 ] as const;
 export const importKind = z.enum(IMPORT_KINDS);
 export type ImportKind = (typeof IMPORT_KINDS)[number];
@@ -39,7 +40,8 @@ export const IMPORT_COLUMNS: Record<ImportKind, readonly ImportColumn[]> = {
     {
       name: 'stock_unit',
       required: false,
-      description: 'piece (default), pack, box, bottle, bag, can, jar, set, roll, kg, g, l, ml, m, cm',
+      description:
+        'piece (default), pack, box, bottle, bag, can, jar, set, roll, kg, g, l, ml, m, cm; pcs, ea, ltr and plurals are also accepted',
       example: 'can',
     },
     { name: 'track_expiry', required: false, description: 'yes or no (default no)', example: 'yes' },
@@ -143,6 +145,49 @@ export const IMPORT_COLUMNS: Record<ImportKind, readonly ImportColumn[]> = {
       description: 'Amount owed carried over, e.g. 1500.00; needs customers.credit and the wholesale feature',
       example: '',
     },
+  ],
+  species_listings: [
+    {
+      name: 'code',
+      required: true,
+      description: 'Unique per business; up to 40 letters, digits or . _ - /',
+      example: 'NEON-S',
+    },
+    { name: 'name', required: true, description: 'What customers see', example: 'Neon tetra, small' },
+    {
+      name: 'scientific_name',
+      required: false,
+      description:
+        'Links the listing to the published species with this name; otherwise kept as the shop’s own name',
+      example: 'Paracheirodon innesi',
+    },
+    {
+      name: 'group',
+      required: false,
+      description:
+        'Required unless the scientific name is a published species: freshwater_fish, brackish_fish, marine_fish, shrimp, snail, crab, other_invertebrate, aquatic_plant, coral or other',
+      example: 'freshwater_fish',
+    },
+    { name: 'size_grade', required: false, description: 'e.g. small, 2–3 cm', example: '2–3 cm' },
+    {
+      name: 'price',
+      required: true,
+      description: 'Shelf price per head, VAT included, e.g. 45.00',
+      example: '45.00',
+    },
+    {
+      name: 'tax_class',
+      required: false,
+      description: 'vat (default), vat_exempt or zero_rated',
+      example: 'vat',
+    },
+    {
+      name: 'individual_tracking',
+      required: false,
+      description: 'yes for animals sold one by one with their own record (default no)',
+      example: 'no',
+    },
+    { name: 'description', required: false, description: 'Up to 1000 characters', example: '' },
   ],
 };
 

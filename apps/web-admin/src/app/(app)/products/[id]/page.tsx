@@ -6,9 +6,10 @@ import {
   PRODUCT_IMAGE_MAX_BYTES,
   PRODUCT_IMAGE_TYPES,
   STOCK_UNITS,
+  type SupplierProduct,
   type Variant,
 } from '@abos/contracts';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useMutation, useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ArrowLeft, Barcode, ImagePlus, Trash2, X } from 'lucide-react';
 import Link from 'next/link';
 import { useParams } from 'next/navigation';
@@ -20,6 +21,7 @@ import {
   Button,
   Card,
   Checkbox,
+  EmptyState,
   Field,
   Input,
   Loading,
@@ -30,7 +32,7 @@ import {
 } from '@/components/ui';
 import { api, errorMessage, upload } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
-import { formatMoney, moneyInput, parseMoney } from '@/lib/format';
+import { formatDate, formatMoney, formatQty, moneyInput, parseMoney } from '@/lib/format';
 
 function barcodeKind(code: string) {
   if (/^\d{13}$/.test(code)) return 'ean13';
@@ -101,8 +103,86 @@ export default function ProductPage() {
         {p.kind === 'product' && auth.has('inventory') && auth.can('inventory.read') && (
           <ProductStockCard productId={p.id} stockUnit={p.stockUnit} />
         )}
+        {p.kind === 'product' && auth.has('procurement') && auth.can('procurement.read') && (
+          <SupplierPricesCard product={p} />
+        )}
       </div>
     </>
+  );
+}
+
+/** What each supplier charges for this product's variants (GET /supplier-products, per variant). */
+function SupplierPricesCard({ product: p }: { product: Product }) {
+  const auth = useAuth();
+  const tenantId = auth.tenant?.tenant.id;
+  const prices = useQueries({
+    queries: p.variants.map((v) => ({
+      queryKey: ['supplier-prices', tenantId, v.id],
+      queryFn: () => api<{ items: SupplierProduct[] }>('/supplier-products', { query: { variantId: v.id } }),
+    })),
+  });
+  const loading = prices.some((q) => q.isLoading);
+  const failed = prices.find((q) => q.isError);
+  const rows = prices.flatMap((q) => q.data?.items ?? []);
+  const several = p.variants.length > 1;
+  const currency = auth.tenant?.tenant.baseCurrency ?? 'PHP';
+
+  return (
+    <Card
+      title="Supplier prices"
+      description="What each supplier charges, and the cost on its last posted receipt. Set them on the supplier's page."
+    >
+      {loading ? (
+        <Loading />
+      ) : failed ? (
+        <Alert>{errorMessage(failed.error)}</Alert>
+      ) : rows.length ? (
+        <Table
+          head={[
+            ...(several ? ['Variant'] : []),
+            'Supplier',
+            'Their SKU',
+            'Unit cost',
+            'Last received',
+            'Min. order',
+            'Lead time',
+          ]}
+        >
+          {rows.map((r) => (
+            <tr key={r.id}>
+              {several && (
+                <Td>
+                  <div className="font-medium">{r.variantName ?? r.productName}</div>
+                  <div className="font-mono text-xs text-ink-muted">{r.sku}</div>
+                </Td>
+              )}
+              <Td>
+                <Link href={`/suppliers/${r.supplierId}`} className="font-medium hover:underline">
+                  {r.supplierName}
+                </Link>{' '}
+                {r.preferred && <Badge tone="success">preferred</Badge>}
+              </Td>
+              <Td className="font-mono text-xs">{r.supplierSku ?? '—'}</Td>
+              <Td>{formatMoney(r.unitCost, currency)}</Td>
+              <Td>
+                {r.lastReceivedCost === null ? (
+                  <span className="text-ink-muted">Not yet</span>
+                ) : (
+                  <>
+                    {formatMoney(r.lastReceivedCost, currency)}
+                    <div className="text-xs text-ink-muted">{formatDate(r.lastReceivedAt)}</div>
+                  </>
+                )}
+              </Td>
+              <Td>{r.minOrderQuantity === null ? '—' : formatQty(r.minOrderQuantity, p.stockUnit)}</Td>
+              <Td>{r.leadTimeDays === null ? '—' : `${r.leadTimeDays} days`}</Td>
+            </tr>
+          ))}
+        </Table>
+      ) : (
+        <EmptyState title="No supplier prices yet" />
+      )}
+    </Card>
   );
 }
 

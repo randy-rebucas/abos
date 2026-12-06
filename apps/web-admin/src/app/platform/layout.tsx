@@ -18,6 +18,29 @@ import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import { type ReactNode, useEffect } from 'react';
 import { Alert, Loading } from '@/components/ui';
+import {
+  Breadcrumb,
+  BreadcrumbItem,
+  BreadcrumbList,
+  BreadcrumbPage,
+  BreadcrumbSeparator,
+} from '@/components/ui/breadcrumb';
+import { Separator } from '@/components/ui/separator';
+import {
+  Sidebar,
+  SidebarContent,
+  SidebarFooter,
+  SidebarGroup,
+  SidebarGroupLabel,
+  SidebarHeader,
+  SidebarInset,
+  SidebarMenu,
+  SidebarMenuButton,
+  SidebarMenuItem,
+  SidebarProvider,
+  SidebarRail,
+  SidebarTrigger,
+} from '@/components/ui/sidebar';
 import { api, ApiError, errorMessage } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
 
@@ -96,54 +119,93 @@ export default function PlatformLayout({ children }: { children: ReactNode }) {
     );
   else if (me.isError) blocked = <Alert>{errorMessage(me.error)}</Alert>;
 
+  const isActive = (href: string) =>
+    href === '/platform'
+      ? pathname === '/platform' || pathname.startsWith('/platform/tenants')
+      : pathname.startsWith(href);
+  const current = allowed.find((i) => isActive(i.href));
+
   return (
-    <div className="min-h-screen">
-      <header className="flex flex-wrap items-center gap-4 border-b border-line bg-brand-900 px-4 py-3 text-white md:px-8">
-        <span className="flex items-center gap-2 font-semibold">
-          <ShieldCheck className="size-5" aria-hidden /> ABOS control plane
-        </span>
-        {me.data && <span className="text-sm text-white/70">{me.data.role.replace('_', ' ')}</span>}
-        <Link
-          href="/dashboard"
-          className="ml-auto flex items-center gap-1 text-sm text-white/80 hover:text-white"
-        >
-          <ArrowLeft className="size-4" aria-hidden /> Back to the business app
-        </Link>
-      </header>
-      {blocked ? (
-        <main className="mx-auto max-w-xl px-4 py-10">{blocked}</main>
-      ) : !me.data || (landing && landing !== '/platform') ? (
-        <Loading />
-      ) : (
-        <div className="mx-auto grid max-w-6xl gap-8 px-4 py-8 md:grid-cols-[180px_1fr] md:px-8">
-          <nav aria-label="Control plane">
-            <ul className="flex gap-1 overflow-x-auto md:flex-col">
-              {allowed.map((i) => {
-                const active =
-                  i.href === '/platform'
-                    ? pathname === '/platform' || pathname.startsWith('/platform/tenants')
-                    : pathname.startsWith(i.href);
-                return (
-                  <li key={i.href}>
-                    <Link
-                      href={i.href}
-                      aria-current={active ? 'page' : undefined}
-                      className={`flex items-center gap-2 whitespace-nowrap rounded-md px-2.5 py-1.5 text-sm ${
-                        active
-                          ? 'bg-brand-50 font-medium text-brand-700'
-                          : 'text-ink-muted hover:bg-surface hover:text-ink'
-                      }`}
-                    >
-                      <i.icon className="size-4" aria-hidden /> {i.label}
+    <SidebarProvider>
+      <Sidebar collapsible="icon" variant="inset">
+        <SidebarHeader>
+          <SidebarMenu>
+            <SidebarMenuItem>
+              <SidebarMenuButton size="lg" asChild>
+                <Link href="/platform">
+                  <div className="flex aspect-square size-8 items-center justify-center rounded-lg bg-foreground text-background">
+                    <ShieldCheck className="size-4" aria-hidden />
+                  </div>
+                  <div className="grid flex-1 text-left text-sm leading-tight">
+                    <span className="truncate font-medium">ABOS control plane</span>
+                    <span className="truncate text-xs text-muted-foreground capitalize">
+                      {me.data ? me.data.role.replace('_', ' ') : 'Platform staff'}
+                    </span>
+                  </div>
+                </Link>
+              </SidebarMenuButton>
+            </SidebarMenuItem>
+          </SidebarMenu>
+        </SidebarHeader>
+        <SidebarContent>
+          <SidebarGroup>
+            <SidebarGroupLabel>Platform</SidebarGroupLabel>
+            <SidebarMenu>
+              {allowed.map((i) => (
+                <SidebarMenuItem key={i.href}>
+                  <SidebarMenuButton asChild isActive={isActive(i.href)} tooltip={i.label}>
+                    <Link href={i.href} aria-current={isActive(i.href) ? 'page' : undefined}>
+                      <i.icon aria-hidden />
+                      <span>{i.label}</span>
                     </Link>
-                  </li>
-                );
-              })}
-            </ul>
-          </nav>
-          <main className="min-w-0">{children}</main>
+                  </SidebarMenuButton>
+                </SidebarMenuItem>
+              ))}
+            </SidebarMenu>
+          </SidebarGroup>
+        </SidebarContent>
+        <SidebarFooter>
+          <SidebarMenu>
+            <SidebarMenuItem>
+              <SidebarMenuButton asChild tooltip="Back to the business app">
+                <Link href="/dashboard">
+                  <ArrowLeft aria-hidden />
+                  <span>Back to the business app</span>
+                </Link>
+              </SidebarMenuButton>
+            </SidebarMenuItem>
+          </SidebarMenu>
+        </SidebarFooter>
+        <SidebarRail />
+      </Sidebar>
+      <SidebarInset className="min-w-0">
+        <header className="sticky top-0 z-10 flex h-14 shrink-0 items-center gap-2 rounded-t-xl border-b bg-background/95 px-4 backdrop-blur print:hidden">
+          <SidebarTrigger className="-ml-1" />
+          <Separator orientation="vertical" className="mr-2 data-vertical:h-4 data-vertical:self-center" />
+          <Breadcrumb>
+            <BreadcrumbList>
+              <BreadcrumbItem className="hidden md:block">Control plane</BreadcrumbItem>
+              {current && (
+                <>
+                  <BreadcrumbSeparator className="hidden md:block" />
+                  <BreadcrumbItem>
+                    <BreadcrumbPage>{current.label}</BreadcrumbPage>
+                  </BreadcrumbItem>
+                </>
+              )}
+            </BreadcrumbList>
+          </Breadcrumb>
+        </header>
+        <div className="mx-auto w-full max-w-6xl flex-1 px-4 py-6 md:px-6">
+          {blocked ? (
+            <div className="mx-auto max-w-xl py-4">{blocked}</div>
+          ) : !me.data || (landing && landing !== '/platform') ? (
+            <Loading />
+          ) : (
+            children
+          )}
         </div>
-      )}
-    </div>
+      </SidebarInset>
+    </SidebarProvider>
   );
 }

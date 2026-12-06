@@ -572,3 +572,62 @@ describe('POS', () => {
     expect(res.body.error.code).toBe('provider_not_configured');
   });
 });
+
+describe('POS for a seller not registered for VAT', () => {
+  it('posts balanced journals: revenue is the total, with no VAT', async () => {
+    await h
+      .http()
+      .put(api('/pos/settings'))
+      .set(T())
+      .send({
+        registeredName: 'Till Shop Corp.',
+        tin: '123-456-789-00000',
+        businessAddress: '1 Reef Road, Manila',
+        vatRegistered: false,
+        vatRateBp: 1200,
+        scPwdEnabled: true,
+        scPwdRateBp: 2000,
+        paymentMethods: ['cash', 'card', 'gcash'],
+        receiptFooter: 'Thank you',
+      })
+      .expect(200);
+    const x = await item(2);
+    const opened = await openSession();
+    const sale = await sell({
+      lines: [{ variantId: x.variantId, quantity: 1 }],
+      payments: [{ method: 'cash', amount: 20000 }],
+    });
+    expect(sale.body).toMatchObject({ total: 11200, vatAmount: 0, change: 8800 });
+    await h
+      .http()
+      .post(api(`/sales/${sale.body.id}/refund`))
+      .set(T())
+      .set(key())
+      .send({
+        terminalId: terminal,
+        reason: 'Changed mind',
+        refundMethod: 'cash',
+        lines: [{ saleLineId: sale.body.lines[0].id, quantity: 1 }],
+      })
+      .expect(201);
+    const rows = await h.owner.db.execute<{ source_type: string; key: string; debit: string; credit: string }>(sql`
+      select e.source_type, g.system_key as key, sum(l.debit) as debit, sum(l.credit) as credit
+      from journal_entries e join journal_entry_lines l on l.entry_id = e.id join gl_accounts g on g.id = l.account_id
+      where e.tenant_id = ${tenant} and (e.source_id = ${sale.body.id}::uuid
+        or e.source_id in (select id from sale_returns where sale_id = ${sale.body.id}::uuid))
+        and g.system_key in ('sales', 'sales_returns', 'output_vat')
+      group by 1, 2 order by 1, 2`);
+    // Zero lines are not stored, so no output VAT appears.
+    expect(rows.map((r) => [r.source_type, r.key, Number(r.debit), Number(r.credit)])).toEqual([
+      ['sale', 'sales', 0, 11200],
+      ['sale_return', 'sales_returns', 11200, 0],
+    ]);
+    await h
+      .http()
+      .post(api(`/cash-sessions/${opened.id}/close`))
+      .set(T())
+      .set(key())
+      .send({ countedCash: 100000 })
+      .expect(200);
+  });
+});

@@ -205,7 +205,7 @@ export default function NewProductPage() {
                     onChange={(e) => setVariant(i, 'sku', e.target.value.toUpperCase())}
                     required
                     maxLength={40}
-                    pattern="[A-Za-z0-9][A-Za-z0-9._\-/]*"
+                    pattern="[A-Za-z0-9][A-Za-z0-9._\-\/]*"
                   />
                 </Field>
                 <Field label="Variant name" hint="e.g. 50 g">

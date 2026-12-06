@@ -12,7 +12,8 @@ import {
 } from '@abos/contracts';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { Download, Upload } from 'lucide-react';
-import { useState } from 'react';
+import { useSearchParams } from 'next/navigation';
+import { Suspense, useState } from 'react';
 import {
   Alert,
   Badge,
@@ -20,6 +21,7 @@ import {
   Card,
   EmptyState,
   Field,
+  Loading,
   PageHeader,
   Select,
   Table,
@@ -68,6 +70,13 @@ const KINDS: Record<
     permission: 'customers.manage',
     feature: 'crm',
   },
+  species_listings: {
+    label: 'Species listings',
+    description:
+      'The livestock you sell, one row per species and size. A scientific name that matches published species knowledge links the listing to it; otherwise give the group and it stays your own name.',
+    permission: 'livestock.manage',
+    feature: 'livestock.basic',
+  },
 };
 
 /** Browsers often report CSV as text/plain or application/vnd.ms-excel; the extension decides. */
@@ -79,10 +88,22 @@ function contentTypeOf(file: File): string | null {
 }
 
 export default function ImportPage() {
+  return (
+    <Suspense fallback={<Loading />}>
+      <Import />
+    </Suspense>
+  );
+}
+
+function Import() {
   const auth = useAuth();
   const qc = useQueryClient();
+  const params = useSearchParams();
   const allowed = IMPORT_KINDS.filter((k) => auth.can(KINDS[k].permission) && auth.has(KINDS[k].feature));
-  const [kind, setKind] = useState<ImportKind | ''>(allowed[0] ?? '');
+  const asked = params.get('kind') as ImportKind | null;
+  const [kind, setKind] = useState<ImportKind | ''>(
+    asked && allowed.includes(asked) ? asked : (allowed[0] ?? ''),
+  );
   const [file, setFile] = useState<File | null>(null);
   const [preview, setPreview] = useState<ImportResult | null>(null);
   const [applied, setApplied] = useState<ImportResult | null>(null);
@@ -134,12 +155,12 @@ export default function ImportPage() {
     <>
       <PageHeader
         title="Import from a spreadsheet"
-        description="Bring in products, opening stock, suppliers and supplier prices from CSV or Excel (XLSX). A file is checked in full first; importing writes every row or none."
+        description="Bring in products, opening stock, suppliers, supplier prices, customers and species listings from CSV or Excel (XLSX). A file is checked in full first; importing writes every row or none."
       />
       {allowed.length === 0 || !kind ? (
         <EmptyState title="Nothing you can import">
-          Importing needs the catalog, stock adjustment or supplier management permission, and a plan with the
-          matching module.
+          Importing needs the catalog, stock adjustment, supplier, customer or livestock management
+          permission, and a plan with the matching module.
         </EmptyState>
       ) : (
         <div className="space-y-6">

@@ -25,22 +25,26 @@ export default function BranchesPage() {
   const key = ['branches', auth.tenant?.tenant.id];
   const branches = useQuery({ queryKey: key, queryFn: () => api<{ items: Branch[] }>('/branches') });
   const canManage = auth.can('branches.manage');
-  const [form, setForm] = useState({ code: '', name: '', address: '', tinBranchCode: '' });
+  const blank = { code: '', name: '', address: '', tinBranchCode: '' };
+  const [form, setForm] = useState(blank);
+  /** The branch being edited; the form adds a new one while null. */
+  const [editing, setEditing] = useState<Branch | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   const create = useMutation({
-    mutationFn: () =>
-      api<Branch>('/branches', {
-        method: 'POST',
-        body: {
-          code: form.code,
-          name: form.name,
-          address: form.address || null,
-          tinBranchCode: form.tinBranchCode || null,
-        },
-      }),
+    mutationFn: () => {
+      const fields = {
+        name: form.name,
+        address: form.address || null,
+        tinBranchCode: form.tinBranchCode || null,
+      };
+      return editing
+        ? api<Branch>(`/branches/${editing.id}`, { method: 'PATCH', body: fields })
+        : api<Branch>('/branches', { method: 'POST', body: { code: form.code, ...fields } });
+    },
     onSuccess: async () => {
-      setForm({ code: '', name: '', address: '', tinBranchCode: '' });
+      setForm(blank);
+      setEditing(null);
       setError(null);
       await qc.invalidateQueries({ queryKey: key });
       await auth.reload();
@@ -88,15 +92,34 @@ export default function BranchesPage() {
                   <Td>
                     <Badge tone={b.status === 'active' ? 'success' : 'neutral'}>{b.status}</Badge>
                   </Td>
-                  <Td className="text-right">
+                  <Td className="text-right whitespace-nowrap">
                     {canManage && (
-                      <Button
-                        variant="secondary"
-                        onClick={() => setStatus.mutate(b)}
-                        busy={setStatus.isPending && setStatus.variables?.id === b.id}
-                      >
-                        {b.status === 'active' ? 'Archive' : 'Restore'}
-                      </Button>
+                      <div className="flex justify-end gap-2">
+                        {b.status === 'active' && (
+                          <Button
+                            variant="ghost"
+                            onClick={() => {
+                              setEditing(b);
+                              setForm({
+                                code: b.code,
+                                name: b.name,
+                                address: b.address ?? '',
+                                tinBranchCode: b.tinBranchCode ?? '',
+                              });
+                              setError(null);
+                            }}
+                          >
+                            Edit
+                          </Button>
+                        )}
+                        <Button
+                          variant="secondary"
+                          onClick={() => setStatus.mutate(b)}
+                          busy={setStatus.isPending && setStatus.variables?.id === b.id}
+                        >
+                          {b.status === 'active' ? 'Archive' : 'Restore'}
+                        </Button>
+                      </div>
                     )}
                   </Td>
                 </tr>
@@ -107,7 +130,7 @@ export default function BranchesPage() {
           )}
         </Card>
         {canManage && (
-          <Card title="Add a branch">
+          <Card title={editing ? `Edit ${editing.code}` : 'Add a branch'}>
             <form
               onSubmit={(e: FormEvent) => {
                 e.preventDefault();
@@ -116,7 +139,13 @@ export default function BranchesPage() {
               className="grid gap-4 sm:grid-cols-2"
             >
               <Field label="Code" hint="Short, e.g. QC-01">
-                <Input value={form.code} onChange={set('code')} required maxLength={20} />
+                <Input
+                  value={form.code}
+                  onChange={set('code')}
+                  required
+                  maxLength={20}
+                  disabled={editing !== null}
+                />
               </Field>
               <Field label="Name">
                 <Input value={form.name} onChange={set('name')} required />
@@ -132,10 +161,22 @@ export default function BranchesPage() {
                   pattern="\d{3,5}"
                 />
               </Field>
-              <div>
+              <div className="flex gap-2">
                 <Button type="submit" busy={create.isPending}>
-                  Add branch
+                  {editing ? 'Save changes' : 'Add branch'}
                 </Button>
+                {editing && (
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    onClick={() => {
+                      setEditing(null);
+                      setForm(blank);
+                    }}
+                  >
+                    Cancel
+                  </Button>
+                )}
               </div>
             </form>
           </Card>

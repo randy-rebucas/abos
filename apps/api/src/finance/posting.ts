@@ -196,11 +196,12 @@ export async function postSale(tx: Tx, ctx: Ctx, saleId: string): Promise<void> 
     vat_amount: string;
     vat_exempt_sales: string;
     zero_rated_sales: string;
+    total: string;
     points_earned: string;
     sold_at: string;
   }>(sql`
     select s.branch_id, s.customer_id, s.invoice_no, s.vatable_sales, s.vat_amount, s.vat_exempt_sales,
-           s.zero_rated_sales, s.points_earned, coalesce(s.sold_at, s.created_at) as sold_at
+           s.zero_rated_sales, s.total, s.points_earned, coalesce(s.sold_at, s.created_at) as sold_at
     from sales s where s.tenant_id = ${ctx.tenantId}::uuid and s.id = ${saleId}::uuid`);
   const s = rows[0]!;
   const branch = { branchId: s.branch_id };
@@ -214,7 +215,9 @@ export async function postSale(tx: Tx, ctx: Ctx, saleId: string): Promise<void> 
       p.method === 'points' || p.method === 'account' ? customer : branch,
     ),
   );
-  const revenue = Number(s.vatable_sales) + Number(s.vat_exempt_sales) + Number(s.zero_rated_sales);
+  // Revenue is what the sale took less its output VAT. The VAT buckets (vatable, exempt, zero-rated)
+  // are empty for a seller not registered for VAT, so they cannot be summed into revenue.
+  const revenue = Number(s.total) - Number(s.vat_amount);
   lines.push(cr('sales', revenue, branch), cr('output_vat', Number(s.vat_amount), branch));
   const cost = -(await movementValue(tx, ctx, 'sale', saleId, ['sale']));
   lines.push(dr('cost_of_sales', cost, branch), cr('inventory', cost, branch));
@@ -295,7 +298,8 @@ export async function postSaleReturn(tx: Tx, ctx: Ctx, returnId: string): Promis
   const customer = { ...branch, customerId: r.customer_id };
   const points = Number(r.points_refund);
   const account = Number(r.account_refund);
-  const revenue = Number(r.vatable_sales) + Number(r.vat_exempt_sales) + Number(r.zero_rated_sales);
+  // As for a sale: the refund less its VAT, since a non-VAT seller's VAT buckets are empty.
+  const revenue = Number(r.refund_total) - Number(r.vat_amount);
   const lines: PostLine[] = [
     dr('sales_returns', revenue, branch),
     dr('output_vat', Number(r.vat_amount), branch),

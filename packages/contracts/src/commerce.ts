@@ -393,6 +393,49 @@ export const publishItemRequest = z.object({
   livestockMode: livestockOnline.default('pickup_only'),
 });
 
+export const BULK_PUBLISH_MAX_ITEMS = 500;
+
+/**
+ * Publishes or hides many items at once: either the chosen items, or every item matching a filter (the
+ * same kind and search as the item list). Only `published` changes; featured, note and livestock mode are
+ * kept. Inactive items and individually tracked listings are skipped when publishing.
+ */
+export const bulkPublishRequest = z
+  .object({
+    published: z.boolean(),
+    items: z
+      .array(z.object({ kind: storefrontItemKind, id: uuid }))
+      .min(1)
+      .max(BULK_PUBLISH_MAX_ITEMS)
+      .optional(),
+    filter: z
+      .object({
+        kind: storefrontItemKind.optional(),
+        q: z.string().trim().max(100).optional(),
+      })
+      .optional(),
+  })
+  .refine((b) => (b.items === undefined) !== (b.filter === undefined), {
+    message: 'Give either items or a filter',
+    path: ['items'],
+  });
+
+export const bulkPublishResult = z.object({
+  /** Items whose published state changed. */
+  changed: z.number().int(),
+  /** Matching items that were already in the requested state. */
+  unchanged: z.number().int(),
+  skipped: z.object({
+    /** Archived products or listings. */
+    inactive: z.number().int(),
+    /** Listings sold one named animal at a time, never online. */
+    individuallyTracked: z.number().int(),
+    /** Chosen items that do not exist (or are services). */
+    notFound: z.number().int(),
+  }),
+});
+export type BulkPublishResult = z.infer<typeof bulkPublishResult>;
+
 // The public storefront -----------------------------------------------------------------------------
 
 export const storeBranch = z.object({

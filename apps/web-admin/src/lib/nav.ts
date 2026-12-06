@@ -32,8 +32,14 @@ import {
   Wallet,
 } from 'lucide-react';
 
+/** Sidebar sections, in display order. */
+export const NAV_GROUPS = ['Overview', 'Sales', 'Stock', 'Aquatics', 'Finance', 'AI', 'Business'] as const;
+export type NavGroup = (typeof NAV_GROUPS)[number];
+
 export interface NavItem {
   label: string;
+  /** The sidebar section the item is listed under. */
+  group: NavGroup;
   href: string;
   icon: LucideIcon;
   /** Set while the module is not built yet: the milestone that delivers it (docs/architecture/roadmap.md). */
@@ -47,9 +53,10 @@ export interface NavItem {
 
 /** The business web app's primary navigation (spec §11). */
 export const NAV: NavItem[] = [
-  { label: 'Dashboard', href: '/dashboard', icon: LayoutDashboard },
+  { label: 'Dashboard', group: 'Overview', href: '/dashboard', icon: LayoutDashboard },
   {
     label: 'POS',
+    group: 'Sales',
     href: '/pos',
     icon: ShoppingCart,
     feature: 'pos',
@@ -58,6 +65,7 @@ export const NAV: NavItem[] = [
   },
   {
     label: 'Products',
+    group: 'Stock',
     href: '/products',
     icon: Package,
     feature: 'inventory',
@@ -65,6 +73,7 @@ export const NAV: NavItem[] = [
   },
   {
     label: 'Inventory',
+    group: 'Stock',
     href: '/inventory',
     icon: Warehouse,
     feature: 'inventory',
@@ -72,6 +81,7 @@ export const NAV: NavItem[] = [
   },
   {
     label: 'Livestock',
+    group: 'Aquatics',
     href: '/livestock',
     icon: Fish,
     feature: 'livestock.basic',
@@ -80,6 +90,7 @@ export const NAV: NavItem[] = [
   },
   {
     label: 'Aquariums',
+    group: 'Aquatics',
     href: '/tanks',
     icon: Waves,
     feature: 'tanks',
@@ -88,6 +99,7 @@ export const NAV: NavItem[] = [
   },
   {
     label: 'Care',
+    group: 'Aquatics',
     href: '/care',
     icon: HeartPulse,
     feature: 'health',
@@ -103,6 +115,7 @@ export const NAV: NavItem[] = [
   },
   {
     label: 'Breeding',
+    group: 'Aquatics',
     href: '/breeding',
     icon: Egg,
     feature: 'breeding',
@@ -111,6 +124,7 @@ export const NAV: NavItem[] = [
   },
   {
     label: 'Customers',
+    group: 'Sales',
     href: '/customers',
     icon: Users,
     feature: 'crm',
@@ -118,6 +132,7 @@ export const NAV: NavItem[] = [
   },
   {
     label: 'Suppliers',
+    group: 'Stock',
     href: '/suppliers',
     icon: Truck,
     feature: 'procurement',
@@ -125,6 +140,7 @@ export const NAV: NavItem[] = [
   },
   {
     label: 'Procurement',
+    group: 'Stock',
     href: '/procurement',
     icon: ScrollText,
     feature: 'procurement',
@@ -132,6 +148,7 @@ export const NAV: NavItem[] = [
   },
   {
     label: 'Orders',
+    group: 'Sales',
     href: '/orders',
     icon: Store,
     feature: 'ecommerce',
@@ -140,6 +157,7 @@ export const NAV: NavItem[] = [
   },
   {
     label: 'Services',
+    group: 'Sales',
     href: '/services',
     icon: Wrench,
     feature: 'services',
@@ -148,6 +166,7 @@ export const NAV: NavItem[] = [
   },
   {
     label: 'Finance',
+    group: 'Finance',
     href: '/finance',
     icon: Wallet,
     feature: 'finance',
@@ -163,6 +182,7 @@ export const NAV: NavItem[] = [
   },
   {
     label: 'Reports',
+    group: 'Finance',
     // The finance reports (Milestone 5c) under the Finance module; this entry also opens them to
     // members with pos.read only, who see the sales summary there.
     href: '/finance/reports',
@@ -173,6 +193,7 @@ export const NAV: NavItem[] = [
   },
   {
     label: 'Knowledge',
+    group: 'AI',
     href: '/knowledge',
     icon: BookOpen,
     feature: 'ai.documents',
@@ -181,6 +202,7 @@ export const NAV: NavItem[] = [
   },
   {
     label: 'AI proposals',
+    group: 'AI',
     href: '/ai/proposals',
     icon: Sparkles,
     anyPermission: ['ai.proposals.read'],
@@ -188,6 +210,7 @@ export const NAV: NavItem[] = [
   },
   {
     label: 'Identify fish',
+    group: 'AI',
     href: '/ai/identify',
     icon: ScanSearch,
     feature: 'ai.identification',
@@ -196,6 +219,7 @@ export const NAV: NavItem[] = [
   },
   {
     label: 'AI Assistant',
+    group: 'AI',
     href: '/ai/assistant',
     icon: Bot,
     feature: 'ai.assistants',
@@ -205,13 +229,14 @@ export const NAV: NavItem[] = [
   },
   {
     label: 'Devices',
+    group: 'Aquatics',
     href: '/devices',
     icon: Cpu,
     feature: 'iot',
     anyPermission: ['iot.read', 'iot.manage', 'iot.calibrate', 'iot.alerts.manage'],
     summary: 'Aquarium sensors, readings and alerts.',
   },
-  { label: 'Settings', href: '/settings/business', icon: Settings },
+  { label: 'Settings', group: 'Business', href: '/settings/business', icon: Settings },
 ];
 
 export const SETTINGS_NAV: {

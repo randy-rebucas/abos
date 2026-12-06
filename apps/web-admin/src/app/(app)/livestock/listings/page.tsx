@@ -2,7 +2,7 @@
 
 import { SPECIES_GROUPS, type SpeciesGroup, type SpeciesListing } from '@abos/contracts';
 import { useInfiniteQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import { Plus } from 'lucide-react';
+import { Plus, Upload } from 'lucide-react';
 import Link from 'next/link';
 import { useState } from 'react';
 import { ListingForm, listingBody, listingDraft } from '@/components/listing-form';
@@ -20,6 +20,7 @@ import {
   Table,
   Td,
 } from '@/components/ui';
+import { buttonVariants } from '@/components/ui/button';
 import { api, errorMessage, failureMessage } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
 import { formatMoney } from '@/lib/format';
@@ -79,15 +80,23 @@ export default function ListingsPage() {
         actions={
           access.manage &&
           !creating && (
-            <Button
-              onClick={() => {
-                setNotice(null);
-                setError(null);
-                setCreating(true);
-              }}
-            >
-              <Plus className="size-4" aria-hidden /> New listing
-            </Button>
+            <div className="flex gap-2">
+              <Link
+                href="/settings/import?kind=species_listings"
+                className={buttonVariants({ variant: 'outline' })}
+              >
+                <Upload className="size-4" aria-hidden /> Import
+              </Link>
+              <Button
+                onClick={() => {
+                  setNotice(null);
+                  setError(null);
+                  setCreating(true);
+                }}
+              >
+                <Plus className="size-4" aria-hidden /> New listing
+              </Button>
+            </div>
           )
         }
       />

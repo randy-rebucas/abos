@@ -201,7 +201,7 @@ Detail is in [iot-and-hardware.md](iot-and-hardware.md). In short:
 | Language | TypeScript, strict, ESM | Decided (spec) |
 | Monorepo | pnpm workspaces, hoisted, dependency-cruiser boundaries | Decided (ADR-014) |
 | API | NestJS, REST, OpenAPI 3.1, SSE for live updates | Decided (spec) |
-| Web | Next.js (App Router), React, Tailwind, shared `packages/ui` | Decided (spec) |
+| Web | Next.js (App Router), React, Tailwind; web-admin uses shadcn/ui (Radix) | Decided (spec; shadcn/ui asked by the owner 2026-12-06) |
 | Mobile | Expo (React Native) | Decided (spec) |
 | Database | PostgreSQL 17 + pgvector, RLS | Decided (spec) |
 | Data access | Drizzle ORM + SQL migrations | Decided (ADR-013) |

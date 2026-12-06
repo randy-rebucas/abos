@@ -1,13 +1,14 @@
 'use client';
 
 import type {
+  BulkPublishResult,
   DeliveryZone,
   OnlineMethod,
   StorefrontBranch,
   StorefrontItem,
   StorefrontSettings,
 } from '@abos/contracts';
-import { ONLINE_METHODS } from '@abos/contracts';
+import { BULK_PUBLISH_MAX_ITEMS, ONLINE_METHODS } from '@abos/contracts';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useState } from 'react';
 import { MoreButton } from '@/components/services-common';
@@ -734,6 +735,43 @@ function ItemsCard({ canEdit }: { canEdit: boolean }) {
   }, [text]);
   const list = usePagedList<StorefrontItem>('storefront-items', '/storefront/items', { kind, published, q });
   const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+  const [selected, setSelected] = useState<Set<string>>(new Set());
+  const keyOf = (i: StorefrontItem) => `${i.kind}:${i.id}`;
+  // A new filter shows other items: start the selection again.
+  useEffect(() => setSelected(new Set()), [kind, published, q]);
+  const bulk = useMutation({
+    mutationFn: (v: { published: boolean; scope: 'selected' | 'matching' }) =>
+      api<BulkPublishResult>('/storefront/items/bulk', {
+        method: 'POST',
+        body:
+          v.scope === 'selected'
+            ? {
+                published: v.published,
+                items: list.items
+                  .filter((i) => selected.has(keyOf(i)))
+                  .map((i) => ({ kind: i.kind, id: i.id })),
+              }
+            : { published: v.published, filter: { kind: kind || undefined, q: q || undefined } },
+      }),
+    onSuccess: (r, v) => {
+      setError(null);
+      setSelected(new Set());
+      setNotice(bulkSummary(r, v.published));
+      void qc.invalidateQueries({ queryKey: ['storefront-items', tenantId] });
+    },
+    onError: (e) => setError(errorMessage(e)),
+  });
+  const selectable = list.items.filter((i) => i.active || i.published);
+  const allSelected = selectable.length > 0 && selectable.every((i) => selected.has(keyOf(i)));
+  const toggle = (k: string, on: boolean) => {
+    const next = new Set(selected);
+    if (on) next.add(k);
+    else next.delete(k);
+    setSelected(next);
+  };
+  const matching = kind === 'product' ? 'products' : kind === 'livestock' ? 'livestock listings' : 'items';
+  const scopeText = q ? `all ${matching} matching "${q}"` : `all ${matching}`;
   const publish = useMutation({
     mutationFn: (v: { item: StorefrontItem; patch: Partial<StorefrontItem> }) => {
       const next = { ...v.item, ...v.patch };
@@ -787,6 +825,73 @@ function ItemsCard({ canEdit }: { canEdit: boolean }) {
           <Alert>{error}</Alert>
         </div>
       )}
+      {notice && (
+        <div className="mb-3">
+          <Alert kind="success">{notice}</Alert>
+        </div>
+      )}
+      {canEdit && list.items.length > 0 && (
+        <div className="mb-3 flex flex-wrap items-center gap-2 rounded-md border border-line bg-canvas p-3 text-sm">
+          {selected.size > 0 ? (
+            <>
+              <span className="font-medium">{selected.size} selected</span>
+              <Button
+                variant="secondary"
+                className="px-2 py-1"
+                busy={bulk.isPending && bulk.variables?.scope === 'selected' && bulk.variables.published}
+                disabled={bulk.isPending || selected.size > BULK_PUBLISH_MAX_ITEMS}
+                onClick={() => bulk.mutate({ published: true, scope: 'selected' })}
+              >
+                Publish selected
+              </Button>
+              <Button
+                variant="ghost"
+                className="px-2 py-1"
+                busy={bulk.isPending && bulk.variables?.scope === 'selected' && !bulk.variables.published}
+                disabled={bulk.isPending || selected.size > BULK_PUBLISH_MAX_ITEMS}
+                onClick={() => bulk.mutate({ published: false, scope: 'selected' })}
+              >
+                Hide selected
+              </Button>
+              <Button variant="ghost" className="px-2 py-1" onClick={() => setSelected(new Set())}>
+                Clear selection
+              </Button>
+            </>
+          ) : (
+            <>
+              <span className="text-ink-muted">Tick items to publish or hide them together, or:</span>
+              <Button
+                variant="secondary"
+                className="px-2 py-1"
+                busy={bulk.isPending && bulk.variables?.scope === 'matching' && bulk.variables.published}
+                disabled={bulk.isPending}
+                onClick={() => {
+                  if (
+                    window.confirm(
+                      `Publish ${scopeText}? Archived items and individually tracked livestock are skipped.`,
+                    )
+                  )
+                    bulk.mutate({ published: true, scope: 'matching' });
+                }}
+              >
+                Publish {scopeText}
+              </Button>
+              <Button
+                variant="ghost"
+                className="px-2 py-1"
+                busy={bulk.isPending && bulk.variables?.scope === 'matching' && !bulk.variables.published}
+                disabled={bulk.isPending}
+                onClick={() => {
+                  if (window.confirm(`Hide ${scopeText} from the online store?`))
+                    bulk.mutate({ published: false, scope: 'matching' });
+                }}
+              >
+                Hide {scopeText}
+              </Button>
+            </>
+          )}
+        </div>
+      )}
       {list.isError ? (
         <Alert>{errorMessage(list.error)}</Alert>
       ) : list.isLoading ? (
@@ -795,11 +900,48 @@ function ItemsCard({ canEdit }: { canEdit: boolean }) {
         <EmptyState title="Nothing found" />
       ) : (
         <>
-          <Table head={['Item', 'Kind', 'Category', 'Online', 'Featured', 'Livestock by', '']}>
+          <Table
+            head={[
+              ...(canEdit
+                ? [
+                    <input
+                      key="all"
+                      type="checkbox"
+                      aria-label="Select all shown"
+                      className="size-4 accent-primary"
+                      checked={allSelected}
+                      disabled={selectable.length === 0}
+                      onChange={(e) =>
+                        setSelected(e.target.checked ? new Set(selectable.map(keyOf)) : new Set())
+                      }
+                    />,
+                  ]
+                : []),
+              'Item',
+              'Kind',
+              'Category',
+              'Online',
+              'Featured',
+              'Livestock by',
+              '',
+            ]}
+          >
             {list.items.map((i) => {
               const busy = publish.isPending && publish.variables?.item.id === i.id;
               return (
-                <tr key={`${i.kind}:${i.id}`} className={i.active ? undefined : 'text-ink-faint'}>
+                <tr key={keyOf(i)} className={i.active ? undefined : 'text-ink-faint'}>
+                  {canEdit && (
+                    <Td>
+                      <input
+                        type="checkbox"
+                        aria-label={`Select ${i.name}`}
+                        className="size-4 accent-primary"
+                        checked={selected.has(keyOf(i))}
+                        disabled={!i.active && !i.published}
+                        onChange={(e) => toggle(keyOf(i), e.target.checked)}
+                      />
+                    </Td>
+                  )}
                   <Td>
                     {i.name}
                     <span className="block font-mono text-xs text-ink-muted">{i.code}</span>
@@ -862,4 +1004,18 @@ function ItemsCard({ canEdit }: { canEdit: boolean }) {
       )}
     </Card>
   );
+}
+
+/** What a bulk publish did, in one sentence. */
+function bulkSummary(r: BulkPublishResult, published: boolean): string {
+  const verb = published ? 'Published' : 'Hid';
+  const parts = [`${verb} ${r.changed} item${r.changed === 1 ? '' : 's'}.`];
+  if (r.unchanged > 0) parts.push(`${r.unchanged} already ${published ? 'published' : 'hidden'}.`);
+  if (r.skipped.individuallyTracked > 0)
+    parts.push(
+      `${r.skipped.individuallyTracked} individually tracked livestock listing${r.skipped.individuallyTracked === 1 ? '' : 's'} skipped (sold in the shop only).`,
+    );
+  if (r.skipped.inactive > 0) parts.push(`${r.skipped.inactive} archived skipped.`);
+  if (r.skipped.notFound > 0) parts.push(`${r.skipped.notFound} no longer found.`);
+  return parts.join(' ');
 }

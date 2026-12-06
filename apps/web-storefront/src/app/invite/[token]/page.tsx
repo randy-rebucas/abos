@@ -43,7 +43,7 @@ export default function InvitePage() {
       <Shell>
         {invitation.error instanceof ApiError && invitation.error.status === 410 ? (
           <>
-            <h1 className="text-xl font-semibold">This invitation is no longer open</h1>
+            <h1 className="font-display text-2xl font-medium">This invitation is no longer open</h1>
             <p className="mt-2 text-ink-muted">
               It was used, withdrawn or has expired. Ask the shop for a new one.
             </p>
@@ -60,7 +60,7 @@ export default function InvitePage() {
 
   return (
     <Shell>
-      <h1 className="text-2xl font-semibold tracking-tight">Order online for {inv.business}</h1>
+      <h1 className="font-display text-3xl font-medium">Order online for {inv.business}</h1>
       <p className="mt-2 text-ink-muted">
         {inv.shop.name} invited {inv.email} to order on its online store for {inv.business}, at the
         business&apos;s prices.
@@ -89,13 +89,13 @@ export default function InvitePage() {
             <div className="mt-3 flex flex-wrap gap-2">
               <Link
                 href={`/sign-in?next=${encodeURIComponent(here)}`}
-                className="inline-flex min-h-11 items-center rounded-md bg-brand-600 px-4 text-sm font-medium text-white hover:bg-brand-700"
+                className="inline-flex min-h-11 items-center rounded-full bg-brand-600 px-5 text-sm font-medium text-white hover:bg-brand-700"
               >
                 Sign in
               </Link>
               <Link
                 href={`/sign-up?next=${encodeURIComponent(here)}`}
-                className="inline-flex min-h-11 items-center rounded-md border border-line px-4 text-sm font-medium hover:bg-canvas"
+                className="inline-flex min-h-11 items-center rounded-full border border-line px-5 text-sm font-medium hover:bg-canvas"
               >
                 Create account
               </Link>
@@ -147,5 +147,9 @@ export default function InvitePage() {
 }
 
 function Shell({ children }: { children: React.ReactNode }) {
-  return <main className="mx-auto max-w-xl px-4 py-16">{children}</main>;
+  return (
+    <main className="flex min-h-screen items-center justify-center px-4 py-16">
+      <div className="w-full max-w-xl rounded-2xl border border-line bg-surface p-8 sm:p-10">{children}</div>
+    </main>
+  );
 }

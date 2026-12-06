@@ -14,6 +14,8 @@ import {
   Req,
 } from '@nestjs/common';
 import {
+  bulkPublishRequest,
+  type BulkPublishResult,
   connectGatewayRequest,
   createZoneRequest,
   type DeliveryZone,
@@ -32,7 +34,7 @@ import {
 } from '@abos/contracts';
 import type { Tx } from '@abos/database';
 import { sql } from 'drizzle-orm';
-import type { z } from 'zod';
+import { z } from 'zod';
 import type { AppConfig } from '../config.js';
 import { AppError } from '../common/errors.js';
 import type { AppRequest } from '../common/request.js';
@@ -56,6 +58,7 @@ type ZoneInput = z.infer<typeof createZoneRequest>;
 type ZonePatch = z.infer<typeof updateZoneRequest>;
 type ItemQuery = z.infer<typeof storefrontItemQuery>;
 type PublishInput = z.infer<typeof publishItemRequest>;
+type BulkPublishInput = z.infer<typeof bulkPublishRequest>;
 
 const SETTINGS_READ = ['storefront.manage', ...ORDERS_READ] as const;
 
@@ -614,6 +617,96 @@ export class StorefrontSettingsService {
     );
   }
 
+  /**
+   * Publishes or hides many items in one transaction: the chosen ones, or all matching a filter. Only the
+   * published flag changes; each changed item gets its own audit row, as with one at a time.
+   */
+  bulkPublish(req: AppRequest, input: BulkPublishInput): Promise<BulkPublishResult> {
+    return this.scope.run(
+      req,
+      'storefront.manage',
+      async (tx, ctx) => {
+        const term = input.filter?.q ? `%${input.filter.q.replace(/[%_\\]/g, (c) => `\\${c}`)}%` : null;
+        const chosen = input.items ? JSON.stringify(input.items.map((i) => ({ k: i.kind, i: i.id }))) : null;
+        const rows = await tx.execute<{
+          kind: 'product' | 'livestock';
+          id: string;
+          published: boolean;
+          active: boolean;
+          tracked: boolean;
+        }>(sql`
+          select * from (
+            select 'product' as kind, p.id, p.name, coalesce(si.published, false) as published,
+                   p.status = 'active' as active, false as tracked,
+                   coalesce((select min(v.sku) from product_variants v where v.product_id = p.id), '') as code
+            from products p
+            left join storefront_items si on si.tenant_id = p.tenant_id and si.product_id = p.id
+            where p.tenant_id = ${ctx.tenantId}::uuid and p.kind = 'product'
+            union all
+            select 'livestock', l.id, l.name, coalesce(si.published, false), l.status = 'active',
+                   l.individual_tracking, l.code
+            from species_listings l
+            left join storefront_items si on si.tenant_id = l.tenant_id and si.listing_id = l.id
+            where l.tenant_id = ${ctx.tenantId}::uuid
+          ) x
+          where true
+            ${input.filter?.kind ? sql`and x.kind = ${input.filter.kind}` : sql``}
+            ${term ? sql`and (x.name ilike ${term} or x.code ilike ${term})` : sql``}
+            ${
+              chosen
+                ? sql`and (x.kind, x.id) in (select r.k, r.i::uuid from jsonb_to_recordset(${chosen}::jsonb) as r(k text, i text))`
+                : sql``
+            }`);
+
+        const result: BulkPublishResult = {
+          changed: 0,
+          unchanged: 0,
+          skipped: {
+            inactive: 0,
+            individuallyTracked: 0,
+            notFound: input.items
+              ? new Set(input.items.map((i) => `${i.kind}:${i.id}`)).size - rows.length
+              : 0,
+          },
+        };
+        const change: { product: string[]; livestock: string[] } = { product: [], livestock: [] };
+        for (const r of rows) {
+          if (r.published === input.published) result.unchanged += 1;
+          else if (input.published && !r.active) result.skipped.inactive += 1;
+          // Each tracked animal is chosen by hand at the till; online orders carry heads, not animals.
+          else if (input.published && r.tracked) result.skipped.individuallyTracked += 1;
+          else change[r.kind].push(r.id);
+        }
+
+        if (change.product.length > 0)
+          await tx.execute(sql`
+            insert into storefront_items (tenant_id, product_id, published)
+            select ${ctx.tenantId}::uuid, id, ${input.published}
+            from unnest(${`{${change.product.join(',')}}`}::uuid[]) as id
+            on conflict (tenant_id, product_id) where product_id is not null
+            do update set published = excluded.published, updated_at = now()`);
+        if (change.livestock.length > 0)
+          await tx.execute(sql`
+            insert into storefront_items (tenant_id, listing_id, published, livestock_mode)
+            select ${ctx.tenantId}::uuid, id, ${input.published}, 'pickup_only'
+            from unnest(${`{${change.livestock.join(',')}}`}::uuid[]) as id
+            on conflict (tenant_id, listing_id) where listing_id is not null
+            do update set published = excluded.published, updated_at = now()`);
+
+        const action = input.published ? 'storefront.item_published' : 'storefront.item_hidden';
+        for (const kind of ['product', 'livestock'] as const)
+          for (const id of change[kind])
+            await commerceAudit(tx, ctx, action, kind === 'product' ? 'product' : 'species_listing', id, {
+              published: input.published,
+              bulk: true,
+            });
+        result.changed = change.product.length + change.livestock.length;
+        return result;
+      },
+      COMMERCE,
+    );
+  }
+
   private async itemRow(
     tx: Tx,
     ctx: TenantCtx,
@@ -722,7 +815,8 @@ export class StorefrontSettingsController {
 
   @Get('zones')
   zones(
-    @Query('branchId', new ZodPipe(uuid.optional())) branchId: string | undefined,
+    // The query object, not the single parameter: ZodPipe reads a missing value as {} (for empty bodies).
+    @Query(new ZodPipe(z.object({ branchId: uuid.optional() }))) { branchId }: { branchId?: string },
     @Req() req: AppRequest,
   ) {
     return this.svc.zones(req, branchId);
@@ -745,6 +839,12 @@ export class StorefrontSettingsController {
   @Get('items')
   items(@Query(new ZodPipe(storefrontItemQuery)) q: ItemQuery, @Req() req: AppRequest) {
     return this.svc.items(req, q);
+  }
+
+  @Post('items/bulk')
+  @HttpCode(200)
+  bulkPublish(@Body(new ZodPipe(bulkPublishRequest)) body: BulkPublishInput, @Req() req: AppRequest) {
+    return this.svc.bulkPublish(req, body);
   }
 
   @Put('items/:kind/:id')

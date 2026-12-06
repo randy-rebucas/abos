@@ -61,34 +61,37 @@ export class ListingsService {
     return this.scope.run(
       req,
       'livestock.manage',
-      async (tx, ctx) => {
-        let group = input.group;
-        if (input.speciesId) {
-          const s = await publishedSpecies(tx, input.speciesId);
-          if (!s || s.archived) throw new AppError('not_found', 'That species is not published.');
-          group ??= s.group;
-        }
-        const rows = await tx.execute<{ id: string }>(sql`
-          insert into species_listings (tenant_id, code, name, species_id, scientific_name, species_group, size_grade,
-                                        price, tax_class, individual_tracking, description)
-          values (${ctx.tenantId}::uuid, ${input.code}, ${input.name}, ${input.speciesId}::uuid, ${input.scientificName},
-                  ${group!}, ${input.sizeGrade}, ${input.price}, ${input.taxClass}, ${input.individualTracking},
-                  ${input.description})
-          returning id`);
-        const id = rows[0]!.id;
-        await appendAudit(tx, {
-          tenantId: ctx.tenantId,
-          actorUserId: ctx.userId,
-          action: 'species_listing.created',
-          entityType: 'species_listing',
-          entityId: id,
-          metadata: { code: input.code, speciesId: input.speciesId, price: input.price },
-          ip: ctx.ip,
-        });
-        return this.one(tx, ctx, id);
-      },
+      async (tx, ctx) => this.one(tx, ctx, await this.createIn(tx, ctx, input)),
       LIVESTOCK,
     );
+  }
+
+  /** Inserts a listing inside the caller's transaction (also used by the spreadsheet import); returns its id. */
+  async createIn(tx: Tx, ctx: TenantCtx, input: z.infer<typeof createListingRequest>): Promise<string> {
+    let group = input.group;
+    if (input.speciesId) {
+      const s = await publishedSpecies(tx, input.speciesId);
+      if (!s || s.archived) throw new AppError('not_found', 'That species is not published.');
+      group ??= s.group;
+    }
+    const rows = await tx.execute<{ id: string }>(sql`
+      insert into species_listings (tenant_id, code, name, species_id, scientific_name, species_group, size_grade,
+                                    price, tax_class, individual_tracking, description)
+      values (${ctx.tenantId}::uuid, ${input.code}, ${input.name}, ${input.speciesId}::uuid, ${input.scientificName},
+              ${group!}, ${input.sizeGrade}, ${input.price}, ${input.taxClass}, ${input.individualTracking},
+              ${input.description})
+      returning id`);
+    const id = rows[0]!.id;
+    await appendAudit(tx, {
+      tenantId: ctx.tenantId,
+      actorUserId: ctx.userId,
+      action: 'species_listing.created',
+      entityType: 'species_listing',
+      entityId: id,
+      metadata: { code: input.code, speciesId: input.speciesId, price: input.price },
+      ip: ctx.ip,
+    });
+    return id;
   }
 
   update(req: AppRequest, id: string, input: z.infer<typeof updateListingRequest>): Promise<SpeciesListing> {

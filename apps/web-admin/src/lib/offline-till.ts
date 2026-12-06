@@ -2,6 +2,7 @@ import {
   type InvoiceBlocks,
   OFFLINE_MAX_HOURS,
   type OfflinePack,
+  offlinePack,
   type offlineSale,
   type Receipt,
   type SyncResult,
@@ -108,11 +109,16 @@ const emptyTill = (key: string): TillState => ({
 
 // Packs and till state --------------------------------------------------------------------------
 
+/**
+ * The stored pack, or null when there is none or it no longer matches the pack schema (one saved
+ * by an older build): the till then has no pack until the next sync downloads a fresh one.
+ */
 export async function loadPack(key: string): Promise<StoredPack | null> {
   const d = await db();
-  return (
-    ((await done(d.transaction('packs').objectStore('packs').get(key))) as StoredPack | undefined) ?? null
-  );
+  const stored = (await done(d.transaction('packs').objectStore('packs').get(key))) as StoredPack | undefined;
+  if (!stored) return null;
+  const parsed = offlinePack.safeParse(stored.pack);
+  return parsed.success ? { ...stored, pack: parsed.data } : null;
 }
 
 export async function loadTill(key: string): Promise<TillState> {
