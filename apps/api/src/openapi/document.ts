@@ -1869,6 +1869,21 @@ ROUTES.push(
     body: c.updateListingRequest,
     response: c.speciesListing,
   }),
+  ls(
+    'post',
+    '/livestock/listings/{id}/images',
+    'Upload a catalog picture (the body is the file: JPEG, PNG or WebP, at most 5 MB)',
+    {
+      permission: 'livestock.manage',
+      upload: c.PRODUCT_IMAGE_TYPES,
+      response: c.speciesListing,
+      status: 201,
+    },
+  ),
+  ls('delete', '/livestock/listings/images/{imageId}', 'Remove a catalog picture', {
+    permission: 'livestock.manage',
+    response: c.speciesListing,
+  }),
   ls('get', '/livestock/batches', 'Livestock batches, newest first', {
     permission: L_READ,
     query: c.batchQuery,

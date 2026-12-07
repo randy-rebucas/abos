@@ -671,6 +671,34 @@ describe('live animals online', () => {
       .query({ branchId: branch })
       .expect(200);
     expect(item.body).toMatchObject({ available: 4, notYetForSale: 6, livestockMode: 'pickup_only' });
+    expect(item.body.imageUrls).toEqual([]);
+
+    // A catalog picture of the listing shows on the store (the first one is the thumbnail).
+    await h
+      .http()
+      .post(api(`/livestock/listings/${fish}/images`))
+      .set(T())
+      .set('Content-Type', 'image/png')
+      .send(
+        Buffer.from(
+          'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==',
+          'base64',
+        ),
+      )
+      .expect(201);
+    const pictured = await h
+      .http()
+      .get(api(`/store/${slug}/items/livestock/${fish}`))
+      .query({ branchId: branch })
+      .expect(200);
+    expect(pictured.body.imageUrls).toHaveLength(1);
+    expect(pictured.body.imageUrls[0]).toContain('X-Amz-Signature');
+    const listed = await h
+      .http()
+      .get(api(`/store/${slug}/catalog`))
+      .query({ branchId: branch, kind: 'livestock', q: 'Neon tetra' })
+      .expect(200);
+    expect(listed.body.items.find((i: { id: string }) => i.id === fish).imageUrl).toContain('X-Amz-Signature');
 
     expect(codes(await quote({ lines: [{ listingId: fish, quantity: 5 }] }))).toContain('insufficient_stock');
     const delivered = await quote({

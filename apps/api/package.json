@@ -10,7 +10,8 @@
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "test": "vitest run",
     "openapi": "tsc -p tsconfig.build.json && node --env-file-if-exists=../../.env dist/cli/openapi.js",
-    "evaluate": "tsc -p tsconfig.build.json && node --env-file-if-exists=../../.env dist/cli/evaluate.js"
+    "evaluate": "tsc -p tsconfig.build.json && node --env-file-if-exists=../../.env dist/cli/evaluate.js",
+    "catalog:images": "tsc -p tsconfig.build.json && node --env-file-if-exists=../../.env dist/cli/catalog-images.js"
   },
   "dependencies": {
     "@abos/ai-sdk": "workspace:*",

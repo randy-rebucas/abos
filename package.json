@@ -24,7 +24,8 @@
     "dev:web": "pnpm --filter @abos/web-admin dev",
     "dev:storefront": "pnpm --filter @abos/web-storefront dev",
     "platform:grant": "pnpm --filter @abos/database platform:grant",
-    "ai:evaluate": "pnpm --filter @abos/api evaluate"
+    "ai:evaluate": "pnpm --filter @abos/api evaluate",
+    "catalog:images": "pnpm --filter @abos/api catalog:images"
   },
   "devDependencies": {
     "@types/node": "^24.19.2",

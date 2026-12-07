@@ -688,6 +688,86 @@ describe('individually tracked animals', () => {
   });
 });
 
+describe('listing pictures', () => {
+  const PNG = Buffer.from(
+    'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==',
+    'base64',
+  );
+
+  it('stores a picture under the tenant prefix, lists it as the thumbnail and removes it', async () => {
+    const l = await listing();
+    const res = await h
+      .http()
+      .post(api(`/livestock/listings/${l.id}/images`))
+      .set(T())
+      .set('Content-Type', 'image/png')
+      .send(PNG)
+      .expect(201);
+    const img = res.body.images[0];
+    expect(img).toMatchObject({ contentType: 'image/png', sizeBytes: PNG.length, sortOrder: 0 });
+    const rows = await h.owner.db.execute<{ storage_key: string }>(
+      sql`select storage_key from species_listing_images where id = ${img.id}`,
+    );
+    expect(rows[0]!.storage_key.startsWith(`tenants/${tenant}/listings/${l.id}/`)).toBe(true);
+    const file = await fetch(img.url);
+    expect(file.status).toBe(200);
+    expect(Buffer.from(await file.arrayBuffer()).equals(PNG)).toBe(true);
+    const page = await h.http().get(api('/livestock/listings')).set(T()).expect(200);
+    const listed = page.body.items.find((i: { id: string }) => i.id === l.id);
+    expect(listed.images[0].url).toContain('X-Amz-Signature');
+    const audit = await h.owner.db.execute<{ n: string }>(sql`
+      select count(*) as n from audit_logs where tenant_id = ${tenant} and entity_id = ${l.id}
+        and action = 'species_listing.image_added'`);
+    expect(Number(audit[0]!.n)).toBe(1);
+
+    const removed = await h.http().delete(api(`/livestock/listings/images/${img.id}`)).set(T()).expect(200);
+    expect(removed.body.images).toEqual([]);
+    expect((await fetch(img.url)).status).toBe(404);
+  });
+
+  it('refuses a mislabelled file, cashiers and other businesses', async () => {
+    const l = await listing();
+    const bad = await h
+      .http()
+      .post(api(`/livestock/listings/${l.id}/images`))
+      .set(T())
+      .set('Content-Type', 'image/jpeg')
+      .send(PNG)
+      .expect(400);
+    expect(bad.body.error.code).toBe('image_invalid');
+    const cashier = await addMember(h, owner, tenant, {
+      roleIds: [await roleIdByKey(h, owner, tenant, 'cashier')],
+      allBranches: true,
+    });
+    await h
+      .http()
+      .post(api(`/livestock/listings/${l.id}/images`))
+      .set(asTenant(cashier, tenant))
+      .set('Content-Type', 'image/png')
+      .send(PNG)
+      .expect(403);
+    await h
+      .http()
+      .post(api(`/livestock/listings/${l.id}/images`))
+      .set(asTenant(other, otherTenant))
+      .set('Content-Type', 'image/png')
+      .send(PNG)
+      .expect(404);
+    const mine = await h
+      .http()
+      .post(api(`/livestock/listings/${l.id}/images`))
+      .set(T())
+      .set('Content-Type', 'image/png')
+      .send(PNG)
+      .expect(201);
+    await h
+      .http()
+      .delete(api(`/livestock/listings/images/${mine.body.images[0].id}`))
+      .set(asTenant(other, otherTenant))
+      .expect(404);
+  });
+});
+
 describe('access and isolation', () => {
   it('keeps cashiers from recording mortality and other businesses from seeing batches', async () => {
     const l = await listing();

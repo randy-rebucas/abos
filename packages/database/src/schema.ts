@@ -3366,6 +3366,41 @@ export const speciesListings = pgTable(
   ],
 );
 
+/**
+ * Catalog pictures of a species listing (what the storefront and the admin show). Files live in object
+ * storage under `tenants/{tenant_id}/listings/`; this row is the index. A batch's own photograph history
+ * is `livestock_photos`.
+ */
+export const speciesListingImages = pgTable(
+  'species_listing_images',
+  {
+    id: id(),
+    tenantId: tenantRef(),
+    listingId: uuid('listing_id').notNull(),
+    storageKey: text('storage_key').notNull(),
+    contentType: text('content_type').notNull(),
+    sizeBytes: integer('size_bytes').notNull(),
+    sortOrder: integer('sort_order').notNull().default(0),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    unique('species_listing_images_tenant_id_key').on(t.tenantId, t.id),
+    unique('species_listing_images_storage_key').on(t.storageKey),
+    index('species_listing_images_listing_idx').on(t.tenantId, t.listingId, t.sortOrder),
+    foreignKey({
+      name: 'species_listing_images_listing_fk',
+      columns: [t.tenantId, t.listingId],
+      foreignColumns: [speciesListings.tenantId, speciesListings.id],
+    }).onDelete('cascade'),
+    check('species_listing_images_type_check', sql`${t.contentType} in ('image/jpeg', 'image/png', 'image/webp')`),
+    check('species_listing_images_size_check', sql`${t.sizeBytes} > 0`),
+    check(
+      'species_listing_images_key_check',
+      sql`${t.storageKey} like 'tenants/' || ${t.tenantId}::text || '/listings/%'`,
+    ),
+  ],
+);
+
 export const livestockBatches = pgTable(
   'livestock_batches',
   {

@@ -2,7 +2,7 @@
 
 import { SPECIES_GROUPS, type SpeciesGroup, type SpeciesListing } from '@abos/contracts';
 import { useInfiniteQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import { Plus, Upload } from 'lucide-react';
+import { ImageOff, Plus, Upload } from 'lucide-react';
 import Link from 'next/link';
 import { useState } from 'react';
 import { ListingForm, listingBody, listingDraft } from '@/components/listing-form';
@@ -181,9 +181,23 @@ export default function ListingsPage() {
             </EmptyState>
           ) : (
             <>
-              <Table head={['Code', 'Name', 'Species', 'Group', 'Price', 'On hand', 'Saleable', 'Status']}>
+              <Table head={['', 'Code', 'Name', 'Species', 'Group', 'Price', 'On hand', 'Saleable', 'Status']}>
                 {items.map((l) => (
                   <tr key={l.id} className="hover:bg-canvas">
+                    <Td className="w-14">
+                      {l.images[0] ? (
+                        // Signed, short-lived links to private object storage.
+                        <img
+                          src={l.images[0].url}
+                          alt=""
+                          className="size-10 rounded border border-line object-cover"
+                        />
+                      ) : (
+                        <div className="flex size-10 items-center justify-center rounded border border-dashed border-line text-ink-faint">
+                          <ImageOff className="size-4" aria-hidden />
+                        </div>
+                      )}
+                    </Td>
                     <Td>
                       <Link
                         href={`/livestock/listings/${l.id}`}

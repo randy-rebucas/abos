@@ -10,7 +10,7 @@ import { StoreProvider, useStoreInfo, useStoreSlug } from '@/lib/store';
 export default function StoreLayout({ children }: { children: ReactNode }) {
   const slug = useStoreSlug();
   const info = useStoreInfo(slug);
-  if (info.isLoading)
+  if (info.isPending)
     return (
       <div className="flex min-h-screen items-center justify-center">
         <Loading label="Opening the store" />

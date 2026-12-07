@@ -36,6 +36,7 @@ pnpm --filter @abos/api openapi   # regenerate docs/api/openapi.json (a test che
 # prints at start-up (SETUP_TOKEN in production); it must confirm its email and turn on MFA for /platform.
 pnpm ai:evaluate [--record] [--live]  # AI evaluation suites in evals/ (--record stores the run for /platform/ai, needs DATABASE_OWNER_URL; --live sends evals/photos to the real model, needs ANTHROPIC_API_KEY and costs money)
 pnpm platform:grant <email> <platform_admin|support|billing|knowledge|revoke>   # control plane staff (web: /platform, needs MFA)
+pnpm catalog:images <tenant-slug> [--dry-run]   # attach the licensed photos in apps/web-storefront/public/catalog (manifest.json, CREDITS.md) to products and species listings without a picture
 pnpm --filter @abos/hardware-bridge build && node apps/hardware-bridge/dist/main.js [--no-tray] [--pair]   # till hardware bridge, 127.0.0.1:57700
 pnpm --filter @abos/mobile-customer start         # customer app (Expo); EXPO_PUBLIC_API_URL points it at the API (Android emulator: http://10.0.2.2:4200/api/v1)
 pnpm --filter @abos/mobile-customer bundle:check  # Metro bundle check (expo export, Android), no device needed
@@ -43,7 +44,7 @@ pnpm --filter @abos/mobile-staff start            # technician app (Expo, offlin
 pnpm --filter @abos/mobile-staff bundle:check     # Metro bundle check for the staff app
 ```
 
-Product images go to S3 (RustFS in development); the `S3_*` variables are in `.env.example`, and the bucket is created on first use outside production.
+Product and species-listing images go to S3 (RustFS in development; `product_images`, `species_listing_images`); the `S3_*` variables are in `.env.example`, and the bucket is created on first use outside production.
 
 POS pricing is pure code in `packages/contracts/src/pos-pricing.ts` (namespace `pricing`), shared by the API and the offline till; change it there only (ADR-023).
 

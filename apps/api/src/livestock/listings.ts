@@ -1,7 +1,9 @@
-import { Body, Controller, Get, Inject, Injectable, Param, Patch, Post, Query, Req } from '@nestjs/common';
+import { Body, Controller, Delete, Get, Inject, Injectable, Param, Patch, Post, Query, Req } from '@nestjs/common';
 import {
   createListingRequest,
+  LISTING_IMAGES_MAX,
   listingQuery,
+  PRODUCT_IMAGE_MAX_BYTES,
   type SpeciesListing,
   updateListingRequest,
   uuid,
@@ -9,8 +11,10 @@ import {
 import { appendAudit, type Tx } from '@abos/database';
 import { sql } from 'drizzle-orm';
 import type { z } from 'zod';
+import { sniffImage } from '../catalog/products.js';
 import { AppError } from '../common/errors.js';
 import type { AppRequest } from '../common/request.js';
+import { StorageService } from '../common/storage.js';
 import { type TenantCtx, TenantScope } from '../common/tenant-scope.js';
 import { ZodPipe } from '../common/zod.pipe.js';
 import { publishedSpecies } from '../knowledge/species.js';
@@ -25,6 +29,7 @@ export class ListingsService {
   constructor(
     @Inject(TenantScope) private readonly scope: TenantScope,
     @Inject(LivestockLedger) private readonly ledger: LivestockLedger,
+    @Inject(StorageService) private readonly storage: StorageService,
   ) {}
 
   list(req: AppRequest, q: z.infer<typeof listingQuery>) {
@@ -44,8 +49,9 @@ export class ListingsService {
         });
         const currency = await this.ledger.currency(tx, ctx);
         const page = rows.slice(0, q.limit);
+        const images = await this.imagesOf(tx, ctx, page.map((r) => r.id));
         return {
-          items: page.map((r) => toListing(r, currency)),
+          items: page.map((r) => toListing(r, currency, images.get(r.id) ?? [])),
           nextCursor: rows.length > q.limit ? (page.at(-1)?.id ?? null) : null,
         };
       },
@@ -162,7 +168,123 @@ export class ListingsService {
   private async one(tx: Tx, ctx: TenantCtx, id: string): Promise<SpeciesListing> {
     const rows = await loadListings(tx, ctx, { where: sql`and l.id = ${id}::uuid`, limit: 1 });
     if (!rows[0]) throw new AppError('not_found');
-    return toListing(rows[0], await this.ledger.currency(tx, ctx));
+    const images = await this.imagesOf(tx, ctx, [id]);
+    return toListing(rows[0], await this.ledger.currency(tx, ctx), images.get(id) ?? []);
+  }
+
+  /** Adds a catalog picture (JPEG, PNG or WebP, checked by its bytes) to a listing. */
+  uploadImage(req: AppRequest, listingId: string, body: unknown): Promise<SpeciesListing> {
+    if (!this.storage.configured)
+      throw new AppError('provider_not_configured', 'File storage is not set up on the server.');
+    const declared = String(req.headers['content-type'] ?? '')
+      .split(';')[0]!
+      .trim();
+    if (!Buffer.isBuffer(body) || body.length === 0 || body.length > PRODUCT_IMAGE_MAX_BYTES)
+      throw new AppError('image_invalid');
+    const type = sniffImage(body);
+    if (!type || type !== declared) throw new AppError('image_invalid');
+    return this.scope.run(
+      req,
+      'livestock.manage',
+      async (tx, ctx) => {
+        const found = await tx.execute<{ n: string }>(sql`
+          select (select count(*) from species_listing_images i
+                  where i.tenant_id = ${ctx.tenantId}::uuid and i.listing_id = l.id) as n
+          from species_listings l where l.tenant_id = ${ctx.tenantId}::uuid and l.id = ${listingId}::uuid
+          for update of l`);
+        if (!found[0]) throw new AppError('not_found');
+        const n = Number(found[0].n);
+        if (n >= LISTING_IMAGES_MAX)
+          throw new AppError('validation_failed', `A listing can have at most ${LISTING_IMAGES_MAX} images.`);
+        const key = StorageService.tenantKey(
+          ctx.tenantId,
+          'listings',
+          listingId,
+          `${crypto.randomUUID()}.${type.split('/')[1]!}`,
+        );
+        await this.storage.put(key, body, type);
+        try {
+          const rows = await tx.execute<{ id: string }>(sql`
+            insert into species_listing_images (tenant_id, listing_id, storage_key, content_type, size_bytes, sort_order)
+            values (${ctx.tenantId}::uuid, ${listingId}::uuid, ${key}, ${type}, ${body.length}, ${n})
+            returning id`);
+          await appendAudit(tx, {
+            tenantId: ctx.tenantId,
+            actorUserId: ctx.userId,
+            action: 'species_listing.image_added',
+            entityType: 'species_listing',
+            entityId: listingId,
+            metadata: { imageId: rows[0]!.id, sizeBytes: body.length },
+            ip: ctx.ip,
+          });
+          return await this.one(tx, ctx, listingId);
+        } catch (e) {
+          await this.storage.remove(key);
+          throw e;
+        }
+      },
+      LIVESTOCK,
+    );
+  }
+
+  async removeImage(req: AppRequest, imageId: string): Promise<SpeciesListing> {
+    let key: string | null = null;
+    const result = await this.scope.run(
+      req,
+      'livestock.manage',
+      async (tx, ctx) => {
+        const rows = await tx.execute<{ listing_id: string; storage_key: string }>(sql`
+          delete from species_listing_images
+          where tenant_id = ${ctx.tenantId}::uuid and id = ${imageId}::uuid
+          returning listing_id, storage_key`);
+        const img = rows[0];
+        if (!img) throw new AppError('not_found');
+        key = img.storage_key;
+        await appendAudit(tx, {
+          tenantId: ctx.tenantId,
+          actorUserId: ctx.userId,
+          action: 'species_listing.image_removed',
+          entityType: 'species_listing',
+          entityId: img.listing_id,
+          metadata: { imageId },
+          ip: ctx.ip,
+        });
+        return this.one(tx, ctx, img.listing_id);
+      },
+      LIVESTOCK,
+    );
+    // After commit: a failed delete leaves an orphan file, never a row without its file.
+    if (key) await this.storage.remove(key);
+    return result;
+  }
+
+  private async imagesOf(tx: Tx, ctx: TenantCtx, listingIds: string[]): Promise<Map<string, SpeciesListing['images']>> {
+    const out = new Map<string, SpeciesListing['images']>();
+    if (listingIds.length === 0) return out;
+    const rows = await tx.execute<{
+      id: string;
+      listing_id: string;
+      storage_key: string;
+      content_type: string;
+      size_bytes: number;
+      sort_order: number;
+    }>(sql`
+      select id, listing_id, storage_key, content_type, size_bytes, sort_order from species_listing_images
+      where tenant_id = ${ctx.tenantId}::uuid
+        and listing_id in (${sql.join(listingIds.map((i) => sql`${i}::uuid`), sql`, `)})
+      order by sort_order, id`);
+    for (const r of rows) {
+      const list = out.get(r.listing_id) ?? [];
+      list.push({
+        id: r.id,
+        url: (await this.storage.signedUrl(r.storage_key)) ?? '',
+        contentType: r.content_type,
+        sizeBytes: Number(r.size_bytes),
+        sortOrder: Number(r.sort_order),
+      });
+      out.set(r.listing_id, list);
+    }
+    return out;
   }
 }
 
@@ -210,7 +332,7 @@ async function loadListings(
     limit ${opts.limit}`);
 }
 
-function toListing(r: ListingRow, currency: string): SpeciesListing {
+function toListing(r: ListingRow, currency: string, images: SpeciesListing['images']): SpeciesListing {
   return {
     id: r.id,
     code: r.code,
@@ -228,6 +350,7 @@ function toListing(r: ListingRow, currency: string): SpeciesListing {
     status: r.status,
     onHand: Number(r.on_hand),
     saleable: Number(r.saleable),
+    images,
     createdAt: iso(r.created_at),
     updatedAt: iso(r.updated_at),
   };
@@ -253,6 +376,16 @@ export class ListingsController {
   @Get(':id')
   get(@Param('id', new ZodPipe(uuid)) id: string, @Req() req: AppRequest) {
     return this.svc.get(req, id);
+  }
+
+  @Post(':id/images')
+  uploadImage(@Param('id', new ZodPipe(uuid)) id: string, @Req() req: AppRequest) {
+    return this.svc.uploadImage(req, id, req.body);
+  }
+
+  @Delete('images/:imageId')
+  removeImage(@Param('imageId', new ZodPipe(uuid)) id: string, @Req() req: AppRequest) {
+    return this.svc.removeImage(req, id);
   }
 
   @Patch(':id')

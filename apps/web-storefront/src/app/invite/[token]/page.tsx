@@ -37,7 +37,7 @@ export default function InvitePage() {
     },
   });
 
-  if (invitation.isLoading || s.buyer === undefined) return <Loading />;
+  if (invitation.isPending || s.buyer === undefined) return <Loading />;
   if (invitation.isError)
     return (
       <Shell>

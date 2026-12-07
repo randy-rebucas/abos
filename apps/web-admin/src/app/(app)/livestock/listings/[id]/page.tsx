@@ -1,7 +1,15 @@
 'use client';
 
-import { SPECIES_GROUPS, type BatchSummary, type SpeciesListing } from '@abos/contracts';
+import {
+  LISTING_IMAGES_MAX,
+  PRODUCT_IMAGE_MAX_BYTES,
+  PRODUCT_IMAGE_TYPES,
+  SPECIES_GROUPS,
+  type BatchSummary,
+  type SpeciesListing,
+} from '@abos/contracts';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { ImagePlus, X } from 'lucide-react';
 import Link from 'next/link';
 import { useParams } from 'next/navigation';
 import { useState } from 'react';
@@ -20,7 +28,7 @@ import {
   Table,
   Td,
 } from '@/components/ui';
-import { api, errorMessage, failureMessage } from '@/lib/api';
+import { api, errorMessage, failureMessage, upload } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
 import { formatDate, formatDateTime, formatMoney } from '@/lib/format';
 import { TAX_CLASSES, useLivestockAccess } from '@/lib/livestock';
@@ -172,6 +180,20 @@ export default function ListingPage() {
             )}
           </Card>
         )}
+        <PicturesCard
+          listing={l}
+          canManage={access.manage}
+          onSaved={(x, message) => {
+            setError(null);
+            setNotice(message);
+            qc.setQueryData(['livestock-listing', tenantId, id], x);
+            void qc.invalidateQueries({ queryKey: ['livestock-listings', tenantId] });
+          }}
+          onError={(e) => {
+            setNotice(null);
+            setError(failureMessage(e));
+          }}
+        />
         <Card title="Batches" description="The 50 newest batches of this listing.">
           {batches.isError ? (
             <Alert>{errorMessage(batches.error)}</Alert>
@@ -207,5 +229,75 @@ export default function ListingPage() {
         </Card>
       </div>
     </>
+  );
+}
+
+function PicturesCard({
+  listing: l,
+  canManage,
+  onSaved,
+  onError,
+}: {
+  listing: SpeciesListing;
+  canManage: boolean;
+  onSaved: (l: SpeciesListing, message: string) => void;
+  onError: (e: unknown) => void;
+}) {
+  const add = useMutation({
+    mutationFn: (file: File) => {
+      if (!(PRODUCT_IMAGE_TYPES as readonly string[]).includes(file.type))
+        throw new Error('Choose a JPEG, PNG or WebP image.');
+      if (file.size > PRODUCT_IMAGE_MAX_BYTES) throw new Error('Images can be at most 5 MB.');
+      return upload<SpeciesListing>(`/livestock/listings/${l.id}/images`, file);
+    },
+    onSuccess: (x) => onSaved(x, 'Picture added.'),
+    onError,
+  });
+  const remove = useMutation({
+    mutationFn: (imageId: string) =>
+      api<SpeciesListing>(`/livestock/listings/images/${imageId}`, { method: 'DELETE' }),
+    onSuccess: (x) => onSaved(x, 'Picture removed.'),
+    onError,
+  });
+  return (
+    <Card title="Pictures" description="Shown in the listings and in the online store. The first one is the thumbnail.">
+      <div className="flex flex-wrap gap-3">
+        {l.images.map((img) => (
+          <figure key={img.id} className="relative">
+            {/* Signed, short-lived links to private object storage. */}
+            <img src={img.url} alt={l.name} className="size-28 rounded-md border border-line object-cover" />
+            {canManage && (
+              <button
+                type="button"
+                aria-label="Remove picture"
+                disabled={remove.isPending}
+                onClick={() => remove.mutate(img.id)}
+                className="absolute right-1 top-1 rounded-full bg-surface/90 p-1 text-ink-muted shadow hover:text-danger"
+              >
+                <X className="size-3.5" aria-hidden />
+              </button>
+            )}
+          </figure>
+        ))}
+        {canManage && l.images.length < LISTING_IMAGES_MAX && (
+          <label className="flex size-28 cursor-pointer flex-col items-center justify-center gap-1 rounded-md border border-dashed border-line text-xs text-ink-muted hover:bg-canvas">
+            <ImagePlus className="size-5" aria-hidden />
+            {add.isPending ? 'Uploading…' : 'Add picture'}
+            <input
+              type="file"
+              accept={PRODUCT_IMAGE_TYPES.join(',')}
+              className="sr-only"
+              disabled={add.isPending}
+              onChange={(e) => {
+                const f = e.target.files?.[0];
+                e.target.value = '';
+                if (f) add.mutate(f);
+              }}
+            />
+          </label>
+        )}
+        {!canManage && l.images.length === 0 && <p className="text-sm text-ink-muted">No pictures.</p>}
+      </div>
+    </Card>
   );
 }

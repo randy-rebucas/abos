@@ -1,0 +1,2088 @@
+{
+  "products": {
+    "Acrylic Aquarium": {
+      "file": "categories/tank.jpg",
+      "match": "category"
+    },
+    "Activated Carbon": {
+      "file": "products/activated-carbon.jpg",
+      "match": "specific"
+    },
+    "Air Curtain": {
+      "file": "categories/air.jpg",
+      "match": "category"
+    },
+    "Airline Check Valve": {
+      "file": "categories/air.jpg",
+      "match": "category"
+    },
+    "Airline Control Valve": {
+      "file": "categories/air.jpg",
+      "match": "category"
+    },
+    "Airline Manifold": {
+      "file": "categories/air.jpg",
+      "match": "category"
+    },
+    "Airline T Connector": {
+      "file": "categories/air.jpg",
+      "match": "category"
+    },
+    "Airline Tubing": {
+      "file": "categories/air.jpg",
+      "match": "category"
+    },
+    "Air Pump Repair Kit": {
+      "file": "categories/air.jpg",
+      "match": "category"
+    },
+    "Air Stone": {
+      "file": "products/air-stone.jpg",
+      "match": "specific"
+    },
+    "Air Stone Bar": {
+      "file": "categories/air.jpg",
+      "match": "category"
+    },
+    "Algae Scraper": {
+      "file": "categories/maintenance.jpg",
+      "match": "category"
+    },
+    "Algae Wafers": {
+      "file": "categories/food.jpg",
+      "match": "category"
+    },
+    "Amazon Sword": {
+      "file": "products/amazon-sword.jpg",
+      "match": "specific"
+    },
+    "Ammonia Remover": {
+      "file": "categories/water.jpg",
+      "match": "category"
+    },
+    "Ammonia Test Kit": {
+      "file": "categories/water.jpg",
+      "match": "category"
+    },
+    "Anti-Chlorine Drops": {
+      "file": "categories/water.jpg",
+      "match": "category"
+    },
+    "Anubias Nana": {
+      "file": "products/anubias-nana.jpg",
+      "match": "specific"
+    },
+    "Aquarium Background Film": {
+      "file": "categories/decoration.jpg",
+      "match": "category"
+    },
+    "Aquarium Heater": {
+      "file": "products/aquarium-heater.jpg",
+      "match": "specific"
+    },
+    "Aquarium Net": {
+      "file": "categories/maintenance.jpg",
+      "match": "category"
+    },
+    "Aquarium Plant Weights": {
+      "file": "categories/plant.jpg",
+      "match": "category"
+    },
+    "Aquarium Salt": {
+      "file": "categories/water.jpg",
+      "match": "category"
+    },
+    "Aquarium Scraper Blade": {
+      "file": "categories/maintenance.jpg",
+      "match": "category"
+    },
+    "Aquarium Siphon": {
+      "file": "categories/maintenance.jpg",
+      "match": "category"
+    },
+    "Aquarium Soil": {
+      "file": "categories/substrate.jpg",
+      "match": "category"
+    },
+    "Aquarium Starter Kit": {
+      "file": "categories/tank.jpg",
+      "match": "category"
+    },
+    "Aquascaping Scissors": {
+      "file": "categories/decoration.jpg",
+      "match": "category"
+    },
+    "Aquascaping Tool Set": {
+      "file": "categories/decoration.jpg",
+      "match": "category"
+    },
+    "Aquascaping Tweezers": {
+      "file": "products/aquascaping-tweezers.jpg",
+      "match": "specific"
+    },
+    "Aquatic Plant Fertilizer": {
+      "file": "categories/plant.jpg",
+      "match": "category"
+    },
+    "Aragonite Sand": {
+      "file": "categories/substrate.jpg",
+      "match": "category"
+    },
+    "Arowana Pellets": {
+      "file": "categories/food.jpg",
+      "match": "category"
+    },
+    "Artificial Aquarium Plant": {
+      "file": "products/artificial-aquarium-plant.jpg",
+      "match": "specific"
+    },
+    "Automatic Fish Feeder": {
+      "file": "categories/accessories.jpg",
+      "match": "category"
+    },
+    "Baby Fish Powder Food": {
+      "file": "categories/food.jpg",
+      "match": "category"
+    },
+    "Beneficial Bacteria": {
+      "file": "categories/water.jpg",
+      "match": "category"
+    },
+    "Betta Floating Pellets": {
+      "file": "categories/food.jpg",
+      "match": "category"
+    },
+    "Betta Pellets": {
+      "file": "categories/food.jpg",
+      "match": "category"
+    },
+    "Betta Tank": {
+      "file": "categories/tank.jpg",
+      "match": "category"
+    },
+    "Bio Balls": {
+      "file": "categories/filter.jpg",
+      "match": "category"
+    },
+    "Black Aquarium Sand": {
+      "file": "categories/substrate.jpg",
+      "match": "category"
+    },
+    "Bottom Feeder Tablets": {
+      "file": "categories/food.jpg",
+      "match": "category"
+    },
+    "Breeder Box": {
+      "file": "categories/accessories.jpg",
+      "match": "category"
+    },
+    "Breeding Tank": {
+      "file": "categories/tank.jpg",
+      "match": "category"
+    },
+    "Brine Shrimp Eggs": {
+      "file": "products/brine-shrimp-eggs.jpg",
+      "match": "specific"
+    },
+    "Brine Shrimp Hatchery Kit": {
+      "file": "categories/accessories.jpg",
+      "match": "category"
+    },
+    "Brine Shrimp Net": {
+      "file": "categories/accessories.jpg",
+      "match": "category"
+    },
+    "Calcium Supplement": {
+      "file": "categories/marine.jpg",
+      "match": "category"
+    },
+    "Canister Filter": {
+      "file": "categories/filter.jpg",
+      "match": "category"
+    },
+    "Ceramic Bio Rings": {
+      "file": "categories/filter.jpg",
+      "match": "category"
+    },
+    "Ceramic Cave": {
+      "file": "categories/decoration.jpg",
+      "match": "category"
+    },
+    "Cichlid Pellets": {
+      "file": "categories/food.jpg",
+      "match": "category"
+    },
+    "Clip-on Aquarium Light": {
+      "file": "categories/light.jpg",
+      "match": "category"
+    },
+    "CO2 Diffuser": {
+      "file": "categories/plant.jpg",
+      "match": "category"
+    },
+    "CO2 Drop Checker": {
+      "file": "categories/plant.jpg",
+      "match": "category"
+    },
+    "CO2 Tubing": {
+      "file": "categories/plant.jpg",
+      "match": "category"
+    },
+    "Colored Gravel": {
+      "file": "categories/substrate.jpg",
+      "match": "category"
+    },
+    "Color Enhancing Pellets": {
+      "file": "categories/food.jpg",
+      "match": "category"
+    },
+    "Cooling Fan": {
+      "file": "categories/heater.jpg",
+      "match": "category"
+    },
+    "Coral Frag Plug": {
+      "file": "categories/marine.jpg",
+      "match": "category"
+    },
+    "Corner Sponge Filter": {
+      "file": "categories/filter.jpg",
+      "match": "category"
+    },
+    "Crushed Coral": {
+      "file": "categories/substrate.jpg",
+      "match": "category"
+    },
+    "Digital Thermometer": {
+      "file": "categories/heater.jpg",
+      "match": "category"
+    },
+    "Digital Timer Plug": {
+      "file": "categories/light.jpg",
+      "match": "category"
+    },
+    "Dragon Stone": {
+      "file": "categories/decoration.jpg",
+      "match": "category"
+    },
+    "Dual Outlet Air Pump": {
+      "file": "categories/air.jpg",
+      "match": "category"
+    },
+    "Dwarf Hairgrass": {
+      "file": "categories/plant.jpg",
+      "match": "category"
+    },
+    "Egg Tumbler": {
+      "file": "categories/accessories.jpg",
+      "match": "category"
+    },
+    "Feeding Pipette": {
+      "file": "categories/accessories.jpg",
+      "match": "category"
+    },
+    "Feeding Tongs": {
+      "file": "categories/accessories.jpg",
+      "match": "category"
+    },
+    "Filter Sponge Pad": {
+      "file": "categories/filter.jpg",
+      "match": "category"
+    },
+    "Filter Wool": {
+      "file": "categories/filter.jpg",
+      "match": "category"
+    },
+    "Fish Catching Cup": {
+      "file": "categories/maintenance.jpg",
+      "match": "category"
+    },
+    "Fish Feeding Ring": {
+      "file": "categories/accessories.jpg",
+      "match": "category"
+    },
+    "Fish Medication Organizer": {
+      "file": "categories/accessories.jpg",
+      "match": "category"
+    },
+    "Fish Transport Bag": {
+      "file": "categories/accessories.jpg",
+      "match": "category"
+    },
+    "Floating Plants Mix": {
+      "file": "categories/plant.jpg",
+      "match": "category"
+    },
+    "Floating Thermometer": {
+      "file": "categories/heater.jpg",
+      "match": "category"
+    },
+    "Fountain Pump": {
+      "file": "categories/pump.jpg",
+      "match": "category"
+    },
+    "Freeze-Dried Bloodworms": {
+      "file": "categories/food.jpg",
+      "match": "category"
+    },
+    "Freeze-Dried Brine Shrimp": {
+      "file": "categories/food.jpg",
+      "match": "category"
+    },
+    "Freeze-Dried Daphnia": {
+      "file": "categories/food.jpg",
+      "match": "category"
+    },
+    "Frozen Bloodworms": {
+      "file": "categories/food.jpg",
+      "match": "category"
+    },
+    "Frozen Brine Shrimp": {
+      "file": "categories/food.jpg",
+      "match": "category"
+    },
+    "Fry Starter Food": {
+      "file": "categories/food.jpg",
+      "match": "category"
+    },
+    "GH Test Kit": {
+      "file": "categories/water.jpg",
+      "match": "category"
+    },
+    "Glass Aquarium": {
+      "file": "categories/tank.jpg",
+      "match": "category"
+    },
+    "Glass Cleaner Sponge": {
+      "file": "categories/maintenance.jpg",
+      "match": "category"
+    },
+    "Glass Thermometer": {
+      "file": "categories/heater.jpg",
+      "match": "category"
+    },
+    "Goldfish Flakes": {
+      "file": "categories/food.jpg",
+      "match": "category"
+    },
+    "Gravel Cleaner Substrate": {
+      "file": "categories/substrate.jpg",
+      "match": "category"
+    },
+    "Gravel Vacuum": {
+      "file": "categories/maintenance.jpg",
+      "match": "category"
+    },
+    "Guppy Granules": {
+      "file": "categories/food.jpg",
+      "match": "category"
+    },
+    "Hang-On-Back Filter": {
+      "file": "categories/filter.jpg",
+      "match": "category"
+    },
+    "Heater Guard": {
+      "file": "categories/heater.jpg",
+      "match": "category"
+    },
+    "Hornwort": {
+      "file": "categories/plant.jpg",
+      "match": "category"
+    },
+    "Internal Power Filter": {
+      "file": "categories/filter.jpg",
+      "match": "category"
+    },
+    "Java Fern": {
+      "file": "categories/plant.jpg",
+      "match": "category"
+    },
+    "Java Moss": {
+      "file": "categories/plant.jpg",
+      "match": "category"
+    },
+    "KH Test Kit": {
+      "file": "categories/water.jpg",
+      "match": "category"
+    },
+    "Koi Growth Pellets": {
+      "file": "categories/food.jpg",
+      "match": "category"
+    },
+    "Koi Viewing Bowl": {
+      "file": "categories/pond.jpg",
+      "match": "category"
+    },
+    "Lava Rock": {
+      "file": "categories/substrate.jpg",
+      "match": "category"
+    },
+    "LED Aquarium Light": {
+      "file": "categories/light.jpg",
+      "match": "category"
+    },
+    "LED Replacement Adapter": {
+      "file": "categories/light.jpg",
+      "match": "category"
+    },
+    "Liquid Carbon Supplement": {
+      "file": "categories/plant.jpg",
+      "match": "category"
+    },
+    "Long Handle Cleaning Brush": {
+      "file": "categories/maintenance.jpg",
+      "match": "category"
+    },
+    "Magnetic Glass Cleaner": {
+      "file": "categories/maintenance.jpg",
+      "match": "category"
+    },
+    "Marine Buffer": {
+      "file": "categories/marine.jpg",
+      "match": "category"
+    },
+    "Marine Filter Sock": {
+      "file": "categories/marine.jpg",
+      "match": "category"
+    },
+    "Marine Fish Flakes": {
+      "file": "categories/food.jpg",
+      "match": "category"
+    },
+    "Marine Fish Pellets": {
+      "file": "categories/food.jpg",
+      "match": "category"
+    },
+    "Marine Salt Mix": {
+      "file": "categories/marine.jpg",
+      "match": "category"
+    },
+    "Monte Carlo": {
+      "file": "categories/plant.jpg",
+      "match": "category"
+    },
+    "Moss Mat": {
+      "file": "categories/plant.jpg",
+      "match": "category"
+    },
+    "Nano Aquarium Kit": {
+      "file": "categories/tank.jpg",
+      "match": "category"
+    },
+    "Natural Driftwood": {
+      "file": "categories/decoration.jpg",
+      "match": "category"
+    },
+    "Natural Pebbles": {
+      "file": "categories/substrate.jpg",
+      "match": "category"
+    },
+    "Natural River Sand": {
+      "file": "categories/substrate.jpg",
+      "match": "category"
+    },
+    "Nitrate Remover": {
+      "file": "categories/water.jpg",
+      "match": "category"
+    },
+    "Nitrate Test Kit": {
+      "file": "categories/water.jpg",
+      "match": "category"
+    },
+    "Nitrite Test Kit": {
+      "file": "categories/water.jpg",
+      "match": "category"
+    },
+    "pH Down Solution": {
+      "file": "categories/water.jpg",
+      "match": "category"
+    },
+    "pH Meter": {
+      "file": "categories/water.jpg",
+      "match": "category"
+    },
+    "pH Test Kit": {
+      "file": "categories/water.jpg",
+      "match": "category"
+    },
+    "pH Up Solution": {
+      "file": "categories/water.jpg",
+      "match": "category"
+    },
+    "Pipe Cleaning Brush": {
+      "file": "categories/maintenance.jpg",
+      "match": "category"
+    },
+    "Plant Growth LED Light": {
+      "file": "categories/light.jpg",
+      "match": "category"
+    },
+    "Planting Tongs": {
+      "file": "categories/decoration.jpg",
+      "match": "category"
+    },
+    "Plant Substrate": {
+      "file": "categories/substrate.jpg",
+      "match": "category"
+    },
+    "Plastic Bucket": {
+      "file": "categories/maintenance.jpg",
+      "match": "category"
+    },
+    "Plastic Driftwood": {
+      "file": "categories/decoration.jpg",
+      "match": "category"
+    },
+    "Plastic Fish Bowl": {
+      "file": "categories/tank.jpg",
+      "match": "category"
+    },
+    "Pond Air Diffuser": {
+      "file": "categories/pond.jpg",
+      "match": "category"
+    },
+    "Pond Filter Media": {
+      "file": "categories/pond.jpg",
+      "match": "category"
+    },
+    "Pond Liner": {
+      "file": "categories/pond.jpg",
+      "match": "category"
+    },
+    "Pond Net": {
+      "file": "categories/pond.jpg",
+      "match": "category"
+    },
+    "Pond Skimmer Net": {
+      "file": "categories/pond.jpg",
+      "match": "category"
+    },
+    "Pond UV Clarifier": {
+      "file": "categories/pond.jpg",
+      "match": "category"
+    },
+    "Pond Waterfall Filter": {
+      "file": "categories/pond.jpg",
+      "match": "category"
+    },
+    "Powerhead": {
+      "file": "categories/pump.jpg",
+      "match": "category"
+    },
+    "Power Strip": {
+      "file": "categories/light.jpg",
+      "match": "category"
+    },
+    "Protein Skimmer": {
+      "file": "categories/marine.jpg",
+      "match": "category"
+    },
+    "Pump Pre-filter Sponge": {
+      "file": "categories/pump.jpg",
+      "match": "category"
+    },
+    "Rechargeable Air Pump": {
+      "file": "categories/air.jpg",
+      "match": "category"
+    },
+    "Reef Rock": {
+      "file": "categories/marine.jpg",
+      "match": "category"
+    },
+    "Refractometer": {
+      "file": "categories/marine.jpg",
+      "match": "category"
+    },
+    "Replacement Filter Cartridge": {
+      "file": "categories/filter.jpg",
+      "match": "category"
+    },
+    "Resin Rock Ornament": {
+      "file": "categories/decoration.jpg",
+      "match": "category"
+    },
+    "Resin Ship Ornament": {
+      "file": "categories/decoration.jpg",
+      "match": "category"
+    },
+    "RGB Aquarium Light": {
+      "file": "categories/light.jpg",
+      "match": "category"
+    },
+    "Rimless Aquarium": {
+      "file": "categories/tank.jpg",
+      "match": "category"
+    },
+    "Root Tabs": {
+      "file": "categories/plant.jpg",
+      "match": "category"
+    },
+    "Rubber Bands": {
+      "file": "categories/accessories.jpg",
+      "match": "category"
+    },
+    "Seachem-Style Bio Media": {
+      "file": "categories/filter.jpg",
+      "match": "category"
+    },
+    "Seiryu Stone": {
+      "file": "categories/decoration.jpg",
+      "match": "category"
+    },
+    "Shrimp Food Sticks": {
+      "file": "categories/food.jpg",
+      "match": "category"
+    },
+    "Single Outlet Air Pump": {
+      "file": "categories/air.jpg",
+      "match": "category"
+    },
+    "Spirulina Flakes": {
+      "file": "categories/food.jpg",
+      "match": "category"
+    },
+    "Sponge Filter": {
+      "file": "categories/filter.jpg",
+      "match": "category"
+    },
+    "Submersible LED Light": {
+      "file": "categories/light.jpg",
+      "match": "category"
+    },
+    "Submersible Water Pump": {
+      "file": "categories/pump.jpg",
+      "match": "category"
+    },
+    "TDS Meter": {
+      "file": "categories/water.jpg",
+      "match": "category"
+    },
+    "Temperature Controller": {
+      "file": "categories/heater.jpg",
+      "match": "category"
+    },
+    "Test Strips": {
+      "file": "categories/water.jpg",
+      "match": "category"
+    },
+    "Top Filter Box": {
+      "file": "categories/filter.jpg",
+      "match": "category"
+    },
+    "Tropical Fish Flakes": {
+      "file": "categories/food.jpg",
+      "match": "category"
+    },
+    "Undergravel Filter Plate": {
+      "file": "categories/filter.jpg",
+      "match": "category"
+    },
+    "USB Air Pump": {
+      "file": "categories/air.jpg",
+      "match": "category"
+    },
+    "USB Water Pump": {
+      "file": "categories/pump.jpg",
+      "match": "category"
+    },
+    "Water Change Hose": {
+      "file": "categories/maintenance.jpg",
+      "match": "category"
+    },
+    "Water Conditioner": {
+      "file": "categories/water.jpg",
+      "match": "category"
+    },
+    "Waterproof Light Bracket": {
+      "file": "categories/light.jpg",
+      "match": "category"
+    },
+    "Water Sprite": {
+      "file": "categories/plant.jpg",
+      "match": "category"
+    },
+    "Wave Maker": {
+      "file": "categories/pump.jpg",
+      "match": "category"
+    },
+    "White Aquarium Sand": {
+      "file": "categories/substrate.jpg",
+      "match": "category"
+    },
+    "Zeolite Media": {
+      "file": "categories/filter.jpg",
+      "match": "category"
+    }
+  },
+  "livestock": {
+    "24K Full Helmet": {
+      "file": "livestock/scleropages-formosus-golden.jpg",
+      "match": "specific",
+      "subject": "Asian arowana, golden form (Scleropages formosus)"
+    },
+    "Alb. Algae eater L": {
+      "file": "livestock/gyrinocheilus-albino.jpg",
+      "match": "specific",
+      "subject": "Chinese algae eater, albino/gold form (Gyrinocheilus aymonieri)"
+    },
+    "Alb. Alligator Gar": {
+      "file": "livestock/atractosteus-spatula.jpg",
+      "match": "specific",
+      "subject": "Alligator gar (Atractosteus spatula)"
+    },
+    "Alb bristlenose": {
+      "file": "livestock/ancistrus-albino.jpg",
+      "match": "specific",
+      "subject": "Bristlenose pleco (Ancistrus)"
+    },
+    "Alb. Bristlenose": {
+      "file": "livestock/ancistrus-albino.jpg",
+      "match": "specific",
+      "subject": "Bristlenose pleco (Ancistrus)"
+    },
+    "Alb. Bristlenose Breedeer": {
+      "file": "livestock/ancistrus-albino.jpg",
+      "match": "specific",
+      "subject": "Bristlenose pleco (Ancistrus)"
+    },
+    "Alb. Congo": {
+      "file": "livestock/phenacogrammus-interruptus.jpg",
+      "match": "specific",
+      "subject": "Congo tetra (Phenacogrammus interruptus)"
+    },
+    "Alb.Congo": {
+      "file": "livestock/phenacogrammus-interruptus.jpg",
+      "match": "specific",
+      "subject": "Congo tetra (Phenacogrammus interruptus)"
+    },
+    "Alb. Gibbiceps": {
+      "file": "livestock/pterygoplichthys-albino.jpg",
+      "match": "specific",
+      "subject": "Sailfin pleco, albino form (Pterygoplichthys)"
+    },
+    "Alb.Gourami": {
+      "file": "categories/fish-gourami.jpg",
+      "match": "category",
+      "subject": "Gourami (representative)"
+    },
+    "Albino Gibbiceps": {
+      "file": "livestock/pterygoplichthys-albino.jpg",
+      "match": "specific",
+      "subject": "Sailfin pleco, albino form (Pterygoplichthys)"
+    },
+    "Albino Pleco": {
+      "file": "categories/fish-pleco.jpg",
+      "match": "category",
+      "subject": "Pleco (representative)"
+    },
+    "Albino Pristella": {
+      "file": "livestock/pristella-maxillaris.jpg",
+      "match": "specific",
+      "subject": "X-ray tetra (Pristella maxillaris)"
+    },
+    "Albino Senegalus": {
+      "file": "livestock/polypterus-senegalus-albino.jpg",
+      "match": "specific",
+      "subject": "Senegal bichir (Polypterus senegalus)"
+    },
+    "Albino Wels catfish": {
+      "file": "livestock/silurus-glanis.jpg",
+      "match": "specific",
+      "subject": "Wels catfish (Silurus glanis)"
+    },
+    "Alb. Pearl Ray": {
+      "file": "livestock/potamotrygon.jpg",
+      "match": "specific",
+      "subject": "River stingray (Potamotrygon)"
+    },
+    "Alb. Pleco": {
+      "file": "categories/fish-pleco.jpg",
+      "match": "category",
+      "subject": "Pleco (representative)"
+    },
+    "Alb. Rainbow Shark": {
+      "file": "livestock/epalzeorhynchos-frenatum-albino.jpg",
+      "match": "specific",
+      "subject": "Rainbow shark, albino form (Epalzeorhynchos frenatum)"
+    },
+    "Alb. Red cross": {
+      "file": "categories/fish-tropical.jpg",
+      "match": "category",
+      "subject": "Freshwater aquarium fish (representative)"
+    },
+    "Alb red Oscar": {
+      "file": "livestock/astronotus-ocellatus-albino.jpg",
+      "match": "specific",
+      "subject": "Oscar, albino form (Astronotus ocellatus)"
+    },
+    "Alb senegalus": {
+      "file": "livestock/polypterus-senegalus-albino.jpg",
+      "match": "specific",
+      "subject": "Senegal bichir (Polypterus senegalus)"
+    },
+    "Alb. Silver": {
+      "file": "categories/fish-tropical.jpg",
+      "match": "category",
+      "subject": "Freshwater aquarium fish (representative)"
+    },
+    "Alb. Sta Isabel L": {
+      "file": "categories/fish-pleco.jpg",
+      "match": "category",
+      "subject": "Pleco (representative)"
+    },
+    "Alb. Strawberry peacock": {
+      "file": "livestock/aulonocara.jpg",
+      "match": "specific",
+      "subject": "Peacock cichlid (Aulonocara)"
+    },
+    "Alb tiger Oscar": {
+      "file": "livestock/astronotus-ocellatus-albino.jpg",
+      "match": "specific",
+      "subject": "Oscar, albino form (Astronotus ocellatus)"
+    },
+    "Alb. Tiger Oscar": {
+      "file": "livestock/astronotus-ocellatus-albino.jpg",
+      "match": "specific",
+      "subject": "Oscar, albino form (Astronotus ocellatus)"
+    },
+    "Alb. Tinfoil": {
+      "file": "livestock/barbonymus-schwanenfeldii-albino.jpg",
+      "match": "specific",
+      "subject": "Tinfoil barb, albino form (Barbonymus schwanenfeldii)"
+    },
+    "Alb.Tinfoil": {
+      "file": "livestock/barbonymus-schwanenfeldii-albino.jpg",
+      "match": "specific",
+      "subject": "Tinfoil barb, albino form (Barbonymus schwanenfeldii)"
+    },
+    "Alb. Wels": {
+      "file": "livestock/silurus-glanis.jpg",
+      "match": "specific",
+      "subject": "Wels catfish (Silurus glanis)"
+    },
+    "ALB. Wels": {
+      "file": "livestock/silurus-glanis.jpg",
+      "match": "specific",
+      "subject": "Wels catfish (Silurus glanis)"
+    },
+    "Algae Eater L": {
+      "file": "livestock/gyrinocheilus-aymonieri.jpg",
+      "match": "specific",
+      "subject": "Chinese algae eater (Gyrinocheilus aymonieri)"
+    },
+    "Aspidora Cory": {
+      "file": "livestock/aspidoras.jpg",
+      "match": "specific",
+      "subject": "Aspidoras catfish"
+    },
+    "Bala Shark": {
+      "file": "livestock/balantiocheilos-melanopterus.jpg",
+      "match": "specific",
+      "subject": "Bala shark (Balantiocheilos melanopterus)"
+    },
+    "Banana Alb. Silver": {
+      "file": "categories/fish-tropical.jpg",
+      "match": "category",
+      "subject": "Freshwater aquarium fish (representative)"
+    },
+    "Banded Leporinus": {
+      "file": "livestock/leporinus-fasciatus.jpg",
+      "match": "specific",
+      "subject": "Banded leporinus (Leporinus fasciatus)"
+    },
+    "Banjar Red": {
+      "file": "livestock/scleropages-formosus-red.jpg",
+      "match": "specific",
+      "subject": "Asian arowana, red form (Scleropages formosus)"
+    },
+    "Batik Cichla jaguar": {
+      "file": "livestock/cichla.jpg",
+      "match": "specific",
+      "subject": "Peacock bass (Cichla)"
+    },
+    "BBRH": {
+      "file": "categories/fish-cichlid.jpg",
+      "match": "category",
+      "subject": "Cichlid (representative)"
+    },
+    "BD Big Spot": {
+      "file": "categories/fish-stingray.jpg",
+      "match": "category",
+      "subject": "Freshwater stingray (representative)"
+    },
+    "BD GRADE A": {
+      "file": "categories/fish-stingray.jpg",
+      "match": "category",
+      "subject": "Freshwater stingray (representative)"
+    },
+    "BD Hybrid": {
+      "file": "categories/fish-stingray.jpg",
+      "match": "category",
+      "subject": "Freshwater stingray (representative)"
+    },
+    "Black Angel": {
+      "file": "livestock/pterophyllum-scalare.jpg",
+      "match": "specific",
+      "subject": "Angelfish (Pterophyllum scalare)"
+    },
+    "Black Balloon": {
+      "file": "livestock/molly-balloon.jpg",
+      "match": "specific",
+      "subject": "Balloon molly (Poecilia)"
+    },
+    "Black Balloon Molly": {
+      "file": "livestock/molly-balloon.jpg",
+      "match": "specific",
+      "subject": "Balloon molly (Poecilia)"
+    },
+    "Black Crowntail": {
+      "file": "livestock/betta-crowntail.jpg",
+      "match": "specific",
+      "subject": "Siamese fighting fish (Betta splendens)"
+    },
+    "Black Gibbiceps": {
+      "file": "livestock/pterygoplichthys-gibbiceps.jpg",
+      "match": "specific",
+      "subject": "Leopard sailfin pleco (Pterygoplichthys gibbiceps)"
+    },
+    "Black molly": {
+      "file": "livestock/molly-black.jpg",
+      "match": "specific",
+      "subject": "Black molly (Poecilia sphenops)"
+    },
+    "Black moore": {
+      "file": "livestock/goldfish-black-moor.jpg",
+      "match": "specific",
+      "subject": "Black moor goldfish (Carassius auratus)"
+    },
+    "Black Moscow Guppy": {
+      "file": "livestock/guppy.jpg",
+      "match": "specific",
+      "subject": "Guppy (Poecilia reticulata)"
+    },
+    "Black Neon": {
+      "file": "livestock/hyphessobrycon-herbertaxelrodi.jpg",
+      "match": "specific",
+      "subject": "Black neon tetra (Hyphessobrycon herbertaxelrodi)"
+    },
+    "Black Pleco": {
+      "file": "categories/fish-pleco.jpg",
+      "match": "category",
+      "subject": "Pleco (representative)"
+    },
+    "Black ranchu": {
+      "file": "livestock/goldfish-ranchu.jpg",
+      "match": "specific",
+      "subject": "Ranchu goldfish (Carassius auratus)"
+    },
+    "Blue Azul": {
+      "file": "categories/fish-tropical.jpg",
+      "match": "category",
+      "subject": "Freshwater aquarium fish (representative)"
+    },
+    "Bluebase XB": {
+      "file": "livestock/scleropages-formosus-golden.jpg",
+      "match": "specific",
+      "subject": "Asian arowana, golden form (Scleropages formosus)"
+    },
+    "Blue Base XB": {
+      "file": "livestock/scleropages-formosus-golden.jpg",
+      "match": "specific",
+      "subject": "Asian arowana, golden form (Scleropages formosus)"
+    },
+    "Blue Cobalt": {
+      "file": "livestock/symphysodon.jpg",
+      "match": "specific",
+      "subject": "Discus (Symphysodon), cultivated strain"
+    },
+    "Blue Diamond": {
+      "file": "livestock/symphysodon.jpg",
+      "match": "specific",
+      "subject": "Discus (Symphysodon), cultivated strain"
+    },
+    "Blue Hook": {
+      "file": "categories/fish-tropical.jpg",
+      "match": "category",
+      "subject": "Freshwater aquarium fish (representative)"
+    },
+    "Blue peacock": {
+      "file": "livestock/aulonocara.jpg",
+      "match": "specific",
+      "subject": "Peacock cichlid (Aulonocara)"
+    },
+    "Blue/white Polar": {
+      "file": "categories/fish-tropical.jpg",
+      "match": "category",
+      "subject": "Freshwater aquarium fish (representative)"
+    },
+    "Borneo Sucker M": {
+      "file": "categories/fish-tropical.jpg",
+      "match": "category",
+      "subject": "Freshwater aquarium fish (representative)"
+    },
+    "Brilliant Rummynose": {
+      "file": "livestock/hemigrammus-bleheri.jpg",
+      "match": "specific",
+      "subject": "Rummy-nose tetra (Hemigrammus bleheri)"
+    },
+    "Broadtail Oranda": {
+      "file": "livestock/goldfish-oranda.jpg",
+      "match": "specific",
+      "subject": "Oranda goldfish (Carassius auratus)"
+    },
+    "Brokopondo": {
+      "file": "livestock/cichla.jpg",
+      "match": "specific",
+      "subject": "Peacock bass (Cichla)"
+    },
+    "Bronze Cory XL": {
+      "file": "livestock/corydoras-aeneus.jpg",
+      "match": "specific",
+      "subject": "Bronze corydoras (Corydoras aeneus)"
+    },
+    "Bucktooth Tetra": {
+      "file": "categories/fish-tetra.jpg",
+      "match": "category",
+      "subject": "Tetras (representative)"
+    },
+    "Bumblebee catfish": {
+      "file": "categories/fish-catfish.jpg",
+      "match": "category",
+      "subject": "Catfish (representative)"
+    },
+    "Canary Golden Oscar": {
+      "file": "livestock/astronotus-ocellatus.jpg",
+      "match": "specific",
+      "subject": "Oscar (Astronotus ocellatus)"
+    },
+    "Channa Alb. Striata": {
+      "file": "livestock/channa-striata.jpg",
+      "match": "specific",
+      "subject": "Striped snakehead (Channa striata)"
+    },
+    "Channa Butternite": {
+      "file": "categories/fish-snakehead.jpg",
+      "match": "category",
+      "subject": "Snakehead (representative)"
+    },
+    "Channa Limbata Granite": {
+      "file": "livestock/channa-limbata.jpg",
+      "match": "specific",
+      "subject": "Channa limbata"
+    },
+    "Channa Red Barito": {
+      "file": "categories/fish-snakehead.jpg",
+      "match": "category",
+      "subject": "Snakehead (representative)"
+    },
+    "Channa red sentarum": {
+      "file": "categories/fish-snakehead.jpg",
+      "match": "category",
+      "subject": "Snakehead (representative)"
+    },
+    "Channa Red Sentarum": {
+      "file": "categories/fish-snakehead.jpg",
+      "match": "category",
+      "subject": "Snakehead (representative)"
+    },
+    "Channa Stewarti": {
+      "file": "categories/fish-snakehead.jpg",
+      "match": "category",
+      "subject": "Snakehead (representative)"
+    },
+    "Cheetah molly": {
+      "file": "livestock/molly.jpg",
+      "match": "specific",
+      "subject": "Molly (Poecilia)"
+    },
+    "Cherry Spot Rasbora": {
+      "file": "categories/fish-barb.jpg",
+      "match": "category",
+      "subject": "Barb (representative)"
+    },
+    "Chilli Red Fullmask": {
+      "file": "categories/fish-cichlid.jpg",
+      "match": "category",
+      "subject": "Cichlid (representative)"
+    },
+    "Classic RTG": {
+      "file": "livestock/scleropages-formosus-golden.jpg",
+      "match": "specific",
+      "subject": "Asian arowana, golden form (Scleropages formosus)"
+    },
+    "Congo Tetra": {
+      "file": "livestock/phenacogrammus-interruptus.jpg",
+      "match": "specific",
+      "subject": "Congo tetra (Phenacogrammus interruptus)"
+    },
+    "Congo Tetra M/F": {
+      "file": "livestock/phenacogrammus-interruptus.jpg",
+      "match": "specific",
+      "subject": "Congo tetra (Phenacogrammus interruptus)"
+    },
+    "Crowntail": {
+      "file": "livestock/betta-crowntail.jpg",
+      "match": "specific",
+      "subject": "Siamese fighting fish (Betta splendens)"
+    },
+    "Dumbo Ear": {
+      "file": "livestock/betta-dumbo.jpg",
+      "match": "specific",
+      "subject": "Siamese fighting fish (Betta splendens)"
+    },
+    "Dwarf rainbow": {
+      "file": "categories/fish-tropical.jpg",
+      "match": "category",
+      "subject": "Freshwater aquarium fish (representative)"
+    },
+    "Elec. Blue Balloon Ram": {
+      "file": "livestock/mikrogeophagus-ramirezi.jpg",
+      "match": "specific",
+      "subject": "Ram cichlid (Mikrogeophagus ramirezi)"
+    },
+    "Electric Blue Ram": {
+      "file": "livestock/mikrogeophagus-ramirezi.jpg",
+      "match": "specific",
+      "subject": "Ram cichlid (Mikrogeophagus ramirezi)"
+    },
+    "Endlicherie": {
+      "file": "livestock/polypterus-endlicheri.jpg",
+      "match": "specific",
+      "subject": "Saddled bichir (Polypterus endlicheri)"
+    },
+    "Fahaka puffer": {
+      "file": "livestock/tetraodon-lineatus.jpg",
+      "match": "specific",
+      "subject": "Fahaka puffer (Tetraodon lineatus)"
+    },
+    "Feather Fin": {
+      "file": "livestock/synodontis-eupterus.jpg",
+      "match": "specific",
+      "subject": "Featherfin squeaker (Synodontis eupterus)"
+    },
+    "Featherfin Catfish": {
+      "file": "livestock/synodontis-eupterus.jpg",
+      "match": "specific",
+      "subject": "Featherfin squeaker (Synodontis eupterus)"
+    },
+    "Flamingo Guppy": {
+      "file": "livestock/guppy.jpg",
+      "match": "specific",
+      "subject": "Guppy (Poecilia reticulata)"
+    },
+    "Florida gar": {
+      "file": "categories/fish-tropical.jpg",
+      "match": "category",
+      "subject": "Freshwater aquarium fish (representative)"
+    },
+    "Flowerhorn Grade A": {
+      "file": "livestock/flowerhorn.jpg",
+      "match": "specific",
+      "subject": "Flowerhorn cichlid (hybrid)"
+    },
+    "Frontosa": {
+      "file": "livestock/cyphotilapia-frontosa.jpg",
+      "match": "specific",
+      "subject": "Frontosa (Cyphotilapia frontosa)"
+    },
+    "Garra rufa": {
+      "file": "livestock/garra-rufa.jpg",
+      "match": "specific",
+      "subject": "Garra rufa"
+    },
+    "Giant gourami": {
+      "file": "livestock/osphronemus-goramy.jpg",
+      "match": "specific",
+      "subject": "Giant gourami (Osphronemus goramy)"
+    },
+    "Glow Tetra Mix": {
+      "file": "livestock/glofish-tetra.jpg",
+      "match": "specific",
+      "subject": "Black tetra, coloured form (Gymnocorymbus ternetzi)"
+    },
+    "Glow Tetra XL Mix Color": {
+      "file": "livestock/glofish-tetra.jpg",
+      "match": "specific",
+      "subject": "Black tetra, coloured form (Gymnocorymbus ternetzi)"
+    },
+    "Gold Diamond Ray": {
+      "file": "livestock/potamotrygon.jpg",
+      "match": "specific",
+      "subject": "River stingray (Potamotrygon)"
+    },
+    "Gold dust": {
+      "file": "categories/fish-livebearer.jpg",
+      "match": "category",
+      "subject": "Livebearers (representative)"
+    },
+    "Golden belly barb": {
+      "file": "categories/fish-barb.jpg",
+      "match": "category",
+      "subject": "Barb (representative)"
+    },
+    "Golden Belly barb": {
+      "file": "categories/fish-barb.jpg",
+      "match": "category",
+      "subject": "Barb (representative)"
+    },
+    "Golden Checkered": {
+      "file": "livestock/symphysodon.jpg",
+      "match": "specific",
+      "subject": "Discus (Symphysodon), cultivated strain"
+    },
+    "Golden Lemon": {
+      "file": "categories/fish-tropical.jpg",
+      "match": "category",
+      "subject": "Freshwater aquarium fish (representative)"
+    },
+    "Golden Panda": {
+      "file": "livestock/symphysodon.jpg",
+      "match": "specific",
+      "subject": "Discus (Symphysodon), cultivated strain"
+    },
+    "Golden Pigeon": {
+      "file": "livestock/symphysodon.jpg",
+      "match": "specific",
+      "subject": "Discus (Symphysodon), cultivated strain"
+    },
+    "Golden Tinfoil": {
+      "file": "livestock/barbonymus-schwanenfeldii.jpg",
+      "match": "specific",
+      "subject": "Tinfoil barb (Barbonymus schwanenfeldii)"
+    },
+    "Goonch Catfish": {
+      "file": "categories/fish-catfish.jpg",
+      "match": "category",
+      "subject": "Catfish (representative)"
+    },
+    "Granulosus": {
+      "file": "categories/fish-catfish.jpg",
+      "match": "category",
+      "subject": "Catfish (representative)"
+    },
+    "Green Arowana": {
+      "file": "livestock/scleropages-formosus-green.jpg",
+      "match": "specific",
+      "subject": "Asian arowana, green form (Scleropages formosus)"
+    },
+    "Green danio": {
+      "file": "categories/fish-barb.jpg",
+      "match": "category",
+      "subject": "Barb (representative)"
+    },
+    "Green Glow Tetra": {
+      "file": "livestock/glofish-tetra.jpg",
+      "match": "specific",
+      "subject": "Black tetra, coloured form (Gymnocorymbus ternetzi)"
+    },
+    "Green terror": {
+      "file": "livestock/andinoacara-rivulatus.jpg",
+      "match": "specific",
+      "subject": "Green terror (Andinoacara rivulatus)"
+    },
+    "Green Terror": {
+      "file": "livestock/andinoacara-rivulatus.jpg",
+      "match": "specific",
+      "subject": "Green terror (Andinoacara rivulatus)"
+    },
+    "Green Tiger Barb": {
+      "file": "livestock/puntigrus-tetrazona-green.jpg",
+      "match": "specific",
+      "subject": "Tiger barb, green form (Puntigrus tetrazona)"
+    },
+    "Halfmoon": {
+      "file": "livestock/betta-halfmoon.jpg",
+      "match": "specific",
+      "subject": "Halfmoon betta (Betta splendens)"
+    },
+    "Hammerhead": {
+      "file": "categories/fish-tropical.jpg",
+      "match": "category",
+      "subject": "Freshwater aquarium fish (representative)"
+    },
+    "Hbrtg": {
+      "file": "livestock/scleropages-formosus-golden.jpg",
+      "match": "specific",
+      "subject": "Asian arowana, golden form (Scleropages formosus)"
+    },
+    "Hi-fin hammerhead": {
+      "file": "categories/fish-tropical.jpg",
+      "match": "category",
+      "subject": "Freshwater aquarium fish (representative)"
+    },
+    "Hifin Hammerhead": {
+      "file": "categories/fish-tropical.jpg",
+      "match": "category",
+      "subject": "Freshwater aquarium fish (representative)"
+    },
+    "Honey dwarf gourami": {
+      "file": "livestock/trichogaster-chuna.jpg",
+      "match": "specific",
+      "subject": "Honey gourami (Trichogaster chuna)"
+    },
+    "Humphead Glass Catfish XL": {
+      "file": "categories/fish-catfish.jpg",
+      "match": "category",
+      "subject": "Catfish (representative)"
+    },
+    "Intermedia": {
+      "file": "livestock/cichla.jpg",
+      "match": "specific",
+      "subject": "Peacock bass (Cichla)"
+    },
+    "Julii Cory": {
+      "file": "livestock/corydoras-julii.jpg",
+      "match": "specific",
+      "subject": "Julii corydoras (Corydoras julii)"
+    },
+    "Julii Cory XL": {
+      "file": "livestock/corydoras-julii.jpg",
+      "match": "specific",
+      "subject": "Julii corydoras (Corydoras julii)"
+    },
+    "Juruense Catfish": {
+      "file": "categories/fish-catfish.jpg",
+      "match": "category",
+      "subject": "Catfish (representative)"
+    },
+    "Kelberi pbass": {
+      "file": "livestock/cichla.jpg",
+      "match": "specific",
+      "subject": "Peacock bass (Cichla)"
+    },
+    "Knife fish": {
+      "file": "livestock/chitala-ornata.jpg",
+      "match": "specific",
+      "subject": "Clown knifefish (Chitala ornata)"
+    },
+    "Kohaku Swordtail": {
+      "file": "livestock/xiphophorus-hellerii.jpg",
+      "match": "specific",
+      "subject": "Swordtail (Xiphophorus hellerii)"
+    },
+    "Koi platinum Dumbo Guppy": {
+      "file": "livestock/guppy.jpg",
+      "match": "specific",
+      "subject": "Guppy (Poecilia reticulata)"
+    },
+    "L190": {
+      "file": "livestock/panaque-nigrolineatus.jpg",
+      "match": "specific",
+      "subject": "Royal pleco L190 (Panaque nigrolineatus)"
+    },
+    "L239": {
+      "file": "categories/fish-pleco.jpg",
+      "match": "category",
+      "subject": "Pleco (representative)"
+    },
+    "L27B": {
+      "file": "categories/fish-pleco.jpg",
+      "match": "category",
+      "subject": "Pleco (representative)"
+    },
+    "L66": {
+      "file": "categories/fish-pleco.jpg",
+      "match": "category",
+      "subject": "Pleco (representative)"
+    },
+    "Lemon Mix": {
+      "file": "categories/fish-tropical.jpg",
+      "match": "category",
+      "subject": "Freshwater aquarium fish (representative)"
+    },
+    "Leopard Oscar": {
+      "file": "livestock/astronotus-ocellatus.jpg",
+      "match": "specific",
+      "subject": "Oscar (Astronotus ocellatus)"
+    },
+    "Longfin Serpae L": {
+      "file": "livestock/hyphessobrycon-eques.jpg",
+      "match": "specific",
+      "subject": "Serpae tetra (Hyphessobrycon eques)"
+    },
+    "Longfin Stabilo Danio L": {
+      "file": "categories/fish-barb.jpg",
+      "match": "category",
+      "subject": "Barb (representative)"
+    },
+    "Longfin Tiger Oscar": {
+      "file": "livestock/astronotus-ocellatus.jpg",
+      "match": "specific",
+      "subject": "Oscar (Astronotus ocellatus)"
+    },
+    "Longnose gar": {
+      "file": "livestock/lepisosteus-osseus.jpg",
+      "match": "specific",
+      "subject": "Longnose gar (Lepisosteus osseus)"
+    },
+    "Longnose Gar": {
+      "file": "livestock/lepisosteus-osseus.jpg",
+      "match": "specific",
+      "subject": "Longnose gar (Lepisosteus osseus)"
+    },
+    "Malaysian XB": {
+      "file": "livestock/scleropages-formosus-golden.jpg",
+      "match": "specific",
+      "subject": "Asian arowana, golden form (Scleropages formosus)"
+    },
+    "Marble Angel M": {
+      "file": "livestock/pterophyllum-scalare.jpg",
+      "match": "specific",
+      "subject": "Angelfish (Pterophyllum scalare)"
+    },
+    "Marble Balloon Molly": {
+      "file": "livestock/molly-balloon.jpg",
+      "match": "specific",
+      "subject": "Balloon molly (Poecilia)"
+    },
+    "Marble molly": {
+      "file": "livestock/molly.jpg",
+      "match": "specific",
+      "subject": "Molly (Poecilia)"
+    },
+    "Marble Molly": {
+      "file": "livestock/molly.jpg",
+      "match": "specific",
+      "subject": "Molly (Poecilia)"
+    },
+    "Marble peacock": {
+      "file": "livestock/aulonocara.jpg",
+      "match": "specific",
+      "subject": "Peacock cichlid (Aulonocara)"
+    },
+    "Mayan Koi": {
+      "file": "categories/fish-tropical.jpg",
+      "match": "category",
+      "subject": "Freshwater aquarium fish (representative)"
+    },
+    "Monoculus": {
+      "file": "livestock/cichla.jpg",
+      "match": "specific",
+      "subject": "Peacock bass (Cichla)"
+    },
+    "Motoro Stingray": {
+      "file": "livestock/potamotrygon-motoro.jpg",
+      "match": "specific",
+      "subject": "Ocellate river stingray (Potamotrygon motoro)"
+    },
+    "Neon Pink Tiger barb": {
+      "file": "livestock/puntigrus-tetrazona.jpg",
+      "match": "specific",
+      "subject": "Tiger barb (Puntigrus tetrazona)"
+    },
+    "Norman Lampeye": {
+      "file": "livestock/poropanchax-normani.jpg",
+      "match": "specific",
+      "subject": "Norman's lampeye (Poropanchax normani)"
+    },
+    "Orange balloon": {
+      "file": "livestock/molly-balloon.jpg",
+      "match": "specific",
+      "subject": "Balloon molly (Poecilia)"
+    },
+    "Orange Balloon Molly": {
+      "file": "livestock/molly-balloon.jpg",
+      "match": "specific",
+      "subject": "Balloon molly (Poecilia)"
+    },
+    "Orange Danio": {
+      "file": "categories/fish-barb.jpg",
+      "match": "category",
+      "subject": "Barb (representative)"
+    },
+    "Orange Venezuela cory": {
+      "file": "categories/fish-catfish.jpg",
+      "match": "category",
+      "subject": "Catfish (representative)"
+    },
+    "Orinoco": {
+      "file": "livestock/cichla-orinocensis.jpg",
+      "match": "specific",
+      "subject": "Cichla orinocensis"
+    },
+    "Ornatipinnis": {
+      "file": "livestock/polypterus-ornatipinnis.jpg",
+      "match": "specific",
+      "subject": "Ornate bichir (Polypterus ornatipinnis)"
+    },
+    "Palmas Congicus": {
+      "file": "categories/fish-bichir.jpg",
+      "match": "category",
+      "subject": "Bichir (representative)"
+    },
+    "Peacock Mix": {
+      "file": "livestock/aulonocara.jpg",
+      "match": "specific",
+      "subject": "Peacock cichlid (Aulonocara)"
+    },
+    "Peppered Cory": {
+      "file": "livestock/corydoras-paleatus.jpg",
+      "match": "specific",
+      "subject": "Peppered corydoras (Corydoras paleatus)"
+    },
+    "Phantom RTC": {
+      "file": "livestock/phractocephalus-hemioliopterus.jpg",
+      "match": "specific",
+      "subject": "Redtail catfish (Phractocephalus hemioliopterus)"
+    },
+    "Phoenix Barb": {
+      "file": "categories/fish-barb.jpg",
+      "match": "category",
+      "subject": "Barb (representative)"
+    },
+    "Pineapple Molly": {
+      "file": "livestock/molly.jpg",
+      "match": "specific",
+      "subject": "Molly (Poecilia)"
+    },
+    "Pingpong Grade A": {
+      "file": "livestock/goldfish-pearlscale.jpg",
+      "match": "specific",
+      "subject": "Pearlscale (ping pong) goldfish (Carassius auratus)"
+    },
+    "Ping Pong Grade A": {
+      "file": "livestock/goldfish-pearlscale.jpg",
+      "match": "specific",
+      "subject": "Pearlscale (ping pong) goldfish (Carassius auratus)"
+    },
+    "Ping Pong Grade A L": {
+      "file": "livestock/goldfish-pearlscale.jpg",
+      "match": "specific",
+      "subject": "Pearlscale (ping pong) goldfish (Carassius auratus)"
+    },
+    "Pink Danio": {
+      "file": "categories/fish-barb.jpg",
+      "match": "category",
+      "subject": "Barb (representative)"
+    },
+    "Piraiba Catfish": {
+      "file": "categories/fish-catfish.jpg",
+      "match": "category",
+      "subject": "Catfish (representative)"
+    },
+    "Plat. Alligator Gar AB": {
+      "file": "livestock/atractosteus-spatula.jpg",
+      "match": "specific",
+      "subject": "Alligator gar (Atractosteus spatula)"
+    },
+    "Platinum Dumbo Guppy": {
+      "file": "livestock/guppy.jpg",
+      "match": "specific",
+      "subject": "Guppy (Poecilia reticulata)"
+    },
+    "Platinum molly": {
+      "file": "livestock/molly.jpg",
+      "match": "specific",
+      "subject": "Molly (Poecilia)"
+    },
+    "Platinum tinfoil": {
+      "file": "livestock/barbonymus-schwanenfeldii.jpg",
+      "match": "specific",
+      "subject": "Tinfoil barb (Barbonymus schwanenfeldii)"
+    },
+    "Platinum Tinfoil": {
+      "file": "livestock/barbonymus-schwanenfeldii.jpg",
+      "match": "specific",
+      "subject": "Tinfoil barb (Barbonymus schwanenfeldii)"
+    },
+    "Plat. Koi Longfin": {
+      "file": "categories/fish-tropical.jpg",
+      "match": "category",
+      "subject": "Freshwater aquarium fish (representative)"
+    },
+    "Premium XB": {
+      "file": "livestock/scleropages-formosus-golden.jpg",
+      "match": "specific",
+      "subject": "Asian arowana, golden form (Scleropages formosus)"
+    },
+    "Rainbow Shark": {
+      "file": "livestock/epalzeorhynchos-frenatum.jpg",
+      "match": "specific",
+      "subject": "Rainbow shark (Epalzeorhynchos frenatum)"
+    },
+    "Rasbora espei": {
+      "file": "livestock/trigonostigma-espei.jpg",
+      "match": "specific",
+      "subject": "Lambchop rasbora (Trigonostigma espei)"
+    },
+    "Red cap": {
+      "file": "livestock/goldfish-red-cap.jpg",
+      "match": "specific",
+      "subject": "Red cap oranda goldfish (Carassius auratus)"
+    },
+    "Red Cap": {
+      "file": "livestock/goldfish-red-cap.jpg",
+      "match": "specific",
+      "subject": "Red cap oranda goldfish (Carassius auratus)"
+    },
+    "Red Checkered": {
+      "file": "livestock/symphysodon.jpg",
+      "match": "specific",
+      "subject": "Discus (Symphysodon), cultivated strain"
+    },
+    "Red Cross": {
+      "file": "categories/fish-tropical.jpg",
+      "match": "category",
+      "subject": "Freshwater aquarium fish (representative)"
+    },
+    "Red Darmo": {
+      "file": "categories/fish-cichlid.jpg",
+      "match": "category",
+      "subject": "Cichlid (representative)"
+    },
+    "Red Dwarf Gourami": {
+      "file": "livestock/trichogaster-lalius.jpg",
+      "match": "specific",
+      "subject": "Dwarf gourami (Trichogaster lalius)"
+    },
+    "Red Glow Tetra": {
+      "file": "livestock/glofish-tetra.jpg",
+      "match": "specific",
+      "subject": "Black tetra, coloured form (Gymnocorymbus ternetzi)"
+    },
+    "RED LUCY": {
+      "file": "categories/fish-livebearer.jpg",
+      "match": "category",
+      "subject": "Livebearers (representative)"
+    },
+    "Red Marlboro": {
+      "file": "livestock/symphysodon.jpg",
+      "match": "specific",
+      "subject": "Discus (Symphysodon), cultivated strain"
+    },
+    "Red Melon": {
+      "file": "livestock/symphysodon.jpg",
+      "match": "specific",
+      "subject": "Discus (Symphysodon), cultivated strain"
+    },
+    "Red oranda": {
+      "file": "livestock/goldfish-oranda.jpg",
+      "match": "specific",
+      "subject": "Oranda goldfish (Carassius auratus)"
+    },
+    "Red Oranda": {
+      "file": "livestock/goldfish-oranda.jpg",
+      "match": "specific",
+      "subject": "Oranda goldfish (Carassius auratus)"
+    },
+    "Red Oscar": {
+      "file": "livestock/astronotus-ocellatus.jpg",
+      "match": "specific",
+      "subject": "Oscar (Astronotus ocellatus)"
+    },
+    "Red Panda": {
+      "file": "livestock/symphysodon.jpg",
+      "match": "specific",
+      "subject": "Discus (Symphysodon), cultivated strain"
+    },
+    "Red Peacock": {
+      "file": "livestock/aulonocara.jpg",
+      "match": "specific",
+      "subject": "Peacock cichlid (Aulonocara)"
+    },
+    "Red Pike": {
+      "file": "categories/fish-tropical.jpg",
+      "match": "category",
+      "subject": "Freshwater aquarium fish (representative)"
+    },
+    "Red/pink tiger barb": {
+      "file": "livestock/puntigrus-tetrazona.jpg",
+      "match": "specific",
+      "subject": "Tiger barb (Puntigrus tetrazona)"
+    },
+    "Red platty Balloon": {
+      "file": "livestock/xiphophorus-maculatus.jpg",
+      "match": "specific",
+      "subject": "Platy (Xiphophorus maculatus)"
+    },
+    "Red rainbow": {
+      "file": "livestock/glossolepis-incisus.jpg",
+      "match": "specific",
+      "subject": "Red rainbowfish (Glossolepis incisus)"
+    },
+    "Red Rainbow": {
+      "file": "livestock/glossolepis-incisus.jpg",
+      "match": "specific",
+      "subject": "Red rainbowfish (Glossolepis incisus)"
+    },
+    "Red rose Guppy": {
+      "file": "livestock/guppy.jpg",
+      "match": "specific",
+      "subject": "Guppy (Poecilia reticulata)"
+    },
+    "Red Shoulder": {
+      "file": "categories/fish-cichlid.jpg",
+      "match": "category",
+      "subject": "Cichlid (representative)"
+    },
+    "Red snakehead": {
+      "file": "livestock/channa-micropeltes.jpg",
+      "match": "specific",
+      "subject": "Giant snakehead (Channa micropeltes)"
+    },
+    "Red Snakehead": {
+      "file": "livestock/channa-micropeltes.jpg",
+      "match": "specific",
+      "subject": "Giant snakehead (Channa micropeltes)"
+    },
+    "Red Snakeskin": {
+      "file": "categories/fish-snakehead.jpg",
+      "match": "category",
+      "subject": "Snakehead (representative)"
+    },
+    "Redtail catfish": {
+      "file": "livestock/phractocephalus-hemioliopterus.jpg",
+      "match": "specific",
+      "subject": "Redtail catfish (Phractocephalus hemioliopterus)"
+    },
+    "Redtail Giant Gourami": {
+      "file": "livestock/osphronemus-goramy.jpg",
+      "match": "specific",
+      "subject": "Giant gourami (Osphronemus goramy)"
+    },
+    "Red Tiger": {
+      "file": "categories/fish-tropical.jpg",
+      "match": "category",
+      "subject": "Freshwater aquarium fish (representative)"
+    },
+    "Red Tiger parrot": {
+      "file": "livestock/blood-parrot.jpg",
+      "match": "specific",
+      "subject": "Blood parrot cichlid (hybrid)"
+    },
+    "Red Turquoise": {
+      "file": "livestock/symphysodon.jpg",
+      "match": "specific",
+      "subject": "Discus (Symphysodon), cultivated strain"
+    },
+    "Red Valentine": {
+      "file": "livestock/symphysodon.jpg",
+      "match": "specific",
+      "subject": "Discus (Symphysodon), cultivated strain"
+    },
+    "Red/White Mammon": {
+      "file": "categories/fish-tropical.jpg",
+      "match": "category",
+      "subject": "Freshwater aquarium fish (representative)"
+    },
+    "Red Zebra parrot": {
+      "file": "livestock/blood-parrot.jpg",
+      "match": "specific",
+      "subject": "Blood parrot cichlid (hybrid)"
+    },
+    "RFT": {
+      "file": "categories/fish-tropical.jpg",
+      "match": "category",
+      "subject": "Freshwater aquarium fish (representative)"
+    },
+    "Ripsaw": {
+      "file": "livestock/oxydoras-niger.jpg",
+      "match": "specific",
+      "subject": "Ripsaw catfish (Oxydoras niger)"
+    },
+    "Rose Red": {
+      "file": "categories/fish-tropical.jpg",
+      "match": "category",
+      "subject": "Freshwater aquarium fish (representative)"
+    },
+    "Rosy barb": {
+      "file": "livestock/pethia-conchonius.jpg",
+      "match": "specific",
+      "subject": "Rosy barb (Pethia conchonius)"
+    },
+    "RTC": {
+      "file": "livestock/phractocephalus-hemioliopterus.jpg",
+      "match": "specific",
+      "subject": "Redtail catfish (Phractocephalus hemioliopterus)"
+    },
+    "R/w Oranda": {
+      "file": "livestock/goldfish-oranda.jpg",
+      "match": "specific",
+      "subject": "Oranda goldfish (Carassius auratus)"
+    },
+    "R/w Ranchu": {
+      "file": "livestock/goldfish-ranchu.jpg",
+      "match": "specific",
+      "subject": "Ranchu goldfish (Carassius auratus)"
+    },
+    "SAE L": {
+      "file": "livestock/crossocheilus-oblongus.jpg",
+      "match": "specific",
+      "subject": "Siamese algae eater (Crossocheilus oblongus)"
+    },
+    "Santa Parrot": {
+      "file": "livestock/blood-parrot.jpg",
+      "match": "specific",
+      "subject": "Blood parrot cichlid (hybrid)"
+    },
+    "SB Alb. Tiger Nemo": {
+      "file": "categories/fish-tropical.jpg",
+      "match": "category",
+      "subject": "Freshwater aquarium fish (representative)"
+    },
+    "SB alb tinfoil": {
+      "file": "livestock/barbonymus-schwanenfeldii-albino.jpg",
+      "match": "specific",
+      "subject": "Tinfoil barb, albino form (Barbonymus schwanenfeldii)"
+    },
+    "SB Alb. Tinfoil": {
+      "file": "livestock/barbonymus-schwanenfeldii-albino.jpg",
+      "match": "specific",
+      "subject": "Tinfoil barb, albino form (Barbonymus schwanenfeldii)"
+    },
+    "SB Balloon koi": {
+      "file": "categories/fish-tropical.jpg",
+      "match": "category",
+      "subject": "Freshwater aquarium fish (representative)"
+    },
+    "SB Balloon Mayan koi": {
+      "file": "categories/fish-tropical.jpg",
+      "match": "category",
+      "subject": "Freshwater aquarium fish (representative)"
+    },
+    "SB Coin Tiger": {
+      "file": "livestock/astronotus-ocellatus.jpg",
+      "match": "specific",
+      "subject": "Oscar (Astronotus ocellatus)"
+    },
+    "SB COIN Tiger Oscar": {
+      "file": "livestock/astronotus-ocellatus.jpg",
+      "match": "specific",
+      "subject": "Oscar (Astronotus ocellatus)"
+    },
+    "SB Lfin Orange": {
+      "file": "categories/fish-tropical.jpg",
+      "match": "category",
+      "subject": "Freshwater aquarium fish (representative)"
+    },
+    "SB Lfin Yellow koi": {
+      "file": "categories/fish-tropical.jpg",
+      "match": "category",
+      "subject": "Freshwater aquarium fish (representative)"
+    },
+    "SB Longfin Orange koi": {
+      "file": "categories/fish-tropical.jpg",
+      "match": "category",
+      "subject": "Freshwater aquarium fish (representative)"
+    },
+    "SB Platinum koi": {
+      "file": "categories/fish-tropical.jpg",
+      "match": "category",
+      "subject": "Freshwater aquarium fish (representative)"
+    },
+    "SB Platinumkoi LFin": {
+      "file": "categories/fish-tropical.jpg",
+      "match": "category",
+      "subject": "Freshwater aquarium fish (representative)"
+    },
+    "SB Platinum Lfin koi": {
+      "file": "categories/fish-tropical.jpg",
+      "match": "category",
+      "subject": "Freshwater aquarium fish (representative)"
+    },
+    "SB Plat koi Lfin": {
+      "file": "categories/fish-tropical.jpg",
+      "match": "category",
+      "subject": "Freshwater aquarium fish (representative)"
+    },
+    "SB Tiger Nemo": {
+      "file": "categories/fish-tropical.jpg",
+      "match": "category",
+      "subject": "Freshwater aquarium fish (representative)"
+    },
+    "Serpae L": {
+      "file": "livestock/hyphessobrycon-eques.jpg",
+      "match": "specific",
+      "subject": "Serpae tetra (Hyphessobrycon eques)"
+    },
+    "Shbrtg": {
+      "file": "livestock/scleropages-formosus-golden.jpg",
+      "match": "specific",
+      "subject": "Asian arowana, golden form (Scleropages formosus)"
+    },
+    "Short Tail Ryukin": {
+      "file": "livestock/goldfish-ryukin.jpg",
+      "match": "specific",
+      "subject": "Ryukin goldfish (Carassius auratus)"
+    },
+    "Silver arowana": {
+      "file": "livestock/osteoglossum-bicirrhosum.jpg",
+      "match": "specific",
+      "subject": "Silver arowana (Osteoglossum bicirrhosum)"
+    },
+    "Silver Arowana": {
+      "file": "livestock/osteoglossum-bicirrhosum.jpg",
+      "match": "specific",
+      "subject": "Silver arowana (Osteoglossum bicirrhosum)"
+    },
+    "Silver Balloon Molly": {
+      "file": "livestock/molly-balloon.jpg",
+      "match": "specific",
+      "subject": "Balloon molly (Poecilia)"
+    },
+    "Silver Dollar": {
+      "file": "livestock/metynnis.jpg",
+      "match": "specific",
+      "subject": "Silver dollar (Metynnis)"
+    },
+    "Silver molly": {
+      "file": "livestock/molly.jpg",
+      "match": "specific",
+      "subject": "Molly (Poecilia)"
+    },
+    "Snow white": {
+      "file": "livestock/symphysodon.jpg",
+      "match": "specific",
+      "subject": "Discus (Symphysodon), cultivated strain"
+    },
+    "Special alb. Tiger": {
+      "file": "livestock/astronotus-ocellatus-albino.jpg",
+      "match": "specific",
+      "subject": "Oscar, albino form (Astronotus ocellatus)"
+    },
+    "Spotted Gar": {
+      "file": "livestock/lepisosteus-oculatus.jpg",
+      "match": "specific",
+      "subject": "Spotted gar (Lepisosteus oculatus)"
+    },
+    "Spotted Kelberi": {
+      "file": "livestock/cichla.jpg",
+      "match": "specific",
+      "subject": "Peacock bass (Cichla)"
+    },
+    "Spotted Puffer": {
+      "file": "livestock/dichotomyctere-nigroviridis.jpg",
+      "match": "specific",
+      "subject": "Green spotted puffer (Dichotomyctere nigroviridis)"
+    },
+    "SR Metallic": {
+      "file": "categories/fish-tropical.jpg",
+      "match": "category",
+      "subject": "Freshwater aquarium fish (representative)"
+    },
+    "SR severum": {
+      "file": "livestock/heros-severus.jpg",
+      "match": "specific",
+      "subject": "Severum (Heros)"
+    },
+    "Striped silver dollar": {
+      "file": "categories/fish-tetra.jpg",
+      "match": "category",
+      "subject": "Tetras (representative)"
+    },
+    "Striped Silver Dollar": {
+      "file": "categories/fish-tetra.jpg",
+      "match": "category",
+      "subject": "Tetras (representative)"
+    },
+    "ST Ryukin Assorted": {
+      "file": "livestock/goldfish-ryukin.jpg",
+      "match": "specific",
+      "subject": "Ryukin goldfish (Carassius auratus)"
+    },
+    "Sumatra 3x3 B": {
+      "file": "categories/fish-tropical.jpg",
+      "match": "category",
+      "subject": "Freshwater aquarium fish (representative)"
+    },
+    "Sumatra 4x4 AA": {
+      "file": "categories/fish-tropical.jpg",
+      "match": "category",
+      "subject": "Freshwater aquarium fish (representative)"
+    },
+    "Sumatra 4x4 B": {
+      "file": "categories/fish-tropical.jpg",
+      "match": "category",
+      "subject": "Freshwater aquarium fish (representative)"
+    },
+    "Sumatra 4x4 Grade AA": {
+      "file": "categories/fish-tropical.jpg",
+      "match": "category",
+      "subject": "Freshwater aquarium fish (representative)"
+    },
+    "Super Red": {
+      "file": "livestock/scleropages-formosus-red.jpg",
+      "match": "specific",
+      "subject": "Asian arowana, red form (Scleropages formosus)"
+    },
+    "Super red Oscar": {
+      "file": "livestock/astronotus-ocellatus.jpg",
+      "match": "specific",
+      "subject": "Oscar (Astronotus ocellatus)"
+    },
+    "Tiger Oscar": {
+      "file": "livestock/astronotus-ocellatus.jpg",
+      "match": "specific",
+      "subject": "Oscar (Astronotus ocellatus)"
+    },
+    "Tigrinus": {
+      "file": "categories/fish-catfish.jpg",
+      "match": "category",
+      "subject": "Catfish (representative)"
+    },
+    "Tricolor Broadtail": {
+      "file": "categories/fish-goldfish.jpg",
+      "match": "category",
+      "subject": "Fancy goldfish (representative)"
+    },
+    "Twinbarb tinfoil": {
+      "file": "livestock/barbonymus-schwanenfeldii.jpg",
+      "match": "specific",
+      "subject": "Tinfoil barb (Barbonymus schwanenfeldii)"
+    },
+    "White Mammon": {
+      "file": "categories/fish-tropical.jpg",
+      "match": "category",
+      "subject": "Freshwater aquarium fish (representative)"
+    },
+    "Yellow Balloon Molly": {
+      "file": "livestock/molly-balloon.jpg",
+      "match": "specific",
+      "subject": "Balloon molly (Poecilia)"
+    },
+    "Yellow congo": {
+      "file": "categories/fish-tetra.jpg",
+      "match": "category",
+      "subject": "Tetras (representative)"
+    },
+    "Yellow Congo": {
+      "file": "categories/fish-tetra.jpg",
+      "match": "category",
+      "subject": "Tetras (representative)"
+    },
+    "Yellow Danio": {
+      "file": "categories/fish-barb.jpg",
+      "match": "category",
+      "subject": "Barb (representative)"
+    },
+    "Yellow flagtail": {
+      "file": "categories/fish-tetra.jpg",
+      "match": "category",
+      "subject": "Tetras (representative)"
+    },
+    "Yellow Flagtail": {
+      "file": "categories/fish-tetra.jpg",
+      "match": "category",
+      "subject": "Tetras (representative)"
+    },
+    "Yellow Marlboro": {
+      "file": "livestock/symphysodon.jpg",
+      "match": "specific",
+      "subject": "Discus (Symphysodon), cultivated strain"
+    },
+    "Yellow Tiger Parrot": {
+      "file": "livestock/blood-parrot.jpg",
+      "match": "specific",
+      "subject": "Blood parrot cichlid (hybrid)"
+    },
+    "Yellow Zebra parrot": {
+      "file": "livestock/blood-parrot.jpg",
+      "match": "specific",
+      "subject": "Blood parrot cichlid (hybrid)"
+    },
+    "Zebra Featherfin": {
+      "file": "categories/fish-catfish.jpg",
+      "match": "category",
+      "subject": "Catfish (representative)"
+    }
+  }
+}

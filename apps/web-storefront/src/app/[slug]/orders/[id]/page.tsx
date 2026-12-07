@@ -77,7 +77,7 @@ function Order() {
         to see this order.
       </p>
     );
-  if (order.isLoading || order.isError)
+  if (order.isPending || order.isError)
     return (
       <div className="mx-auto max-w-3xl px-4 py-10 sm:px-6">
         {order.isError ? <Alert>{errorMessage(order.error)}</Alert> : <Loading />}

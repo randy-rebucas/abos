@@ -4,7 +4,7 @@ import { type StoreItemDetail, wholesaleUnitPrice } from '@abos/contracts';
 import { useQuery } from '@tanstack/react-query';
 import { Fish, Minus, Package, Plus, ShieldCheck, Store, Truck } from 'lucide-react';
 import Link from 'next/link';
-import { useParams } from 'next/navigation';
+import { notFound, useParams } from 'next/navigation';
 import { type ReactNode, useState } from 'react';
 import { ProductGrid } from '@/components/store/product-card';
 import { Alert, Breadcrumbs, Button, cx, formatMoney, Loading } from '@/components/ui';
@@ -32,7 +32,14 @@ export default function ItemPage() {
   const [added, setAdded] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
-  if (item.isLoading)
+  if (kind !== 'product' && kind !== 'livestock') notFound();
+  if (!branchId)
+    return (
+      <div className="mx-auto max-w-7xl px-4 py-10 sm:px-6">
+        <Alert>This store has no branch open online.</Alert>
+      </div>
+    );
+  if (item.isPending)
     return (
       <div className="mx-auto max-w-7xl px-4 sm:px-6">
         <Loading />

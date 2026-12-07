@@ -11,7 +11,15 @@ export const password = z.string().min(12, 'Use at least 12 characters').max(128
 export const personName = z.string().trim().min(1).max(120);
 
 /** Paths of the storefront site that a business slug (its store address, /{slug}) may not take. */
-export const RESERVED_SLUGS: readonly string[] = ['sign-in', 'sign-up', 'invite', 'app-return', 'api'];
+export const RESERVED_SLUGS: readonly string[] = [
+  'sign-in',
+  'sign-up',
+  'invite',
+  'app-return',
+  'api',
+  // Static files in apps/web-storefront/public.
+  'catalog',
+];
 
 /** Lowercase letters, digits and single hyphens, 3–48 characters. */
 export const slug = z

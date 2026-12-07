@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { minorAmount } from './billing.js';
-import { sku, taxClass } from './catalog.js';
+import { productImage, sku, taxClass } from './catalog.js';
 import { code, isoDateTime, uuid } from './common.js';
 import { isoDate } from './inventory.js';
 import { speciesGroup, waterType } from './knowledge.js';
@@ -180,10 +180,14 @@ export const speciesListing = z.object({
   /** Live heads in every batch, and those in saleable batches. */
   onHand: z.number().int(),
   saleable: z.number().int(),
+  /** Catalog pictures in display order (the first is the thumbnail); signed links that expire. */
+  images: z.array(productImage),
   createdAt: isoDateTime,
   updatedAt: isoDateTime,
 });
 export type SpeciesListing = z.infer<typeof speciesListing>;
+/** Catalog pictures per listing (same formats and size as product images). */
+export const LISTING_IMAGES_MAX = 10;
 export const speciesListingPage = z.object({
   items: z.array(speciesListing),
   nextCursor: z.string().nullable(),

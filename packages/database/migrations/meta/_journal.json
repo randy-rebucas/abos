@@ -344,6 +344,20 @@
       "when": 1796548991932,
       "tag": "0048_iot_control_security",
       "breakpoints": true
+    },
+    {
+      "idx": 49,
+      "version": "7",
+      "when": 1796623588818,
+      "tag": "0049_listing_images",
+      "breakpoints": true
+    },
+    {
+      "idx": 50,
+      "version": "7",
+      "when": 1796623591271,
+      "tag": "0050_listing_images_security",
+      "breakpoints": true
     }
   ]
 }
